@@ -186,6 +186,7 @@ async function launchChrome(w, h) {
     '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows',
     '--disable-features=CalculateNativeWinOcclusion',
+    '--enable-unsafe-swiftshader',
     ...(process.platform === 'linux' ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
     'about:blank',
   ], { stdio: 'ignore' });
