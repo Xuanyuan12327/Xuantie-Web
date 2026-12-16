@@ -1,0 +1,817 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <title>VANTA 玄铁 · 钢铁角斗场 3D</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b1020'/%3E%3Cpath d='M7 23 L16 7 L25 23 Z' fill='%23ff9a3c'/%3E%3C/svg%3E" />
+  <style>
+    /* 启动加载层（src/boot.ts 驱动）：内联样式保证主脚本执行前即可绘制，避免黑屏等待 */
+    #boot {
+      position: fixed; inset: 0; z-index: 9999;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: radial-gradient(ellipse at 50% 42%, rgba(40, 72, 128, .28) 0%, rgba(4, 5, 10, 0) 58%), #04050a;
+      color: #eef3ff;
+      font-family: 'FusionPixel', 'Microsoft YaHei', 'PingFang SC', monospace;
+      text-rendering: optimizeSpeed;
+      transition: opacity .4s ease, visibility 0s linear 0s;
+    }
+    #boot::before {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background: repeating-linear-gradient(180deg, rgba(255, 255, 255, .022) 0 2px, transparent 2px 4px);
+    }
+    #boot.is-done { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .4s ease, visibility 0s linear .4s; }
+    .boot-box {
+      position: relative; width: min(560px, 84vw); padding: 26px 30px 22px;
+      background: rgba(10, 14, 24, .88);
+      border: 2px solid #2b3a5e;
+      box-shadow: 0 0 0 2px #04050a, 0 0 0 4px #161e33, 0 28px 80px rgba(0, 0, 0, .65);
+    }
+    .boot-kicker { font-size: 12px; letter-spacing: 5px; color: #4fd8ff; text-shadow: 1px 1px 0 #04121a; }
+    .boot-logo {
+      display: flex; align-items: baseline; gap: 14px; margin-top: 10px;
+      font-size: clamp(40px, 9vw, 64px); line-height: 1; letter-spacing: 6px;
+      background: linear-gradient(180deg, #ffffff 0%, #dfe9ff 46%, #9fb3da 50%, #61769f 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+      filter: drop-shadow(4px 4px 0 #0b1226) drop-shadow(0 0 18px rgba(80, 160, 255, .26));
+    }
+    .boot-logo span {
+      font-size: clamp(24px, 6vw, 38px); letter-spacing: 10px;
+      background: linear-gradient(180deg, #fff2c8 0%, #ffc35a 50%, #ff8f2a 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+      filter: drop-shadow(4px 4px 0 #3a1d05);
+    }
+    .boot-sub { margin-top: 10px; font-size: 12px; letter-spacing: 2px; color: #a9b8d6; }
+    .boot-meter {
+      position: relative; height: 16px; margin-top: 22px; padding: 2px;
+      border: 2px solid #3c4d78; background: #070b16;
+    }
+    .boot-meter i {
+      display: block; width: 0%; height: 100%;
+      background: linear-gradient(180deg, #ffe0a0 0%, #ffb347 48%, #d98520 100%);
+      transition: width .18s steps(4);
+    }
+    .boot-meter::after {
+      content: ""; position: absolute; inset: 4px; pointer-events: none;
+      background: repeating-linear-gradient(90deg, transparent 0 8px, rgba(7, 11, 22, .92) 8px 10px);
+    }
+    .boot-row { display: flex; align-items: baseline; justify-content: space-between; margin-top: 10px; }
+    .boot-label { font-size: 12px; letter-spacing: 2px; color: #c6d3ec; }
+    .boot-label::before {
+      content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px;
+      background: #ffb347; animation: bootBlink .8s steps(1) infinite;
+    }
+    #boot.is-ready .boot-label::before { background: #4fd8ff; animation: none; }
+    .boot-pct { font-size: 12px; letter-spacing: 1px; color: #ffb347; }
+    .boot-foot { position: absolute; bottom: 22px; left: 0; right: 0; text-align: center; font-size: 12px; letter-spacing: 2px; color: #7888a8; }
+    @keyframes bootBlink { 0% { opacity: 1; } 50% { opacity: .15; } }
+    @media (prefers-reduced-motion: reduce) {
+      #boot, .boot-meter i { transition: none; }
+      .boot-label::before { animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas"></canvas>
+    <div id="vignette"></div>
+    <div id="flash"></div>
+    <div id="damage-layer"></div>
+
+    <!-- ================= HUD ================= -->
+    <div id="hud" class="hidden">
+      <div class="hud-top">
+        <!-- 左：我方 -->
+        <div class="fighter-panel left" id="hud-p1">
+          <div class="fp-head">
+            <span class="fp-tag">P1</span>
+            <span class="fp-name" id="p1-name">赤刃</span>
+            <span class="fp-hp-text" id="p1-hp-text">120 / 120</span>
+          </div>
+          <div class="fp-status">
+            <span class="fp-flag guard">防御中</span>
+            <span class="fp-flag parry">弹反</span>
+            <span class="fp-flag broken">破防</span>
+            <span class="fp-flag low">低血量</span>
+          </div>
+          <div class="bar hp"><div class="bar-ghost" id="p1-ghost"></div><div class="bar-fill" id="p1-hp"></div><div class="bar-ticks"></div></div>
+          <div class="fp-meters">
+            <div class="meter"><span class="meter-lab">EN</span><div class="bar en"><div class="bar-fill" id="p1-en"></div></div></div>
+            <div class="meter"><span class="meter-lab">PROP</span><div class="bar prop"><div class="bar-fill" id="p1-prop"></div></div><span class="ad-pips" id="p1-ad" aria-label="空中冲刺次数"></span></div>
+          </div>
+          <div class="od-wrap" id="p1-od-wrap">
+            <div class="bar od"><div class="bar-fill" id="p1-od"></div><div class="od-ticks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+            <span class="od-tag" id="p1-od-tag"></span>
+          </div>
+        </div>
+
+        <!-- 中：计时器 + 回合点 + 战斗上下文 -->
+        <div class="hud-center">
+          <div class="timer-row">
+            <div class="rp-side p1" id="rp-p1" aria-label="我方回合点"></div>
+            <div class="timer-col">
+              <div class="timer-label" id="hud-timer-label">TIME</div>
+              <div class="timer" id="hud-timer">99</div>
+            </div>
+            <div class="rp-side p2" id="rp-p2" aria-label="对手回合点"></div>
+          </div>
+          <div class="combat-flags">
+            <div class="combo-tag hidden" id="air-combo">空中连击 <b id="air-combo-n">2</b></div>
+            <div class="lock-tag hidden" id="lock-tag"><span data-ico="lock"></span>目标锁定</div>
+          </div>
+        </div>
+
+        <!-- 右：对手 -->
+        <div class="fighter-panel right" id="hud-p2">
+          <div class="fp-head">
+            <span class="fp-tag" id="p2-tag">对手</span>
+            <span class="fp-name" id="p2-name">雷炮</span>
+            <span class="fp-hp-text" id="p2-hp-text">120 / 120</span>
+          </div>
+          <div class="fp-status">
+            <span class="fp-flag guard">防御中</span>
+            <span class="fp-flag parry">弹反</span>
+            <span class="fp-flag broken">破防</span>
+            <span class="fp-flag low">低血量</span>
+          </div>
+          <div class="bar hp"><div class="bar-ghost" id="p2-ghost"></div><div class="bar-fill" id="p2-hp"></div><div class="bar-ticks"></div></div>
+          <div class="fp-meters">
+            <div class="meter"><span class="meter-lab">EN</span><div class="bar en"><div class="bar-fill" id="p2-en"></div></div></div>
+            <div class="meter"><span class="meter-lab">PROP</span><div class="bar prop"><div class="bar-fill" id="p2-prop"></div></div></div>
+          </div>
+          <div class="od-wrap" id="p2-od-wrap">
+            <div class="bar od"><div class="bar-fill" id="p2-od"></div><div class="od-ticks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+            <span class="od-tag" id="p2-od-tag"></span>
+          </div>
+        </div>
+
+        <!-- 第二行安全区：地图名（固定占位，避免与计时器/面板重叠）+ 目标/规则 chips -->
+        <div class="hud-sub">
+          <div class="map-tag" id="hud-map" aria-live="polite"></div>
+          <div id="field-hud" class="hidden">
+            <div class="hud-chip accent hidden" id="obj-chip"><span class="hc-label">核心</span><span class="hc-text" id="obj-text">—</span><div class="chip-bar"><i id="obj-fill"></i></div></div>
+            <div class="hud-chip hidden" id="ctrl-chip"><span class="hc-label">控制台</span><span class="hc-text" id="ctrl-text">—</span><div class="chip-bar"><i id="ctrl-fill"></i></div></div>
+            <div class="hud-chip danger hidden" id="sudden-chip"><span class="hc-label">缩圈</span><span class="hc-text" id="sudden-text">—</span></div>
+            <div class="hud-chip hidden" id="pve-chip"><span class="hc-label">试炼</span><span class="hc-text" id="pve-text">—</span></div>
+            <div class="hud-chip subtle hidden" id="rule-chip"><span class="hc-label">规则</span><span class="hc-text" id="rule-text">—</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 事件流 -->
+      <div id="feed" aria-live="polite"></div>
+
+      <div id="hint-bar" class="hidden"><span id="hint-text"></span></div>
+      <div id="guide-banner" class="hidden">
+        <div class="gb-step" id="gb-step">1 / 7</div>
+        <div class="gb-text" id="gb-text"></div>
+        <button class="ghost-btn small" id="guide-skip">跳过引导</button>
+      </div>
+      <div id="hit-dirs"></div>
+      <div id="announcer"></div>
+      <div id="ping" class="hidden">PING -- ms</div>
+
+      <!-- 技能栏 -->
+      <div class="skill-bar" id="skill-bar">
+        <div class="skill-slot" data-slot="basic"><div class="sk-icon"></div><div class="sk-key">LMB</div><div class="sk-cd"></div><div class="sk-cd-t"></div></div>
+        <div class="skill-slot" data-slot="dash"><div class="sk-icon"></div><div class="sk-key">SHIFT</div><div class="sk-cd"></div><div class="sk-cd-t"></div></div>
+        <div class="skill-slot" data-slot="0"><div class="sk-icon"></div><div class="sk-key">Q</div><div class="sk-cd"></div><div class="sk-cd-t"></div></div>
+        <div class="skill-slot" data-slot="1"><div class="sk-icon"></div><div class="sk-key">E</div><div class="sk-cd"></div><div class="sk-cd-t"></div></div>
+        <div class="skill-slot" data-slot="2"><div class="sk-icon"></div><div class="sk-key">R</div><div class="sk-cd"></div><div class="sk-cd-t"></div></div>
+        <div class="skill-slot od" data-slot="od"><div class="sk-charge"></div><div class="sk-icon"></div><div class="sk-key">X</div><div class="sk-cd"></div><div class="sk-cd-t"></div><span class="sk-ready">GO</span></div>
+      </div>
+
+      <!-- 训练调试层：仅 body.training-mode 下可见 -->
+      <div id="train-debug">
+        <div id="vert-status">
+          <div class="vs-row"><span class="vs-k">高度</span><span class="vs-v" id="p1-alt">0.0m</span></div>
+          <div class="vs-row"><span class="vs-k">推进</span><span class="vs-v" id="p1-prop-v">100%</span></div>
+          <div class="vs-row"><span class="vs-k">空冲</span><span class="vs-v" id="p1-adn">1 / 1</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= TRAINING LAB PANEL ================= -->
+    <aside id="train-panel" class="hidden">
+      <div class="tp-head"><span class="tp-title">训练实验室</span><span class="tp-tag" id="train-mode-tag">自由训练</span></div>
+      <div class="tp-tabs" id="tp-tabs" role="tablist" aria-label="训练分类">
+        <button class="tp-tab active" data-ttab="dummy" role="tab">木桩</button>
+        <button class="tp-tab" data-ttab="assist" role="tab">战斗辅助</button>
+        <button class="tp-tab" data-ttab="trial" role="tab">连段</button>
+        <button class="tp-tab" data-ttab="frame" role="tab">帧数据</button>
+        <button class="tp-tab" data-ttab="record" role="tab">录制</button>
+      </div>
+      <div class="tp-pane" data-tpane="dummy">
+        <div class="tp-sec">假人行为</div>
+        <div class="tp-dummies" id="train-dummy"></div>
+      </div>
+      <div class="tp-pane hidden" data-tpane="assist">
+        <div class="tp-sec">练习开关</div>
+        <div class="tp-row"><span class="tp-k">假人无限生命</span><div class="seg" id="train-inf-hp"><button data-v="1">开</button><button data-v="0">关</button></div></div>
+        <div class="tp-row"><span class="tp-k">我方无限资源</span><div class="seg" id="train-inf-en"><button data-v="1">开</button><button data-v="0">关</button></div></div>
+        <div class="tp-row"><span class="tp-k">判定盒显示</span><div class="seg" id="train-hitbox"><button data-v="1">开</button><button data-v="0">关</button></div></div>
+        <div class="tp-row"><span class="tp-k">时间流速</span><div class="seg" id="train-speed"><button data-v="0.25">0.25×</button><button data-v="0.5">0.5×</button><button data-v="1">1×</button><button data-v="2">2×</button></div></div>
+      </div>
+      <div class="tp-pane hidden" data-tpane="trial">
+        <div class="tp-sec">连招试炼</div>
+        <div class="tp-trials" id="train-trials"></div>
+      </div>
+      <div class="tp-pane hidden" data-tpane="frame">
+        <div class="tp-sec">实时数据</div>
+        <div class="tp-stats" id="train-stats"></div>
+        <div class="tp-sec">帧控制</div>
+        <div class="tp-btns">
+          <button class="ghost-btn small" id="train-pause">暂停</button>
+          <button class="ghost-btn small" id="train-step">单帧 +1</button>
+          <button class="ghost-btn small" id="train-reset">重置</button>
+          <button class="ghost-btn small" id="train-save">保存状态</button>
+          <button class="ghost-btn small" id="train-load">读取状态</button>
+        </div>
+      </div>
+      <div class="tp-pane hidden" data-tpane="record">
+        <div class="tp-sec">输入录制</div>
+        <div class="tp-btns"><button class="ghost-btn small" id="train-record">录制输入</button></div>
+        <div class="tp-note">录制后假人会循环复现你刚才的操作；再次点击停止并清除录制。</div>
+      </div>
+      <div class="tp-foot"><button class="ghost-btn small" id="train-exit">退出训练 (ESC)</button></div>
+    </aside>
+
+    <!-- ================= REPLAY BAR / SIGNAL WHEEL ================= -->
+    <div id="replay-bar" class="hidden">
+      <button class="ghost-btn small" id="rb-play">暂停</button>
+      <button class="ghost-btn small" id="rb-restart">重播</button>
+      <div class="seg rb-speed" id="rb-speed">
+        <button data-s="0.5">0.5×</button><button data-s="1" class="on">1×</button><button data-s="2">2×</button>
+      </div>
+      <span class="rb-info" id="rb-info">回放</span>
+      <button class="ghost-btn small" id="rb-clean">净画面</button>
+      <button class="ghost-btn small" id="rb-shot">截图</button>
+      <button class="ghost-btn small" id="rb-exit">退出回放</button>
+    </div>
+
+    <div id="signal-wheel" class="hidden">
+      <div class="sw-box">
+        <div class="sw-title">发送战术信号 <em>SIGNAL</em></div>
+        <div class="sw-grid" id="sw-grid"></div>
+        <button class="ghost-btn small" id="sw-close">关闭 (ESC)</button>
+      </div>
+    </div>
+
+    <!-- ================= TITLE ================= -->
+    <section id="screen-title" class="screen active">
+      <div class="title-decor" aria-hidden="true"></div>
+      <div class="title-wrap">
+        <div class="title-brand">
+          <div class="title-kicker">STEEL ARENA // 3D REBUILD</div>
+          <h1 class="title-logo">VANTA<span>玄铁</span></h1>
+          <div class="title-sub">钢铁角斗场<i>·</i>次世代 3D 机甲对决</div>
+          <div class="title-meta">
+            <span class="tm-chip">4 MECHS</span>
+            <span class="tm-chip">4 ARENAS</span>
+            <span class="tm-chip hot">SEASON 01 · 熔火觉醒</span>
+            <span class="tm-chip">WEBRTC PEER LINK</span>
+          </div>
+          <div class="title-profile" id="title-profile"></div>
+        </div>
+        <nav class="title-menu" aria-label="主菜单">
+          <div class="menu-list">
+            <button class="menu-btn primary" data-action="single">
+              <span class="mb-ico" data-ico="single"></span>
+              <span class="mb-text"><span class="mb-label">快速出战</span><em>SOLO VS AI</em></span>
+              <span class="mb-arrow" data-ico="chevron-right"></span>
+            </button>
+            <button class="menu-btn" data-action="online">
+              <span class="mb-ico" data-ico="online"></span>
+              <span class="mb-text"><span class="mb-label">联机对战</span><em>PEER LINK · WEBRTC</em></span>
+              <span class="mb-arrow" data-ico="chevron-right"></span>
+            </button>
+            <button class="menu-btn" data-action="training">
+              <span class="mb-ico" data-ico="training"></span>
+              <span class="mb-text"><span class="mb-label">训练实验室</span><em>TRAINING LAB</em></span>
+              <span class="mb-arrow" data-ico="chevron-right"></span>
+            </button>
+          </div>
+          <div class="menu-grid">
+            <button class="menu-btn sm" data-action="pve">
+              <span class="mb-ico" data-ico="pve"></span>
+              <span class="mb-text"><span class="mb-label">破阵试炼</span><em>WAVE TRIALS</em></span>
+            </button>
+            <button class="menu-btn sm" data-action="records">
+              <span class="mb-ico" data-ico="records"></span>
+              <span class="mb-text"><span class="mb-label">战绩档案</span><em>RECORDS</em></span>
+            </button>
+            <button class="menu-btn sm" data-action="career">
+              <span class="mb-ico" data-ico="career"></span>
+              <span class="mb-text"><span class="mb-label">任务赛季</span><em>CAREER</em></span>
+            </button>
+            <button class="menu-btn sm" data-action="editor">
+              <span class="mb-ico" data-ico="editor"></span>
+              <span class="mb-text"><span class="mb-label">自定义工坊</span><em>WORKSHOP</em></span>
+            </button>
+            <button class="menu-btn sm" data-action="settings">
+              <span class="mb-ico" data-ico="settings"></span>
+              <span class="mb-text"><span class="mb-label">设置</span><em>OPTIONS</em></span>
+            </button>
+            <button class="menu-btn sm" data-action="help">
+              <span class="mb-ico" data-ico="help"></span>
+              <span class="mb-text"><span class="mb-label">操作说明</span><em>HOW TO PLAY</em></span>
+            </button>
+          </div>
+        </nav>
+      </div>
+      <div class="title-onboard hidden" id="title-onboard" role="dialog" aria-modal="true" aria-label="新兵引导">
+        <div class="to-card">
+          <button class="icon-btn to-close" id="onboard-close" aria-label="关闭引导" data-ico="close"></button>
+          <div class="to-kicker">FIRST STEPS // 新兵引导</div>
+          <div class="to-title">第一次进入角斗场？</div>
+          <div class="to-desc">用一局新兵人机快速熟悉移动、冲刺、弹反与终结技。全程有步骤提示，可随时跳过。</div>
+          <ul class="to-points">
+            <li>WASD 移动 · 空格跳跃 · Shift 冲刺 · 鼠标左键攻击</li>
+            <li>右键举盾、短按弹反；X 超载爆发；Q / E / R 技能</li>
+            <li>引导结束后可在「设置 → 操作键位」中自由改键</li>
+          </ul>
+          <div class="to-btns">
+            <button class="primary-btn" id="onboard-start">开始引导</button>
+            <button class="ghost-btn" id="onboard-skip">跳过，直接开打</button>
+          </div>
+        </div>
+      </div>
+      <div class="title-foot">VANTA ENGINE · 4 MECHS / 4 ARENAS / REAL-TIME 3D / WEBRTC PEER LINK</div>
+    </section>
+
+    <!-- ================= MECH SELECT ================= -->
+    <section id="screen-select" class="screen">
+      <div class="panel-head">
+        <div class="head-top">
+          <div class="head-step" id="select-step">STEP 01 / 03</div>
+          <span class="head-format" id="select-format">BO3 · 三局两胜</span>
+        </div>
+        <h2 id="select-title">选择我方机甲</h2>
+        <div class="head-sub" id="select-sub">赤刃 / 雷炮 / 铁壁 / 疾影</div>
+      </div>
+      <div class="select-body" id="select-body">
+        <div class="mech-cards" id="mech-cards"></div>
+        <div class="diff-cards hidden" id="diff-cards"></div>
+        <aside class="mech-detail" id="mech-detail"></aside>
+      </div>
+      <div class="panel-foot">
+        <button class="ghost-btn" id="select-back">返回</button>
+        <div class="select-hint">A / D 切换 · ENTER 确认 · ESC 返回</div>
+        <button class="primary-btn" id="select-confirm">确认</button>
+      </div>
+    </section>
+
+    <!-- ================= MAP SELECT ================= -->
+    <section id="screen-map" class="screen">
+      <div class="panel-head">
+        <div class="head-top">
+          <div class="head-step" id="map-step">STEP 03 / 03</div>
+          <span class="head-format" id="map-format">BO3 · 三局两胜</span>
+        </div>
+        <h2>选择战场</h2>
+        <div class="head-sub" id="map-sub">熔岩炼场 · 深海舱室 · 赛博中枢 · 武道场</div>
+      </div>
+      <div class="map-cards" id="map-cards"></div>
+      <div class="panel-foot">
+        <button class="ghost-btn" id="map-back">返回</button>
+        <div class="select-hint">A / D 切换 · ENTER 开战 · ESC 返回</div>
+        <button class="primary-btn" id="map-confirm">开始战斗</button>
+      </div>
+    </section>
+
+    <!-- ================= RECORDS / REPLAYS ================= -->
+    <section id="screen-records" class="screen">
+      <div class="panel-head">
+        <div class="head-top"><div class="head-step">ARCHIVE</div><span class="head-format" id="records-format">本机战绩 · 回放</span></div>
+        <h2>战绩与回放</h2>
+        <div class="head-sub">全部记录仅保存在本机浏览器</div>
+      </div>
+      <div class="rec-tabs" role="tablist" aria-label="战绩分类">
+        <button class="rec-tab active" data-rtab="history" role="tab">对局历史</button>
+        <button class="rec-tab" data-rtab="stats" role="tab">数据面板</button>
+        <button class="rec-tab" data-rtab="replays" role="tab">回放</button>
+      </div>
+      <div class="rec-body" id="rec-history">
+        <div class="rec-trend" id="rec-trend"></div>
+        <div class="rec-list" id="history-list"></div>
+        <div class="rec-actions">
+          <button class="ghost-btn small" id="history-export">导出历史</button>
+          <button class="ghost-btn small" id="history-import">导入历史</button>
+          <button class="ghost-btn small danger" id="history-clear">清空历史</button>
+          <input type="file" id="history-file" accept="application/json,.json" class="hidden" />
+          <span class="rec-note" id="history-note"></span>
+        </div>
+      </div>
+      <div class="rec-body hidden" id="rec-stats">
+        <div class="an-grid" id="analytics-grid"></div>
+        <div class="analytics-list" id="analytics-list"></div>
+        <div class="rec-actions"><button class="ghost-btn small danger" id="analytics-reset">重置统计数据</button></div>
+      </div>
+      <div class="rec-body hidden" id="rec-replays">
+        <div class="rec-list" id="replay-list"></div>
+        <div class="rec-note">回放最多保留 8 份；保存于本机浏览器，不包含联机数据包。</div>
+      </div>
+      <div class="panel-foot">
+        <button class="ghost-btn" id="records-back">返回</button>
+        <div class="select-hint">ESC 返回</div>
+        <span></span>
+      </div>
+    </section>
+
+    <!-- ================= CAREER / TASKS / SEASON ================= -->
+    <section id="screen-career" class="screen">
+      <div class="panel-head">
+        <div class="head-top"><div class="head-step">CAREER</div><span class="head-format" id="career-season-name">第一赛季 · 熔火觉醒</span></div>
+        <h2>档案 · 任务 · 赛季</h2>
+        <div class="head-sub" id="career-sub">角斗士档案、每日任务与赛季奖励</div>
+      </div>
+      <div class="rec-tabs" role="tablist" aria-label="档案分类">
+        <button class="rec-tab active" data-ctab="overview" role="tab">档案总览</button>
+        <button class="rec-tab" data-ctab="tasks" role="tab">任务</button>
+        <button class="rec-tab" data-ctab="season" role="tab">赛季通行证</button>
+        <button class="rec-tab" data-ctab="cosmetics" role="tab">外观收藏</button>
+      </div>
+      <div class="career-panes">
+        <div class="career-pane" data-cpane="overview">
+          <div class="career-col">
+            <div class="career-sec-title">角斗士档案</div>
+            <div class="career-id" id="career-id"></div>
+            <div class="career-sec-title">机甲熟练度</div>
+            <div class="career-mechs" id="career-mechs"></div>
+            <div class="career-sec-title">训练试炼</div>
+            <div class="career-trials" id="career-trials"></div>
+          </div>
+        </div>
+        <div class="career-pane hidden" data-cpane="tasks">
+          <div class="career-col">
+            <div class="career-sec-title">每日 / 每周任务</div>
+            <div class="career-tasks" id="career-tasks"></div>
+          </div>
+        </div>
+        <div class="career-pane hidden" data-cpane="season">
+          <div class="career-col">
+            <div class="career-sec-title">赛季通行证 <span class="season-btns"><button class="ghost-btn tiny" id="career-premium">解锁高级轨道</button></span></div>
+            <div class="season-head" id="season-head"></div>
+            <div class="season-track" id="season-track"></div>
+          </div>
+        </div>
+        <div class="career-pane hidden" data-cpane="cosmetics">
+          <div class="career-col">
+            <div class="career-sec-title">外观收藏</div>
+            <div class="career-cos" id="career-cos"></div>
+          </div>
+        </div>
+      </div>
+      <div class="panel-foot">
+        <button class="ghost-btn" id="career-back">返回</button>
+        <div class="select-hint">修改名称 / 装备外观 / 领取任务与赛季奖励 · ESC 返回</div>
+        <div class="career-actions"><button class="ghost-btn small" id="career-rename">修改名称</button><button class="ghost-btn small danger" id="career-reset">重置档案</button></div>
+      </div>
+    </section>
+
+    <!-- ================= WORKSHOP / UGC EDITOR ================= -->
+    <section id="screen-editor" class="screen">
+      <div class="panel-head">
+        <div class="head-top"><div class="head-step">WORKSHOP</div><span class="head-format" id="ed-count">0 / 20</span></div>
+        <h2>自定义工坊</h2>
+        <div class="head-sub">基于内置战场创建规则变体：倍率、生命、赛制与种子；支持分享码交换与校验</div>
+      </div>
+      <div class="rec-tabs" role="tablist" aria-label="工坊分类">
+        <button class="rec-tab active" data-etab="basic" role="tab">规则参数</button>
+        <button class="rec-tab" data-etab="publish" role="tab">校验与分享</button>
+      </div>
+      <div class="editor-wrap">
+        <div class="editor-col">
+          <div class="ed-pane" data-epane="basic">
+            <div class="ed-row"><label>规则名称</label><input type="text" id="ed-name" maxlength="16" placeholder="最多 16 字" /></div>
+            <div class="ed-row"><label>简介</label><input type="text" id="ed-desc" maxlength="60" placeholder="可留空，最多 60 字" /></div>
+            <div class="ed-row"><label>基础战场</label><div class="seg" id="ed-base">
+              <button data-base="lava">熔岩炼场</button><button data-base="deepsea">深海舱室</button><button data-base="cyber">赛博中枢</button><button data-base="dojo">武道场</button>
+            </div></div>
+            <div class="ed-row"><label>生命倍率</label><input type="range" id="ed-hp" min="50" max="300" step="5" /><span id="ed-hp-v">×1.00</span></div>
+            <div class="ed-row"><label>伤害倍率</label><input type="range" id="ed-dmg" min="50" max="200" step="5" /><span id="ed-dmg-v">×1.00</span></div>
+            <div class="ed-row"><label>冷却倍率</label><input type="range" id="ed-cd" min="50" max="170" step="5" /><span id="ed-cd-v">×1.00</span></div>
+            <div class="ed-row"><label>回能倍率</label><input type="range" id="ed-energy" min="50" max="200" step="5" /><span id="ed-energy-v">×1.00</span></div>
+            <div class="ed-row"><label>周期机关</label><div class="seg" id="ed-hazard"><button data-v="1">开启</button><button data-v="0">关闭</button></div><span></span></div>
+            <div class="ed-row"><label>赛制</label><div class="seg" id="ed-bo"><button data-bo="1">单局</button><button data-bo="3">BO3</button><button data-bo="5">BO5</button></div><span></span></div>
+            <div class="ed-row"><label>随机种子</label><input type="number" id="ed-seed" min="1" max="4294967295" /><button class="ghost-btn small" id="ed-seed-rand">随机</button></div>
+          </div>
+          <div class="ed-pane hidden" data-epane="publish">
+            <div class="ed-checks" id="ed-checks"></div>
+            <div class="ed-actions">
+              <button class="primary-btn" id="ed-save">保存</button>
+              <button class="ghost-btn" id="ed-play">试玩</button>
+              <button class="ghost-btn" id="ed-code">生成分享码</button>
+            </div>
+            <div class="ed-code-row"><textarea id="ed-code-out" readonly placeholder="分享码会显示在这里…"></textarea><button class="ghost-btn small" id="ed-code-copy">复制</button></div>
+            <div class="ed-code-row"><textarea id="ed-code-in" placeholder="粘贴 VCM1. 开头的分享码…"></textarea><button class="ghost-btn small" id="ed-code-load">导入</button></div>
+          </div>
+        </div>
+        <div class="editor-col">
+          <div class="career-sec-title">我的规则 <button type="button" class="ghost-btn tiny" id="ed-new">新建规则</button></div>
+          <div class="editor-list" id="ed-list"></div>
+        </div>
+      </div>
+      <div class="panel-foot">
+        <button class="ghost-btn" id="editor-back">返回</button>
+        <div class="select-hint">纯数值规则 · 分享码仅含规则内容 · 均保存在本机浏览器</div>
+        <span></span>
+      </div>
+    </section>
+
+    <!-- ================= MODAL: SETTINGS ================= -->
+    <div class="modal hidden" id="modal-settings">
+      <div class="modal-box wide settings-box">
+        <h3>设置 <em>OPTIONS</em></h3>
+        <div class="tabs set-tabs" id="set-tabs" role="tablist" aria-label="设置分类">
+          <button class="tab active" data-stab="video" role="tab">画面</button>
+          <button class="tab" data-stab="audio" role="tab">声音</button>
+          <button class="tab" data-stab="keys" role="tab">操作键位</button>
+          <button class="tab" data-stab="assist" role="tab">战斗辅助</button>
+          <button class="tab" data-stab="access" role="tab">无障碍</button>
+        </div>
+        <div class="set-panes">
+          <div class="set-pane" data-pane="video">
+            <div class="set-row"><label>画面质量</label>
+              <div class="seg" id="set-quality">
+                <button data-q="low">低</button><button data-q="mid">中</button><button data-q="high">高</button>
+              </div>
+            </div>
+            <div class="set-row"><label>屏幕震动</label>
+              <div class="seg" id="set-shake"><button data-v="1">开</button><button data-v="0">关</button></div>
+            </div>
+            <div class="set-row"><label>受击闪光</label>
+              <div class="seg" id="set-flash"><button data-v="1">开</button><button data-v="0">关</button></div>
+            </div>
+            <div class="set-row"><label>镜头旋转</label>
+              <div class="seg" id="set-camrot"><button data-v="1">开</button><button data-v="0">关</button></div>
+            </div>
+            <div class="set-row"><label>全屏</label>
+              <div class="seg" id="set-fullscreen"><button data-v="1">开</button><button data-v="0">关</button></div>
+            </div>
+            <div class="set-desc">画质影响阴影、后期与粒子密度；镜头旋转关闭后可避免部分玩家产生晕动感。</div>
+          </div>
+          <div class="set-pane hidden" data-pane="audio">
+            <div class="set-row"><label>主音量</label><input type="range" id="set-master" min="0" max="100" /><span id="set-master-v">80</span></div>
+            <div class="set-row"><label>音乐音量</label><input type="range" id="set-music" min="0" max="100" /><span id="set-music-v">60</span></div>
+            <div class="set-row"><label>音效音量</label><input type="range" id="set-sfx" min="0" max="100" /><span id="set-sfx-v">85</span></div>
+            <div class="set-desc">音量调整即时生效并自动保存。</div>
+          </div>
+          <div class="set-pane hidden" data-pane="keys">
+            <div class="set-keys-head">点击右侧键帽后按下新按键完成改键；Esc 取消本次录制。</div>
+            <div id="set-keys" class="set-keys"></div>
+            <div class="set-keys-foot">
+              <button class="ghost-btn small" id="set-keys-reset">恢复默认按键</button>
+              <span id="set-keys-warn" class="set-keys-warn"></span>
+            </div>
+            <div class="set-note">W A S D / ESC / TAB / ENTER 为系统保留键；改键后对局 HUD 技能栏键位提示会同步刷新。</div>
+          </div>
+          <div class="set-pane hidden" data-pane="assist">
+            <div class="set-row"><label>输入缓冲</label>
+              <div class="seg" id="set-buffer"><button data-v="0">标准</button><button data-v="1">宽松</button></div>
+            </div>
+            <div class="set-row"><label>顿帧慢放</label>
+              <div class="seg" id="set-slowmo"><button data-v="1">开</button><button data-v="0">关</button></div>
+            </div>
+            <div class="set-desc">宽松缓冲会提前记录按键，在硬直结束后自动衔接；顿帧慢放让终结与破防瞬间更有分量。</div>
+          </div>
+          <div class="set-pane hidden" data-pane="access">
+            <div class="set-row"><label>色盲辅助</label>
+              <div class="seg" id="set-colorblind"><button data-v="1">开</button><button data-v="0">关</button></div>
+            </div>
+            <div class="set-row"><label>伤害数字</label>
+              <div class="seg" id="set-dmgSize"><button data-v="sm">小</button><button data-v="md">中</button><button data-v="lg">大</button></div>
+            </div>
+            <div class="set-desc">色盲辅助会把血条换成蓝白高对比配色，并调整危险 / 成功语义色与暴击数字颜色。</div>
+          </div>
+        </div>
+        <div class="modal-foot"><button class="primary-btn" id="settings-close">完成</button></div>
+      </div>
+    </div>
+
+    <!-- ================= MODAL: HELP ================= -->
+    <div class="modal hidden" id="modal-help">
+      <div class="modal-box wide">
+        <h3>操作说明 <em>HOW TO PLAY</em></h3>
+        <div class="help-cols">
+          <div>
+            <h4>基础操作</h4>
+            <ul class="help-keys">
+              <li><span class="hk"><kbd class="keycap">W</kbd><kbd class="keycap">A</kbd><kbd class="keycap">S</kbd><kbd class="keycap">D</kbd></span>移动（空中可微调方向）</li>
+              <li><span class="hk"><kbd class="keycap">鼠标</kbd></span>3D 瞄准（准星靠近敌人自动吸附）</li>
+              <li><span class="hk"><kbd class="keycap">左键</kbd></span>普通攻击（可按住；空中 + 下砸键下砸）</li>
+              <li><span class="hk"><kbd class="keycap">右键</kbd></span>举盾防御；短按瞬间<b>弹反</b>（近战反震 / 远程反弹）</li>
+              <li><span class="hk"><kbd class="keycap">F</kbd></span>抓取 / 破防（对举盾敌人破防，对空档造成硬直）</li>
+              <li><span class="hk"><kbd class="keycap">空格</kbd></span>跳跃（长按高跳 / 雷炮悬停）</li>
+              <li><span class="hk"><kbd class="keycap">Shift</kbd></span>冲刺闪避（空中可再冲刺）</li>
+              <li><span class="hk"><kbd class="keycap" data-keyact="fastFall">S</kbd></span>快速下落（浮台上一同按空格可下穿）</li>
+              <li><span class="hk"><kbd class="keycap" data-keyact="skillQ">Q</kbd><kbd class="keycap" data-keyact="skillE">E</kbd><kbd class="keycap" data-keyact="skillR">R</kbd></span>三个技能</li>
+              <li><span class="hk"><kbd class="keycap" data-keyact="overdrive">X</kbd></span>超载（能量槽满时强化 6 秒）/ 受击时消耗半槽连招爆发</li>
+              <li><span class="hk"><kbd class="keycap" data-keyact="lock">T</kbd></span>切换目标锁定</li>
+              <li><span class="hk"><kbd class="keycap" data-keyact="interact">G</kbd></span>局内互动（占领核心 / 重启控制台 / 拾取）</li>
+              <li><span class="hk"><kbd class="keycap">ESC</kbd></span>暂停 / 关闭当前弹窗</li>
+            </ul>
+          </div>
+          <div>
+            <h4>立体战斗</h4>
+            <ul>
+              <li>战场已立体化：踩上发光<b>跳板</b>或站在<b>上升气流</b>中可登上中层浮台与顶层平台。</li>
+              <li>空冲刺、二段跳与悬停消耗<b>推进值</b>（黄色条）；落地或命中敌人可回复。</li>
+              <li>地面橙圈只伤地面与低空目标：跳起或离开即可躲避。</li>
+              <li>击飞敌人后可跳起空中追击；连击过多会强制击落对手。</li>
+              <li>被击飞时按跳跃可<b>受身</b>脱离硬直；单向浮台可从下方穿过。</li>
+              <li>命中后可接<b>冲刺 / 跳跃 / 下一段普攻</b>取消后摇；技能命中后可接冲刺或跳跃。</li>
+              <li>HUD 中「PROP」为推进值，菱形小点表示剩余空中冲刺次数。</li>
+              <li>操作键位可在「设置 → 操作键位」中逐项重新绑定。</li>
+            </ul>
+          </div>
+          <div>
+            <h4>对战要点</h4>
+            <ul>
+              <li>攻击与受击都会积攒<b>超载槽</b>（血条下方金条）：满槽按超载键强化，受击时半槽可爆发脱身。</li>
+              <li>防御消耗能量条，能量耗尽会<b>破防</b>硬直；抓取可以击破举盾。</li>
+              <li>标准对战为三局两胜（BO3），联机房主可设为五局三胜（BO5）；每回合重置血量、能量、技能冷却、机关与平台，被击碎的掩体也会复原。</li>
+              <li>熔岩裂缝、漏水区、激光栅栏会造成持续伤害；可破坏掩体打碎后不再阻挡。</li>
+              <li>核心区会周期开放：站入核心范围可占领，控制台可被击破并重启。</li>
+              <li>联机对战通过邀请码 / 应答码点对点直连，不经过服务器转发对局数据。</li>
+            </ul>
+            <div class="help-tip">提示：对局中按 T 锁定目标后，技能与普攻会自动朝向目标；被围攻时优先弹反或冲刺脱离。</div>
+          </div>
+        </div>
+        <div class="modal-foot"><button class="primary-btn" id="help-close">知道了</button></div>
+      </div>
+    </div>
+
+    <!-- ================= MODAL: ONLINE ================= -->
+    <div class="modal hidden" id="modal-online">
+      <div class="modal-box wide">
+        <h3>联机对战 <em>WEBRTC 直连</em></h3>
+        <div class="net-tabs" role="tablist">
+          <button class="net-tab active" data-tab="host">创建房间（房主）</button>
+          <button class="net-tab" data-tab="join">加入房间（客机）</button>
+        </div>
+        <div class="net-pane" id="net-host">
+          <div class="net-bestof">
+            <span class="net-bestof-label">赛制</span>
+            <div class="seg" id="net-bestof">
+              <button type="button" data-bo="3" class="on">BO3 三局两胜</button><button type="button" data-bo="5">BO5 五局三胜</button>
+            </div>
+          </div>
+          <div class="net-bestof">
+            <span class="net-bestof-label">规则</span>
+            <div class="seg" id="net-rules">
+              <button type="button" data-rule="default" class="on">标准</button><button type="button" data-rule="casual">快节奏</button><button type="button" data-rule="hardcore">硬核</button><button type="button" data-rule="arena">无机关</button>
+            </div>
+          </div>
+          <div class="net-rule-row"><input type="text" id="net-rule-code" readonly placeholder="规则码（可随邀请码一并发送）" /><button class="ghost-btn small" id="net-copy-rule">复制</button></div>
+          <div class="net-rule-row"><input type="text" id="net-rule-in" placeholder="粘贴对方规则码 VANTA-RULE-…" /><button class="ghost-btn small" id="net-rule-load">应用</button></div>
+          <p class="net-step"><b>1.</b> 点击「生成邀请码」，把下面的文字发给对方（微信 / QQ 均可）。</p>
+          <textarea id="net-offer" readonly placeholder="点击下方按钮生成邀请码…"></textarea>
+          <div class="net-btns"><button class="primary-btn" id="net-gen-offer">生成邀请码</button><button class="ghost-btn" id="net-copy-offer">复制</button></div>
+          <p class="net-step"><b>2.</b> 对方生成「应答码」发回给你，粘贴到这里，点击「完成连接」。</p>
+          <textarea id="net-answer-in" placeholder="粘贴对方的应答码…"></textarea>
+          <div class="net-btns"><button class="primary-btn" id="net-accept-answer">完成连接</button></div>
+        </div>
+        <div class="net-pane hidden" id="net-join">
+          <p class="net-step"><b>1.</b> 把房主发来的「邀请码」粘贴到这里，点击「生成应答码」。</p>
+          <textarea id="net-offer-in" placeholder="粘贴房主的邀请码…"></textarea>
+          <div class="net-btns"><button class="primary-btn" id="net-gen-answer">生成应答码</button></div>
+          <p class="net-step"><b>2.</b> 把下面的应答码复制发回给房主，等待连接建立…</p>
+          <textarea id="net-answer-out" readonly placeholder="生成的应答码会显示在这里…"></textarea>
+          <div class="net-btns"><button class="ghost-btn" id="net-copy-answer">复制</button></div>
+        </div>
+        <div class="net-status" id="net-status">未连接</div>
+        <div class="modal-foot"><button class="ghost-btn" id="online-close">取消</button></div>
+      </div>
+    </div>
+
+    <!-- ================= MODAL: PVE RISK ================= -->
+    <div class="modal hidden" id="modal-pve-risk">
+      <div class="modal-box wide">
+        <h3>破阵试炼 <em>WAVE TRIALS</em></h3>
+        <p class="risk-sub">连续击败越来越强的对手；每清空一波可从三项强化中选择一项。生命不会在波次间恢复，请谨慎选择风险。</p>
+        <div class="risk-cards" id="risk-cards"></div>
+        <div class="modal-foot"><button class="ghost-btn" id="pve-risk-back">返回</button><button class="primary-btn" id="pve-risk-start">开始试炼</button></div>
+      </div>
+    </div>
+
+    <!-- ================= MODAL: PVE UPGRADE ================= -->
+    <div class="modal hidden" id="modal-pve-upgrade">
+      <div class="modal-box wide">
+        <h3>波次肃清 <em>WAVE CLEAR</em></h3>
+        <div class="pve-wave-info" id="pve-wave-info"></div>
+        <div class="upg-cards" id="upg-cards"></div>
+      </div>
+    </div>
+
+    <!-- ================= MODAL: SHARE CARD ================= -->
+    <div class="modal hidden" id="modal-share">
+      <div class="modal-box wide">
+        <h3>分享卡 <em>SHARE CARD</em></h3>
+        <div class="share-tabs"><button class="rec-tab active" data-layout="landscape">横版 1200×630</button><button class="rec-tab" data-layout="portrait">竖版 900×1200</button></div>
+        <div class="share-preview" id="share-preview"><img id="share-img" alt="战绩分享卡预览" /></div>
+        <div class="share-note">分享卡在本地生成，仅包含本局亮点与本地档案外观，不包含房间码或联机数据。</div>
+        <div class="modal-foot"><button class="ghost-btn" id="share-close">关闭</button><button class="primary-btn" id="share-download">下载 PNG</button></div>
+      </div>
+    </div>
+
+    <!-- ================= PAUSE ================= -->
+    <div class="modal hidden" id="modal-pause">
+      <div class="modal-box pause-box">
+        <h3>暂停 <em>PAUSED</em></h3>
+        <div class="pause-meta" id="pause-meta"></div>
+        <div class="pause-list">
+          <button class="menu-btn primary" id="pause-resume">
+            <span class="mb-ico" data-ico="play"></span>
+            <span class="mb-text"><span class="mb-label">继续战斗</span><em>RESUME</em></span>
+            <span class="mb-arrow" data-ico="chevron-right"></span>
+          </button>
+          <button class="menu-btn" id="pause-restart">
+            <span class="mb-ico" data-ico="refresh"></span>
+            <span class="mb-text"><span class="mb-label">重新开始</span><em>RESTART</em></span>
+            <span class="mb-arrow" data-ico="chevron-right"></span>
+          </button>
+          <button class="menu-btn" id="pause-select">
+            <span class="mb-ico" data-ico="single"></span>
+            <span class="mb-text"><span class="mb-label">重选机甲</span><em>SELECT</em></span>
+            <span class="mb-arrow" data-ico="chevron-right"></span>
+          </button>
+          <button class="menu-btn" id="pause-title">
+            <span class="mb-ico" data-ico="chevron-left"></span>
+            <span class="mb-text"><span class="mb-label">返回标题</span><em>TITLE</em></span>
+            <span class="mb-arrow" data-ico="chevron-right"></span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= RESULT ================= -->
+    <section id="screen-result" class="screen">
+      <div class="result-box">
+        <div class="result-hero">
+          <div class="result-kicker" id="result-kicker">ROUND OVER</div>
+          <h2 class="result-title" id="result-title">胜利</h2>
+          <div class="result-sub" id="result-sub">赤刃 击败 雷炮</div>
+          <div class="result-badges" id="result-badges"></div>
+        </div>
+        <div class="result-body">
+          <div class="result-score hidden" id="result-score"></div>
+          <div class="result-rewards hidden" id="result-rewards"></div>
+          <details class="result-details" id="result-details">
+            <summary>完整数据与伤害曲线 <em>FULL STATS</em></summary>
+            <div class="result-stats" id="result-stats"></div>
+            <div class="result-curve hidden" id="result-curve"></div>
+          </details>
+        </div>
+        <div class="result-actions">
+          <button class="primary-btn" id="result-again">再来一局</button>
+          <button class="ghost-btn" id="result-select">重选机甲</button>
+          <button class="ghost-btn" id="result-share">分享卡</button>
+          <button class="ghost-btn" id="result-title-btn">返回标题</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= VS CARD ================= -->
+    <div id="vs-card" class="hidden">
+      <div class="vs-side left">
+        <div class="vs-tag">P1</div>
+        <div class="vs-name" id="vs-p1">赤刃</div>
+        <div class="vs-role" id="vs-p1-role">近战爆发</div>
+        <div class="vs-bar"></div>
+      </div>
+      <div class="vs-mid">VS</div>
+      <div class="vs-side right">
+        <div class="vs-tag" id="vs-p2-tag">对手</div>
+        <div class="vs-name" id="vs-p2">雷炮</div>
+        <div class="vs-role" id="vs-p2-role">远程消耗</div>
+        <div class="vs-bar"></div>
+      </div>
+      <div class="vs-foot">
+        <div class="vs-map" id="vs-map">熔岩炼场</div>
+        <div class="vs-format" id="vs-format">BO3 · 三局两胜</div>
+        <div class="vs-skip">点击任意处 / 按任意键跳过</div>
+      </div>
+    </div>
+
+    <div id="toast"></div>
+
+    <!-- ================= BOOT / LOADING ================= -->
+    <div id="boot" role="status" aria-live="polite">
+      <div class="boot-box">
+        <div class="boot-kicker">STEEL ARENA · 3D REBUILD</div>
+        <div class="boot-logo">VANTA<span>玄铁</span></div>
+        <div class="boot-sub">钢铁角斗场 · 载入中</div>
+        <div class="boot-meter" aria-hidden="true"><i id="boot-fill"></i></div>
+        <div class="boot-row">
+          <span class="boot-label" id="boot-label">初始化渲染管线</span>
+          <span class="boot-pct" id="boot-pct">0%</span>
+        </div>
+      </div>
+      <div class="boot-foot">WebGL · Three.js · 像素 3D 机甲对决</div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

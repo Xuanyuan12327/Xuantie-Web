@@ -1,0 +1,49 @@
+import { defineConfig } from 'vite';
+import { auditAssets } from './scripts/asset-audit.mjs';
+
+/**
+ * Audits art assets on dev-server start and production builds.
+ * - build: missing / duplicated / oversized assets abort the build; the machine-readable
+ *   manifest is emitted to dist/asset-manifest.json.
+ * - serve: all issues are reported as warnings so iteration stays fast.
+ */
+function assetAuditPlugin() {
+  let isBuild = false;
+  return {
+    name: 'vanta-asset-audit',
+    configResolved(config: { command: string }) {
+      isBuild = config.command === 'build';
+    },
+    buildStart(this: { info: (m: string) => void; warn: (m: string) => void; error: (m: string) => never }) {
+      const res = auditAssets();
+      const warns = res.warnings;
+      const errs = res.errors;
+      if (errs.length === 0 && warns.length === 0) {
+        this.info(`[asset-audit] ✓ ${res.files} 个资源通过校验（缺失贴图 / 重复材质 / 超大图片 / 未使用字体）`);
+        return;
+      }
+      if (errs.length > 0) {
+        const text = errs.map((i: { msg: string }) => `[asset-audit] ✗ ${i.msg}`).join('\n');
+        if (isBuild) this.error(`${text}\n[asset-audit] ✗ ${errs.length} 项阻断性资源错误，构建已中止`);
+        else this.warn(text);
+      }
+      for (const w of warns) this.warn(`[asset-audit] ⚠ ${w.msg}`);
+      if (warns.length > 0) this.warn(`[asset-audit] ⚠ 共 ${warns.length} 项资源提醒（扫描 ${res.files} 个资源）`);
+    },
+    generateBundle(this: { emitFile: (f: { type: 'asset'; fileName: string; source: string }) => void }) {
+      const res = auditAssets();
+      this.emitFile({
+        type: 'asset',
+        fileName: 'asset-manifest.json',
+        source: JSON.stringify(res.manifest, null, 2) + '\n',
+      });
+    },
+  };
+}
+
+export default defineConfig({
+  base: './',
+  server: { host: true, port: 5173 },
+  build: { target: 'es2022', chunkSizeWarningLimit: 1600 },
+  plugins: [assetAuditPlugin()],
+});

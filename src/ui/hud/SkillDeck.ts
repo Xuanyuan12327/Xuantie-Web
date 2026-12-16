@@ -1,0 +1,89 @@
+/**
+ * SkillDeck：底部技能栏（普攻 / 冲刺 / Q / E / R / 超载）。
+ * 技能图标全部来自 icons.ts 的内联 SVG（currentColor），不再引用 ui_icon_*.png。
+ */
+import { MECHS, type MechId } from '../../config';
+import { keyLabel, type KeyMap } from '../../input';
+import { $, setStyle, toggleCls } from '../core/dom';
+import { SkillSlot } from '../components/SkillSlot';
+import { icon, mechSkillIcon } from '../icons';
+import { MECH_COLORS } from './PlayerHud';
+import { dashSlotView, odSlotView, skillSlotView } from './HudViewModel';
+import type { HudData } from '../../ui';
+
+const SKILL_ACTS = ['skillQ', 'skillE', 'skillR'] as const;
+const SKILL_SLOTS = ['q', 'e', 'r'] as const;
+
+export class SkillDeck {
+  private readonly bar: HTMLElement;
+  private readonly basic: SkillSlot;
+  private readonly dash: SkillSlot;
+  private readonly skills: SkillSlot[];
+  private readonly od: SkillSlot;
+  private mech: MechId = 'blade';
+
+  constructor() {
+    this.bar = $('skill-bar');
+    const find = (slot: string): SkillSlot => {
+      const el = this.bar.querySelector<HTMLElement>(`.skill-slot[data-slot="${slot}"]`);
+      if (!el) throw new Error(`missing skill slot ${slot}`);
+      return new SkillSlot(el);
+    };
+    this.basic = find('basic');
+    this.dash = find('dash');
+    this.skills = [find('0'), find('1'), find('2')];
+    this.od = find('od');
+  }
+
+  /** 切换机甲：刷新三色、技能图标与键帽 */
+  setMechs(mech: MechId, km: KeyMap): void {
+    this.mech = mech;
+    const [c1, c2] = MECH_COLORS[mech];
+    setStyle(this.bar, '--mc', c1);
+    setStyle(this.bar, '--mc-2', c2);
+    this.basic.setIcon(icon(mechSkillIcon(mech, 'basic')));
+    this.dash.setIcon(icon('dash'));
+    for (let i = 0; i < 3; i++) this.skills[i].setIcon(icon(mechSkillIcon(mech, SKILL_SLOTS[i])));
+    this.od.setIcon(icon('overdrive'));
+    this.refreshKeys(km);
+  }
+
+  /** 键位变更后刷新全部槽位键帽（不改图标） */
+  refreshKeys(km: KeyMap): void {
+    this.basic.setKey('LMB');
+    this.dash.setKey(keyLabel(km.dash));
+    for (let i = 0; i < 3; i++) this.skills[i].setKey(keyLabel(km[SKILL_ACTS[i]]));
+    this.od.setKey(keyLabel(km.overdrive));
+  }
+
+  update(h: HudData, _km: KeyMap): void {
+    toggleCls(this.bar, 'broken', h.ownBroken);
+
+    // Q / E / R
+    const defs = MECHS[h.p1Mech].skills;
+    for (let i = 0; i < 3; i++) {
+      const sv = skillSlotView(h.p1Skills[i] ?? 0, defs[i]?.cooldown ?? 1, h.ownBroken);
+      const slot = this.skills[i];
+      slot.setCooldown(sv.cdPct, sv.cdLabel);
+      slot.flag('ready', sv.ready);
+      slot.flag('busy', sv.busy);
+      slot.flag('locked', sv.locked);
+    }
+
+    // 冲刺
+    const dv = dashSlotView(h.p1DashCd, false);
+    this.dash.setCooldown(dv.cdPct, dv.cdLabel);
+    this.dash.flag('ready', dv.ready);
+    this.dash.flag('busy', dv.busy);
+    this.dash.flag('locked', false);
+
+    // 超载
+    const ov = odSlotView(h.ownOd, h.ownOdT, h.ownOdUsed);
+    this.od.setCooldown(ov.cdPct, ov.cdLabel);
+    this.od.setCharge(ov.chargePct);
+    this.od.flag('ready', ov.ready);
+    this.od.flag('od-run', ov.active);
+    this.od.flag('used', ov.usedUp);
+    this.od.flag('busy', ov.busy);
+  }
+}

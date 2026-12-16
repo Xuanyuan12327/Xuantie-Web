@@ -1,0 +1,45 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+*.local
+
+# environment
+.env
+.env.*
+!.env.example
+
+# test & coverage reports
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+.vitest/
+
+# audit / generated artifacts (regenerate with `npm run audit:assets`)
+artifacts/
+
+# logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# editor & OS
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# local debug screenshots & scratch (project assets live under public/ and are tracked)
+screenshots/
+debug-shots/
+shots/
+*.tmp
+tmp/
+scratch/

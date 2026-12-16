@@ -1,0 +1,121 @@
+import type { MechId } from '../config';
+
+export type DummyMode = 'stand' | 'move' | 'guard' | 'block' | 'attack' | 'jump' | 'airmove' | 'tech' | 'replay';
+
+export const DUMMY_MODES: { id: DummyMode; name: string; desc: string }[] = [
+  { id: 'stand', name: '静止', desc: '假人保持站立不动，便于测量单招伤害。' },
+  { id: 'move', name: '移动', desc: '假人绕你左右横向走位，练习追击。' },
+  { id: 'guard', name: '格挡', desc: '假人周期举盾，练习破防时机。' },
+  { id: 'block', name: '持续格挡', desc: '假人始终保持防御姿态，练习抓取与破防。' },
+  { id: 'attack', name: '攻击', desc: '假人靠近并普攻，练习弹反与立回。' },
+  { id: 'jump', name: '跳跃', desc: '假人反复原地起跳，练习对空。' },
+  { id: 'airmove', name: '空中移动', desc: '假人在空中绕场移动并空中冲刺。' },
+  { id: 'tech', name: '自动受身', desc: '假人受击浮空后会自动受身，练习压制。' },
+  { id: 'replay', name: '录放', desc: '循环播放你录下的 4 秒操作（按「录制我的操作」）。' },
+];
+
+export interface DummyState {
+  t: number;
+  dir: number;
+  jumpCd: number;
+  attackCd: number;
+  attackHold: number;
+  dashCd: number;
+  aimT: number;
+  aimX: number;
+  aimZ: number;
+}
+
+export function createDummyState(): DummyState {
+  return { t: 0, dir: 1, jumpCd: 0.5, attackCd: 0, attackHold: 0, dashCd: 1.4, aimT: 0, aimX: 0, aimZ: 0 };
+}
+
+/** Training stats shown in the lab panel. */
+export interface TrainingStats {
+  totalDealt: number;
+  lastHit: number;
+  hits: number;
+  blockedHits: number;
+  maxCombo: number;
+  curCombo: number;
+  airHits: number;
+  parries: number;
+  guardBreaks: number;
+  slams: number;
+  dpsWindow: { t: number; dmg: number }[];
+  lastVia: string;
+  lastCrit: boolean;
+  basicHits: number;
+  skillHits: [number, number, number];
+  dashHits: number;
+}
+
+export function createTrainingStats(): TrainingStats {
+  return {
+    totalDealt: 0, lastHit: 0, hits: 0, blockedHits: 0, maxCombo: 0, curCombo: 0, airHits: 0, parries: 0,
+    guardBreaks: 0, slams: 0, dpsWindow: [], lastVia: '', lastCrit: false,
+    basicHits: 0, skillHits: [0, 0, 0], dashHits: 0,
+  };
+}
+
+/** Combat input event emitted by the lab so challenges can be evaluated outside the simulation. */
+export interface TrainingEvent {
+  via: 'basic' | 'skill0' | 'skill1' | 'skill2' | 'slam' | 'grab' | 'dash' | 'other';
+  dmg: number;
+  blocked: boolean;
+  crit: boolean;
+  airHit: boolean;
+  combo: number;
+  t: number;
+}
+
+export interface TrainingEventView {
+  basic: number;
+  skills: [number, number, number];
+  slams: number;
+  dashHits: number;
+  totalDealt: number;
+  maxCombo: number;
+  airHits: number;
+  parries: number;
+  guardBreaks: number;
+  blockedHits: number;
+}
+
+export interface TrialDef {
+  id: string;
+  mech: MechId;
+  tier: number;
+  name: string;
+  desc: string;
+  check: (s: TrainingEventView) => boolean;
+}
+
+export const TRIALS: TrialDef[] = [
+  // ---- 赤刃 ----
+  { id: 'blade_1', mech: 'blade', tier: 1, name: '三连斩', desc: '用普攻三段连斩命中，达成 3 连击。', check: s => s.basic >= 3 && s.maxCombo >= 3 },
+  { id: 'blade_2', mech: 'blade', tier: 2, name: '斩月追空', desc: '使用斩月(Q) 命中，并让假人浮空后追加一次空中命中。', check: s => s.skills[0] >= 1 && s.airHits >= 1 && s.basic >= 1 },
+  { id: 'blade_3', mech: 'blade', tier: 3, name: '血刃风暴', desc: '释放终极技能(R)，累计命中 4 段。', check: s => s.skills[2] >= 4 },
+  // ---- 雷炮 ----
+  { id: 'cannon_1', mech: 'cannon', tier: 1, name: '能量压制', desc: '普攻能量连射命中 4 发。', check: s => s.basic >= 4 },
+  { id: 'cannon_2', mech: 'cannon', tier: 2, name: '电磁贯通', desc: '电磁炮(Q) 命中一次，且累计造成 60 点伤害。', check: s => s.skills[0] >= 1 && s.totalDealt >= 60 },
+  { id: 'cannon_3', mech: 'cannon', tier: 3, name: '天罚覆盖', desc: '天罚轨道炮(R) 的三轮轰炸累计命中 2 次。', check: s => s.skills[2] >= 2 },
+  // ---- 铁壁 ----
+  { id: 'tank_1', mech: 'tank', tier: 1, name: '重锤压制', desc: '累计造成 80 点伤害并打出一次破防。', check: s => s.totalDealt >= 80 && s.guardBreaks >= 1 },
+  { id: 'tank_2', mech: 'tank', tier: 2, name: '震地控场', desc: '震地冲撞(Q) 命中一次，并接一次重锤普攻。', check: s => s.skills[0] >= 1 && s.basic >= 1 },
+  { id: 'tank_3', mech: 'tank', tier: 3, name: '铁壁堡垒', desc: '释放终极技能(R)，用震荡波命中 2 次。', check: s => s.skills[2] >= 2 },
+  // ---- 疾影 ----
+  { id: 'dash_1', mech: 'dash', tier: 1, name: '疾影连刺', desc: '普攻双刃快斩命中 5 次。', check: s => s.basic >= 5 },
+  { id: 'dash_2', mech: 'dash', tier: 2, name: '影袭切入', desc: '使用影袭(Q) 命中一次，并接一次冲刺或普攻命中。', check: s => s.skills[0] >= 1 && (s.dashHits >= 1 || s.basic >= 1) && s.totalDealt >= 30 },
+  { id: 'dash_3', mech: 'dash', tier: 3, name: '千影乱舞', desc: '释放终极技能(R)，累计命中 4 次。', check: s => s.skills[2] >= 4 },
+];
+
+export const TRIAL_VIEW_KEYS = [
+  'basic', 'skills', 'slams', 'dashHits', 'totalDealt', 'maxCombo', 'airHits', 'parries', 'guardBreaks', 'blockedHits',
+] as const;
+
+/** Recorded dummy sequence (from the player's own inputs) played back on the dummy. */
+export interface DummyRecording {
+  frames: { n: number; i: [number, number, number, number, number, number] }[];
+  steps: number;
+}

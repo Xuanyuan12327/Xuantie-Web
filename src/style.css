@@ -1,0 +1,15 @@
+/* ============================================================
+   VANTA 玄铁 · 样式聚合入口
+   实际样式按“令牌 → 基础 → 组件 → 界面 → HUD”分文件维护：
+     src/ui/theme/tokens.css      设计令牌 / 字体 / 语义色
+     src/ui/theme/base.css        重置 / 画布 / 屏幕容器 / 无障碍
+     src/ui/theme/components.css  按钮 / 页签 / 弹窗 / 表单 / 提示
+     src/ui/theme/screens.css     标题 / 选机 / 选图 / 结算 / VS / 子界面 / 训练
+     src/ui/theme/hud.css         战斗 HUD / 播报 / 飘字 / 技能栏 / 反馈
+   src/art/ui/pixel-theme.css 仅保留为兼容占位（同样只做 @import）。
+   ============================================================ */
+@import './ui/theme/tokens.css';
+@import './ui/theme/base.css';
+@import './ui/theme/components.css';
+@import './ui/theme/screens.css';
+@import './ui/theme/hud.css';

@@ -1,0 +1,431 @@
+/**
+ * UI 门面（薄外观层）：保持与 main.ts 的既有契约不变，
+ * 内部委派给 src/ui/** 下的组件化模块（主题 / 核心 / HUD / 菜单 / 弹层）。
+ */
+import type { MapId, MechId } from './config';
+import type { KeyMap } from './input';
+import { $, maybe, setText, toggleCls } from './ui/core/dom';
+import { EventBus } from './ui/core/EventBus';
+import { UiRoot } from './ui/core/UiRoot';
+import { ScreenRouter, type ScreenName, type ModalName } from './ui/core/ScreenRouter';
+import { SettingsPanel } from './ui/menus/Modals';
+import { HudController } from './ui/hud/HudController';
+import type { FeedKind } from './ui/hud/CombatFeed';
+import { SelectScreen } from './ui/menus/SelectScreen';
+import { MapScreen } from './ui/menus/MapScreen';
+import { ResultScreen } from './ui/menus/ResultScreen';
+import { showToast } from './ui/components/Toast';
+
+export type Quality = 'low' | 'mid' | 'high';
+
+export interface AppSettings {
+  master: number; // 0..100
+  music: number;
+  sfx: number;
+  quality: Quality;
+  shake: boolean;
+  flash: boolean;
+  camRot: boolean;
+  colorblind: boolean;
+  dmgSize: 'sm' | 'md' | 'lg';
+  extendBuffer: boolean;
+  slowmo: boolean;
+  keymap: KeyMap;
+}
+
+export interface UICallbacks {
+  onAction(action: string): void;
+  onSelectCard(idx: number): void;
+  onSelectHover(idx: number): void;
+  onSelectConfirm(): void;
+  onSelectBack(): void;
+  onDiffCard(idx: number): void;
+  onMapCard(idx: number): void;
+  onMapConfirm(): void;
+  onMapBack(): void;
+  onPauseResume(): void;
+  onPauseRestart(): void;
+  onPauseSelect(): void;
+  onPauseTitle(): void;
+  onResultAgain(): void;
+  onResultSelect(): void;
+  onResultTitle(): void;
+  onSettingsChange(s: AppSettings): void;
+  onSettingsClose(): void;
+  onHelpClose(): void;
+  onOnlineClose(): void;
+  onNetTab(tab: 'host' | 'join'): void;
+  onNetBestOf(bo: 3 | 5): void;
+  onNetGenOffer(): void;
+  onNetAcceptAnswer(): void;
+  onNetGenAnswer(): void;
+  onFullscreenToggle(on: boolean): void;
+}
+
+export interface HudData {
+  p1Hp: number; p1MaxHp: number; p1En: number;
+  p2Hp: number; p2MaxHp: number; p2En: number;
+  p1Prop: number; p1MaxProp: number;
+  p2Prop: number; p2MaxProp: number;
+  timeLeft: number;
+  p1Skills: number[]; p2Skills: number[];
+  p1DashCd: number;
+  p1Mech: MechId;
+  p1AirDash: number; p1AirDashMax: number;
+  p1Alt: number;
+  airCombo: number;
+  lockOn: boolean;
+  /** overdrive gauge 0..100 (fighter 0 / fighter 1) */
+  p1Od: number; p2Od: number;
+  /** overdrive active time remaining (s) */
+  p1OdT: number; p2OdT: number;
+  p1OdUsed: boolean; p2OdUsed: boolean;
+  p1Guard: boolean; p2Guard: boolean;
+  p1Parry: boolean; p2Parry: boolean;
+  p1Broken: boolean; p2Broken: boolean;
+  /** own (skill-bar) overdrive state */
+  ownOd: number; ownOdT: number; ownOdUsed: boolean; ownBroken: boolean;
+  /** best-of match state */
+  round: number; bestOf: number; wins: [number, number];
+}
+
+export type AnnouncerKind = 'count' | 'go' | 'ko' | 'timeup' | 'round' | 'mp';
+
+export interface SelectHeader { cur: number; total: number; title: string; sub: string }
+
+export interface ResultRow {
+  label: string;
+  p1: string;
+  p2: string;
+  p1Hi?: boolean;
+  p2Hi?: boolean;
+}
+
+export interface ResultScoreView {
+  p1: number;
+  p2: number;
+  need: number;
+  bestOf: number;
+  rounds: { who: number; tag: string }[];
+}
+
+export interface ResultView {
+  kicker: string;
+  title: string;
+  sub: string;
+  lose: boolean;
+  p1Name: string;
+  p2Name: string;
+  p1Color: string;
+  p2Color: string;
+  rows: ResultRow[];
+  /** cumulative damage dealt per second */
+  curve?: [number[], number[]];
+  /** best-of round score strip */
+  score?: ResultScoreView;
+  /** career / trial reward lines shown above the stats table */
+  rewardLines?: string[];
+}
+
+/** 事件总线负载：设置 / 键位 / 路由变化（供后续扩展订阅） */
+type UiEvents = {
+  'screen:change': ScreenName;
+  'modal:change': ModalName;
+  'settings:change': AppSettings;
+  'keymap:change': KeyMap;
+  'hud:mechs': { p1: MechId; p2: MechId; p2Tag: string };
+};
+
+export class UI {
+  private readonly cb: UICallbacks;
+  private readonly bus = new EventBus<UiEvents>();
+  private readonly root: UiRoot;
+  private readonly router: ScreenRouter;
+  private readonly settingsPanel: SettingsPanel;
+  private readonly hud: HudController;
+  private readonly select: SelectScreen;
+  private readonly map: MapScreen;
+  private readonly result: ResultScreen;
+
+  constructor(cb: UICallbacks) {
+    this.cb = cb;
+    this.root = new UiRoot();
+    this.router = new ScreenRouter();
+    this.settingsPanel = new SettingsPanel({
+      onChange: (s) => this.handleSettingsChange(s),
+      onFullscreenToggle: (on) => this.cb.onFullscreenToggle(on),
+    });
+    this.hud = new HudController();
+    this.select = new SelectScreen({
+      onSelectCard: (idx) => this.cb.onSelectCard(idx),
+      onSelectHover: (idx) => this.cb.onSelectHover(idx),
+      onDiffCard: (idx) => this.cb.onDiffCard(idx),
+    });
+    this.map = new MapScreen({
+      onMapCard: (idx) => this.cb.onMapCard(idx),
+      onMapConfirm: () => this.cb.onMapConfirm(),
+    });
+    this.result = new ResultScreen();
+    this.bind();
+    this.refreshKeyHints();
+    this.bus.on('settings:change', (s) => this.bus.emit('keymap:change', s.keymap));
+  }
+
+  // ---------- settings / key hints ----------
+  private handleSettingsChange(s: AppSettings): void {
+    this.cb.onSettingsChange(s);
+    this.bus.emit('settings:change', s);
+    this.refreshKeyHints();
+  }
+
+  /** 按当前键位刷新 HUD 技能栏键位提示与说明页键帽（改键 / 读取存档后调用） */
+  refreshKeyHints(): void {
+    const km = this.settingsPanel.getSettings().keymap;
+    this.root.hydrateKeyHints(km);
+    this.hud.refreshKeyHints(km);
+  }
+
+  getSettings(): AppSettings {
+    return this.settingsPanel.getSettings();
+  }
+
+  setSettings(s: AppSettings): void {
+    this.settingsPanel.setSettings(s);
+  }
+
+  setFullscreenUi(on: boolean): void {
+    this.settingsPanel.setFullscreenUi(on);
+  }
+
+  // ---------- event binding ----------
+  private bind(): void {
+    for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>('#screen-title [data-action]'))) {
+      b.addEventListener('click', () => this.cb.onAction(b.dataset.action ?? ''));
+    }
+    $('select-confirm').addEventListener('click', () => this.cb.onSelectConfirm());
+    $('select-back').addEventListener('click', () => this.cb.onSelectBack());
+    $('map-confirm').addEventListener('click', () => this.cb.onMapConfirm());
+    $('map-back').addEventListener('click', () => this.cb.onMapBack());
+    $('pause-resume').addEventListener('click', () => this.cb.onPauseResume());
+    $('pause-restart').addEventListener('click', () => this.cb.onPauseRestart());
+    $('pause-select').addEventListener('click', () => this.cb.onPauseSelect());
+    $('pause-title').addEventListener('click', () => this.cb.onPauseTitle());
+    $('result-again').addEventListener('click', () => this.cb.onResultAgain());
+    $('result-select').addEventListener('click', () => this.cb.onResultSelect());
+    $('result-title-btn').addEventListener('click', () => this.cb.onResultTitle());
+    // 兼容旧契约：点击结果标题同样返回标题
+    $('result-title').addEventListener('click', () => this.cb.onResultTitle());
+    $('settings-close').addEventListener('click', () => this.cb.onSettingsClose());
+    $('help-close').addEventListener('click', () => this.cb.onHelpClose());
+    $('online-close').addEventListener('click', () => this.cb.onOnlineClose());
+
+    // online modal
+    for (const t of Array.from(document.querySelectorAll<HTMLButtonElement>('.net-tab'))) {
+      t.addEventListener('click', () => this.cb.onNetTab(t.dataset.tab === 'join' ? 'join' : 'host'));
+    }
+    for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>('#net-bestof button'))) {
+      b.addEventListener('click', () => this.cb.onNetBestOf(b.dataset.bo === '5' ? 5 : 3));
+    }
+    $('net-gen-offer').addEventListener('click', () => this.cb.onNetGenOffer());
+    $('net-accept-answer').addEventListener('click', () => this.cb.onNetAcceptAnswer());
+    $('net-gen-answer').addEventListener('click', () => this.cb.onNetGenAnswer());
+    $('net-copy-offer').addEventListener('click', () => { void this.copyFrom('net-offer'); });
+    $('net-copy-answer').addEventListener('click', () => { void this.copyFrom('net-answer-out'); });
+  }
+
+  private async copyFrom(id: string): Promise<void> {
+    const el = maybe<HTMLTextAreaElement>(id);
+    if (!el) return;
+    const val = el.value;
+    if (!val) { this.toast('暂无可复制的内容'); return; }
+    try {
+      await navigator.clipboard.writeText(val);
+      this.toast('已复制到剪贴板');
+    } catch {
+      el.focus();
+      el.select();
+      try {
+        document.execCommand('copy');
+        this.toast('已复制到剪贴板');
+      } catch {
+        this.toast('请手动全选复制');
+      }
+    }
+  }
+
+  // ---------- screens / modals ----------
+  showScreen(name: ScreenName): void {
+    this.router.showScreen(name);
+    this.bus.emit('screen:change', name);
+  }
+
+  showHud(on: boolean): void {
+    toggleCls($('hud'), 'hidden', !on);
+  }
+
+  showModal(name: ModalName): void {
+    this.router.showModal(name);
+    this.bus.emit('modal:change', name);
+  }
+
+  anyModalOpen(): boolean {
+    return this.router.anyModalOpen();
+  }
+
+  toast(msg: string): void {
+    showToast(msg);
+  }
+
+  // ---------- broadcast / combat transient ----------
+  announcer(text: string, kind: AnnouncerKind, sub?: string, holdMs = 900): void {
+    this.hud.feed.announcer(text, kind, sub, holdMs);
+  }
+
+  flash(color: string, alpha: number, dur: number): void {
+    this.hud.feed.flash(color, alpha, dur);
+  }
+
+  damageNumber(px: number, py: number, text: string, kind: string, dirX = 0, dirY = -12): void {
+    this.hud.feed.damageNumber(px, py, text, kind, dirX, dirY);
+  }
+
+  /** Screen-edge arc pointing toward an incoming hit. `angle` is radians from screen centre to the attacker. */
+  hitDir(angle: number, blocked: boolean, heavy: boolean): void {
+    this.hud.feed.hitDir(angle, blocked, heavy);
+  }
+
+  setVignetteLow(on: boolean): void {
+    this.hud.feed.setVignetteLow(on);
+  }
+
+  /** 事件流：播报关键战斗事件（最多同时显示 3 条，自动淡出） */
+  pushFeed(text: string, kind: FeedKind = 'info'): void {
+    this.hud.pushFeed(text, kind);
+  }
+
+  setPing(ms: number | null, extra?: { jitter?: number }): void {
+    this.hud.setPing(ms, extra);
+  }
+
+  // ---------- field HUD / hint / map name ----------
+  updateFieldHud(
+    field: {
+      sudden: number;
+      obj: { state: string; prog: number; owner: number; t: number } | null;
+      ctrl: { alive: boolean; hp: number; maxHp: number; respawnT: number } | null;
+    } | null,
+    pve: { wave: number; kills: number; risk: number } | null,
+    ruleText: string | null,
+  ): void {
+    this.hud.updateField(field, pve, ruleText);
+  }
+
+  setHint(text: string | null, kind: 'cooldown' | 'resource' | 'guard' | 'info' = 'info'): void {
+    this.hud.feed.setHint(text, kind);
+  }
+
+  setMapName(name: string, en?: string): void {
+    this.hud.feed.setMapName(name, en);
+  }
+
+  // ---------- select screen ----------
+  renderSelectHeader(h: SelectHeader): void {
+    this.select.renderHeader(h);
+  }
+
+  renderMechSelect(selectedIdx: number, detailMech: MechId, showCards: boolean): void {
+    this.select.renderMechSelect(selectedIdx, detailMech, showCards);
+  }
+
+  renderDifficulty(selected: number): void {
+    this.select.renderDifficulty(selected);
+  }
+
+  renderMaps(selected: number, step: SelectHeader | null): void {
+    this.map.render(selected, step);
+  }
+
+  // ---------- VS / result ----------
+  showVs(p1: MechId, p2: MechId, mapId: MapId, p2Tag: string, bestOf = 3): void {
+    this.result.showVs(p1, p2, mapId, p2Tag, bestOf);
+  }
+
+  hideVs(): void {
+    this.result.hideVs();
+  }
+
+  showResult(v: ResultView): void {
+    this.result.render(v);
+    this.showScreen('result');
+  }
+
+  // ---------- HUD ----------
+  setHudMechs(p1: MechId, p2: MechId, p2Tag: string): void {
+    const km = this.settingsPanel.getSettings().keymap;
+    this.hud.setMechs(p1, p2, p2Tag, km);
+    this.bus.emit('hud:mechs', { p1, p2, p2Tag });
+  }
+
+  updateHud(h: HudData): void {
+    this.hud.update(h, this.settingsPanel.getSettings().keymap);
+  }
+
+  // ---------- online modal ----------
+  setNetTab(tab: 'host' | 'join'): void {
+    for (const t of Array.from(document.querySelectorAll<HTMLButtonElement>('.net-tab'))) {
+      toggleCls(t, 'active', t.dataset.tab === tab);
+    }
+    toggleCls($('net-host'), 'hidden', tab !== 'host');
+    toggleCls($('net-join'), 'hidden', tab !== 'join');
+  }
+
+  setNetBestOf(bo: 3 | 5): void {
+    for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>('#net-bestof button'))) {
+      toggleCls(b, 'on', b.dataset.bo === String(bo));
+    }
+  }
+
+  /** BO format badge shown in the mech-select and map-select headers. */
+  setFormatHint(text: string): void {
+    setText($('select-format'), text);
+    setText($('map-format'), text);
+  }
+
+  /** Round / match score line shown at the top of the pause modal. */
+  setPauseMeta(text: string): void {
+    setText($('pause-meta'), text);
+  }
+
+  setOnlineStatus(text: string, kind: 'ok' | 'err' | null = null): void {
+    const el = $('net-status');
+    el.textContent = text;
+    el.classList.remove('ok', 'err');
+    if (kind === 'ok') el.classList.add('ok');
+    if (kind === 'err') el.classList.add('err');
+  }
+
+  setNetValue(id: string, value: string): void {
+    const el = maybe<HTMLTextAreaElement>(id);
+    if (el) el.value = value;
+  }
+
+  getNetValue(id: string): string {
+    const el = maybe<HTMLTextAreaElement>(id);
+    return el ? el.value.trim() : '';
+  }
+
+  resetOnlineFields(): void {
+    for (const id of ['net-offer', 'net-answer-in', 'net-offer-in', 'net-answer-out']) {
+      const el = maybe<HTMLTextAreaElement>(id);
+      if (el) el.value = '';
+    }
+    this.setOnlineStatus('未连接', null);
+  }
+
+  setOnlineButtonsDisabled(disabled: boolean): void {
+    for (const id of ['net-gen-offer', 'net-accept-answer', 'net-gen-answer']) {
+      const el = maybe<HTMLButtonElement>(id);
+      if (el) el.disabled = disabled;
+    }
+  }
+}
