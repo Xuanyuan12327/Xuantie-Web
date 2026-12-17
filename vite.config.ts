@@ -44,6 +44,18 @@ function assetAuditPlugin() {
 export default defineConfig({
   base: './',
   server: { host: true, port: 5173 },
-  build: { target: 'es2022', chunkSizeWarningLimit: 1600 },
+  build: {
+    target: 'es2022',
+    chunkSizeWarningLimit: 800,
+    rollupOptions: {
+      output: {
+        // v2.3.0: keep three.js in its own long-cache vendor chunk so app-only edits invalidate less.
+        manualChunks(id: string) {
+          if (/node_modules[\\/]three[\\/]/.test(id)) return 'three';
+          return undefined;
+        },
+      },
+    },
+  },
   plugins: [assetAuditPlugin()],
 });

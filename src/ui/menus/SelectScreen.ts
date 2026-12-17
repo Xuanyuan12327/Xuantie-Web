@@ -35,6 +35,18 @@ export class SelectScreen {
     this.stepEl = $('select-step');
     this.titleEl = $('select-title');
     this.subEl = $('select-sub');
+    this.detail.addEventListener('scroll', () => this.updateDetailOverflow(), { passive: true });
+    window.addEventListener('resize', () => this.updateDetailOverflow());
+  }
+
+  /** v2.3.0: 检视面板内容溢出时才显示滚动提示条，滚到底自动隐藏。 */
+  private updateDetailOverflow(): void {
+    const el = this.detail;
+    if (el.classList.contains('hidden')) return;
+    const over = el.scrollHeight - el.clientHeight > 6;
+    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 6;
+    toggleCls(el, 'has-overflow', over);
+    toggleCls(el, 'at-bottom', !over || atBottom);
   }
 
   renderHeader(h: SelectHeader): void {
@@ -66,6 +78,9 @@ export class SelectScreen {
       this.detail.innerHTML = this.detailHtml(detailMech);
       this.detail.style.setProperty('--mc', MECHS[detailMech].ui);
       this.detail.style.setProperty('--mc-2', MECHS[detailMech].ui2);
+      this.detail.scrollTop = 0;
+      this.updateDetailOverflow();
+      requestAnimationFrame(() => this.updateDetailOverflow());
     }
   }
 
@@ -159,6 +174,7 @@ export class SelectScreen {
         <div class="md-vital"><em>SPD</em><b>${m.speed.toFixed(1)}</b></div>
         <div class="md-vital"><em>ATK</em><b>${m.basic.damage}</b></div>
         <div class="md-vital"><em>ROLE</em><b>${esc(m.role)}</b></div>
-      </div>`;
+      </div>
+      <div class="md-scroll-hint" aria-hidden="true">向下滚动 · 查看性能参数与涂装 ↓</div>`;
   }
 }

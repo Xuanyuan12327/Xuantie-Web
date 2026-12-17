@@ -896,6 +896,47 @@
   box-shadow: 0 18px 44px rgba(0, 0, 0, .32);
 }
 .mech-detail:empty { display: none; }
+/* v2.3.0: thin themed scrollbar + sticky hint so long skill lists are discoverable */
+.mech-detail {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--mc, #ffb44d) 50%, transparent) rgba(6, 10, 19, .35);
+}
+.mech-detail::-webkit-scrollbar { width: 6px; }
+.mech-detail::-webkit-scrollbar-track { background: rgba(6, 10, 19, .35); border-radius: 3px; }
+.mech-detail::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--mc, #ffb44d) 46%, transparent);
+  border-radius: 3px;
+}
+.md-scroll-hint {
+  display: none;
+  position: sticky;
+  bottom: -1px;
+  z-index: 2;
+  margin: 8px -4px -2px;
+  padding: 10px 0 6px;
+  text-align: center;
+  font-family: var(--font-pixel);
+  font-size: 9.5px;
+  letter-spacing: .12em;
+  color: var(--mc-2, var(--vanta-amber-2));
+  background: linear-gradient(180deg, rgba(7, 12, 22, 0) 0%, rgba(7, 12, 22, .94) 60%);
+  pointer-events: none;
+}
+.mech-detail.has-overflow:not(.at-bottom) .md-scroll-hint { display: block; }
+@media (max-height: 900px) {
+  .mech-detail { padding: 10px 14px; }
+  .md-head { margin-bottom: 6px; gap: 10px; }
+  .md-portrait { width: 48px; height: 48px; }
+  .md-name { font-size: 22px; }
+  .md-desc { font-size: 12px; line-height: 1.5; }
+  .md-passive { margin-top: 6px; padding: 6px 8px; font-size: 12px; }
+  .md-sec-title { margin: 9px 0 5px; }
+  .md-skills { gap: 4px; }
+  .md-skill { padding: 5px 7px; }
+  .md-sk-ico { width: 28px; height: 28px; }
+  .md-sk-desc { font-size: 11.5px; line-height: 1.42; }
+  .md-vitals { margin-top: 6px; }
+}
 #screen-select .select-body:has(.mech-detail.hidden) { grid-template-columns: 1fr; }
 
 .md-head { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
@@ -1184,6 +1225,7 @@
   gap: 12px;
 }
 .result-hero {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1207,6 +1249,53 @@
 }
 .result-title.lose { color: var(--vanta-danger-2); text-shadow: 0 0 34px rgba(255, 77, 94, .3), 0 4px 0 rgba(0, 0, 0, .45); }
 .result-sub { font-size: 13.5px; color: var(--text-2); letter-spacing: .05em; }
+
+/* v2.3.0 对局评级徽章（六边形，S/A/B/C） */
+.result-grade {
+  --grade-c: var(--vanta-amber-2);
+  --grade-glow: rgba(255, 180, 77, .45);
+  position: absolute;
+  right: clamp(0px, 1.4vw, 14px);
+  top: 50%;
+  width: clamp(56px, 8vw, 92px);
+  aspect-ratio: 1;
+  margin-top: -8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  pointer-events: none;
+  isolation: isolate;
+  animation: resultGradePop 480ms var(--ease-out) both;
+}
+.result-grade.hidden { display: none; }
+.result-grade::before, .result-grade::after {
+  content: "";
+  position: absolute;
+  clip-path: polygon(25% 3%, 75% 3%, 100% 50%, 75% 97%, 25% 97%, 0 50%);
+  z-index: -1;
+}
+.result-grade::before { inset: 0; background: var(--grade-c); opacity: .92; filter: drop-shadow(0 0 14px var(--grade-glow)); }
+.result-grade::after { inset: 3px; background: linear-gradient(180deg, rgba(16, 26, 46, .97), rgba(5, 8, 15, .985)); }
+.result-grade b {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: clamp(26px, 4.2vw, 46px);
+  line-height: 1;
+  color: var(--grade-c);
+  text-shadow: 0 0 22px var(--grade-glow), 0 3px 0 rgba(0, 0, 0, .45);
+}
+.result-grade .rg-tag { font-family: var(--font-pixel); font-size: 7.5px; letter-spacing: .16em; color: var(--text-mute); line-height: 1; }
+.result-grade.g-A { --grade-c: #6fe6ff; --grade-glow: rgba(85, 221, 255, .42); }
+.result-grade.g-B { --grade-c: #a6b9ff; --grade-glow: rgba(140, 170, 255, .38); }
+.result-grade.g-C { --grade-c: #9aa7bd; --grade-glow: rgba(150, 165, 190, .26); }
+.result-grade.g-C b { text-shadow: 0 2px 0 rgba(0, 0, 0, .45); }
+@keyframes resultGradePop {
+  0% { opacity: 0; transform: scale(1.55) rotate(-6deg); }
+  60% { opacity: 1; transform: scale(.94) rotate(1deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
 
 .result-badges {
   display: flex;
@@ -2267,6 +2356,25 @@ body.training-mode #feed { display: none; }
 }
 .tp-stat:last-child { border-bottom: none; }
 .tp-stat b { font-family: var(--font-num); font-size: 12.5px; color: var(--text); font-weight: 700; }
+/* v2.3.0: input-history log inside the training frame tab */
+.tp-sec em { font-style: normal; color: var(--vanta-cyan-2); opacity: .72; margin-left: 4px; letter-spacing: .1em; }
+.tp-history { display: flex; flex-direction: column; gap: 3px; max-height: 118px; overflow-y: auto; scrollbar-width: thin; }
+.tp-hist {
+  font-family: var(--font-pixel);
+  font-size: 9.5px;
+  line-height: 1.5;
+  letter-spacing: .02em;
+  padding: 3px 6px;
+  border-radius: 2px;
+  border: 1px solid var(--hairline);
+  background: rgba(8, 13, 24, .5);
+  color: var(--text-dim);
+  word-break: break-all;
+}
+.tp-hist.consumed { color: var(--vanta-success-2); border-color: rgba(101, 240, 163, .28); background: rgba(101, 240, 163, .07); }
+.tp-hist.expired { color: var(--text-mute); }
+.tp-hist.rejected { color: var(--vanta-danger-2); border-color: rgba(255, 77, 94, .3); background: rgba(255, 77, 94, .07); }
+.tp-hist-empty { font-size: 11px; color: var(--text-mute); line-height: 1.5; padding: 2px 0; }
 .tp-trials { display: flex; flex-direction: column; gap: 5px; }
 .tp-trial {
   display: flex;
@@ -2492,4 +2600,5 @@ body.training-mode #feed { display: none; }
 @keyframes al-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   #arena-loading .al-spinner { animation-duration: 2.4s; }
+  .result-grade { animation: none; }
 }

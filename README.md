@@ -128,29 +128,15 @@ web/
 ## 路线图
 
 - [x] v2.1.0：综合审计整改（测试 / CI / 资源审计 / HUD 自适应 / 可访问性 / 音频手势 / 回放与联机协议 v2 / 独立仓库化）
+- [x] v2.2.0：对战细节与首页/HUD 美术迭代（下砸闭环、3D 瞄准、输入队列/帧数据、训练实验室、机库舞台与 HUD 网格、镜头重写）
+- [x] v2.3.0：全面体验与美术迭代（受击暖白热光、血条残影语义、结算评级徽章、选机滚动提示、训练下砸/缓冲诊断与输入历史、疾影对空、three 独立分包）
 - [ ] 正式 GLB 管线与骨骼动画（接口与注册表已预留）
 - [ ] 手柄（Gamepad API）映射与触屏操作配置
 - [ ] 在线排行榜与回放分享服务
 - [ ] 手柄振动与更多地图
 
-## 推送到 GitHub（首次）
+## 远端仓库与发布
 
-仓库已初始化为独立本地仓库（分支 `main`，首个根提交 + 标签 `v2.1.0`），尚未配置任何远端。使用你的 GitHub 账号创建**新的空私有仓库** `Xuantie-Web` 后执行：
+当前远端：`https://github.com/Xuanyuan12327/Xuantie-Web`（`main` 分支 + 标签 `v2.1.0` / `v2.2.0` / `v2.3.0`）。
 
-```bash
-gh repo create Xuantie-Web --private --source=. --remote=origin --push   # 方式 A：已安装 gh
-# 方式 B：手动创建空仓库后
-git remote add origin https://github.com/<你的用户名>/Xuantie-Web.git
-git push -u origin main
-git push origin v2.1.0
-```
-
-推送前请确认：
-
-```bash
-git remote -v        # 仅指向新的 Xuantie-Web 仓库
-git log --oneline    # 仅包含 Web 项目的提交历史
-git status           # 无未提交的大体积构建产物
-```
-
-建议在仓库设置中开启分支保护（要求 CI 通过后才允许合并到 `main`），Release 时按 `vMAJOR.MINOR.PATCH` 打标签并附构建产物与变更说明（见 [CHANGELOG.md](CHANGELOG.md)）。
+发布流程：`npm run typecheck` → `npm run lint` → `npm test` → `npm run build` → `npm run audit:assets` → `NODE_OPTIONS= npm run test:e2e`（沙箱环境下清空 NODE_OPTIONS 以避免 safe-delete shim 干扰）→ 提交 `main` → 打 `vMAJOR.MINOR.PATCH` 标签 → `git push origin main --tags`。CI 见 `.github/workflows/ci.yml`（含多分辨率截图对比）。

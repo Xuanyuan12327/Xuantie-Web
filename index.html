@@ -220,6 +220,8 @@
       <div class="tp-pane hidden" data-tpane="frame">
         <div class="tp-sec">实时数据</div>
         <div class="tp-stats" id="train-stats"></div>
+        <div class="tp-sec">最近输入 <em>INPUT LOG</em></div>
+        <div class="tp-history" id="train-history" aria-live="off"><div class="tp-hist-empty">暂无缓冲记录 · 在硬直或后摇中提前按键试试</div></div>
         <div class="tp-sec">帧控制</div>
         <div class="tp-btns">
           <button class="ghost-btn small" id="train-pause">暂停</button>
@@ -784,6 +786,7 @@
           <div class="result-kicker" id="result-kicker">ROUND OVER</div>
           <h2 class="result-title" id="result-title">胜利</h2>
           <div class="result-sub" id="result-sub">赤刃 击败 雷炮</div>
+          <div class="result-grade hidden" id="result-grade" aria-hidden="true"></div>
           <div class="result-badges" id="result-badges"></div>
         </div>
         <div class="result-body">

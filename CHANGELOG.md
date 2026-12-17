@@ -2,6 +2,36 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，标签格式 `vMAJOR.MINOR.PATCH`。
 
+## v2.3.0 — 2026-12-17
+
+全面体验与美术迭代（对应 `FULL_EXPERIENCE_ART_ITERATION_PLAN.md`）。不改模拟 / 联机 / 回放协议版本号，不改既有战斗平衡数值（疾影仅新增上瞄对空浮空）。
+
+### 视觉美术
+
+- 受击闪白改为暖白热光：装甲 emissive 峰值由满白降到约 68% 并偏暖橙白（`(1.0, 0.72, 0.5) × 0.68`），边缘光峰值补偿由 +0.14 提到 +0.2；受击机甲固有色与轮廓保持可辨，屏幕闪白 / 顿帧 / 震屏 / 伤害数字 / 命中粒子链路不变。
+- HUD 血条残影语义修正：新增 `.hp-up` 状态；回血与回合重置时残影条即时贴合，不再延迟追赶；受伤时保留 260ms 延迟 + 360ms 追赶。
+- 结算页新增六边形对局评级徽章（S/A/B/C）：`src/ui/resultGrade.ts` 统一常规对局与 PvE 试炼评级口径（分享卡复用同一公式）；徽章带分级配色（S 琥珀 / A 青 / B 蓝 / C 灰）与入场弹出动效，`prefers-reduced-motion` 下取消动画。
+- 选机检视面板滚动可发现性：主题化细滚动条、仅在内容溢出且未滚到底时显示的吸底提示条（滚动到底自动隐藏）、切换机甲滚动归零；`max-height: 900px` 下紧凑排版。
+- 训练面板「最近输入」条目按结果着色（消费绿 / 过期灰 / 拒绝红）。
+
+### 游玩体验
+
+- 训练实验室「帧数据」页新增下砸诊断：下砸命中/尝试、命中率、空挥率、下落/追击/被反打计数、追击率/被反打率；输入缓冲消费/过期/拒绝计数与首要拒绝原因（复用 `INPUT_REJECT_LABEL` 中文标签，补充战斗内自定义原因的中文映射）。
+- 新增训练输入历史：`battle.ts` 在训练模式（P1）发出 `buffer_consumed` / `buffer_expired` / `buffer_rejected` 分析事件（携带动作 id 与原因）；`main.ts` 写入 `InputHistory` 并在训练面板「最近输入」实时显示最近 6 条（`帧号 动作 → 已消费 / 过期 / 拒绝原因`），开始或退出对局时清空；非训练模式不发出这些事件。
+- 疾影补全对空手段：上瞄（`aimP > 0.2`）普攻上挑浮空，前两段 `launch 3.2 / airStun 0.38`、第三段终结 `launch 4.8 / airStun 0.46`；平瞄 / 下瞄与其余机甲逻辑不变。
+- 新增测试（共 15 项）：对局评级（4）、疾影对空真实战斗循环（2）、训练缓冲诊断事件（4）、地面 AOE 高度上限 / 下砸空挥惩罚 / 贴地下砸时序（5）。
+
+### 工程
+
+- Vite 生产构建将 `three` 拆为独立长缓存 chunk（rollup `manualChunks`）：入口 JS `1,222.74 kB (gzip 362.65 kB)` → `675.08 kB (gzip 223.68 kB)`，另有 `three` chunk `553.61 kB (gzip 141.55 kB)`；`chunkSizeWarningLimit` 1600 → 800。
+- 单元测试扩展至 27 个文件 267 项（v2.2.0 为 23 文件 252 项）。
+- 对应 `COMBAT_AIR_GROUND_POLISH_PLAN.md` 验收清单 22 项全部闭合（第 2/6/10/12/14/21 条本轮补齐）。
+
+### 已知问题
+
+- `InputQueue`、moves 帧数据表（41 条）、`FrameReadout`、`ComboTrialEvaluator`、`TrainingDebugRenderer`、`BalanceReport`、`GlbPipeline`、`FunctionalShapes` 仍为独立模块 + 单测，尚未替换战斗主循环现行路径（本轮仅将 `InputHistory` 接入训练面板展示）；两套 `INPUT_PRIORITY` 仍待合并。
+- 主入口仍为单 JS 入口（`three` 已独立分包），路由 / 模块级懒加载、GLB/KTX2 正式管线、手柄支持仍待后续。
+
 ## v2.2.0 — 2026-12-17
 
 对战细节与首页/HUD 美术迭代，对应 `COMBAT_AIR_GROUND_POLISH_PLAN.md` 与 `GAMEPLAY_TITLE_UI_MASTER_PLAN.md`（M1–M3）。

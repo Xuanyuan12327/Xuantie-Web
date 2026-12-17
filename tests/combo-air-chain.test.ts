@@ -77,7 +77,8 @@ describe('blade air chain (through the Battle loop)', () => {
     const { a, d, obs } = runScript(h, 120, script);
 
     // Regression baseline of the whole chain: one ground hit, the dive skill hit, the slam hit + air_hit.
-    expect(h.analytics.map((r) => r.type)).toEqual([
+    // Input-buffer diagnostics are asserted separately; keep the gameplay event sequence clean here.
+    expect(h.analytics.map((r) => r.type).filter((t) => !t.startsWith('buffer_'))).toEqual([
       'attack_use',
       'hit',
       'jump_cancel',
@@ -131,7 +132,8 @@ describe('blade air chain (through the Battle loop)', () => {
     };
     const { a, d } = runScript(h, 110, script);
 
-    expect(h.analytics.map((r) => r.type)).toEqual([
+    // Input-buffer diagnostics are asserted separately; keep the gameplay event sequence clean here.
+    expect(h.analytics.map((r) => r.type).filter((t) => !t.startsWith('buffer_'))).toEqual([
       'skill_use',
       'hit',
       'attack_use',

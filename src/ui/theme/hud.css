@@ -325,6 +325,8 @@ body .dmg-num.crit.go { animation: dmgCritRise 880ms var(--ease-out) forwards; }
 
 .bar.hp { height: clamp(14px, 1.2vw, 17px); border-radius: 4px; }
 .bar.hp .bar-ghost { background: rgba(255, 232, 196, .78); }
+/* v2.3.0: heals / round resets snap the ghost bar instead of trailing behind the fill */
+.fighter-panel.hp-up .bar.hp .bar-ghost { transition: none; }
 .bar.hp .bar-fill { background: linear-gradient(90deg, var(--hp) 0%, var(--hp-2) 100%); box-shadow: 0 0 10px rgba(255, 100, 80, .32); }
 .bar.hp .bar-ticks {
   position: absolute;

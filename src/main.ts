@@ -28,6 +28,8 @@ import { trackAnalytic, trackMatchResult } from './sim/Analytics';
 import { DEFAULT_RULE, normalizeRule, isDefaultRule, ruleLabel, encodeRuleCode, decodeRuleCode, type BattleRule } from './sim/Rules';
 import { PVE_RISKS } from './pve/Pve';
 import { TRIALS } from './training/Training';
+import { InputHistory, INPUT_REJECT_LABEL, type InputRejectReason } from './training/InputHistory';
+import { computeResultGrade } from './ui/resultGrade';
 import type { ShareCardData } from './meta/ShareCard';
 import type { CustomMapData } from './editor/CustomMap';
 import type { ReplayData } from './meta/Replays';
@@ -298,6 +300,46 @@ let pendingUgc: CustomMapData | null = null;
 let lastShare: ShareCardData | null = null;
 let trainPaused = false;
 let trainPanelAcc = 0;
+/** v2.3.0: live input history for the training lab (fed by battle buffer analytics in training mode). */
+const trainInputHistory = new InputHistory(24);
+const TRAIN_ACTION_LABEL: Record<string, string> = {
+  basic: '普攻', skillQ: '技能Q', skillE: '技能E', skillR: '技能R', dash: '冲刺',
+  jump: '跳跃', grab: '抓取', down: '快落', dive: '下砸', overdrive: '超载',
+};
+const TRAIN_REASON_FALLBACK: Record<string, string> = {
+  grounded: '已落地', dive_used: '下砸已用', guard_break: '破防僵直', parried: '被弹反', hitstun: '受击僵直',
+};
+function trainBufferReasonLabel(reason: string): string {
+  return (INPUT_REJECT_LABEL as Record<string, string>)[reason] ?? TRAIN_REASON_FALLBACK[reason] ?? reason;
+}
+function noteTrainingBufferEvent(type: string, data?: Record<string, number | string>): void {
+  if (!battle) return;
+  const action = String(data?.action ?? 'input');
+  const frame = Math.max(0, Math.round(battle.time * 60));
+  const tMs = Math.max(0, Math.round(battle.time * 1000));
+  if (type === 'buffer_consumed') {
+    trainInputHistory.press(action, tMs, frame, { bufferMs: 0 });
+    trainInputHistory.consume(action, '动作衔接');
+  } else if (type === 'buffer_expired') {
+    trainInputHistory.press(action, tMs, frame, { bufferMs: 0 });
+    trainInputHistory.expire(tMs);
+  } else if (type === 'buffer_rejected') {
+    const reason = String(data?.reason ?? 'stateNotAllowed') as InputRejectReason;
+    trainInputHistory.press(action, tMs, frame, { accepted: false, reason });
+  }
+}
+function trainingHistoryRows(): { outcome: 'pending' | 'buffered' | 'consumed' | 'expired' | 'rejected'; text: string }[] {
+  return trainInputHistory.recent(6).map((e) => {
+    const act = TRAIN_ACTION_LABEL[e.action] ?? e.action;
+    let res: string;
+    if (e.outcome === 'consumed') res = '已消费 · 动作衔接';
+    else if (e.outcome === 'expired') res = '过期 · 缓冲超时';
+    else if (e.outcome === 'rejected') res = `拒绝 · ${trainBufferReasonLabel(e.reason ?? 'stateNotAllowed')}`;
+    else if (e.outcome === 'buffered') res = `已缓冲 ${e.bufferMs}ms`;
+    else res = '等待';
+    return { outcome: e.outcome, text: `${e.frame}F ${act} → ${res}` };
+  });
+}
 let replayClean = false;
 let replayEndHandled = false;
 let replayShotPending = false;
@@ -1157,8 +1199,16 @@ const hooks: BattleHooks = {
   onAnalytic: (type, data) => {
     const mode = battleCfg?.mode;
     if (!mode || mode === 'replay') return;
+    if (mode === 'training') {
+      if (type === 'buffer_consumed' || type === 'buffer_expired' || type === 'buffer_rejected') {
+        noteTrainingBufferEvent(type, data);
+        refreshTrainingPanel();
+        return;
+      }
+      trackAnalytic(type, data);
+      return;
+    }
     trackAnalytic(type, data);
-    if (mode === 'training') return;
     const ownIdx = mode === 'guest' ? 1 : 0;
     const who = Number(type === 'objective_capture' ? data?.owner : data?.by);
     if ((type === 'objective_capture' || type === 'console_break') && who === ownIdx) {
@@ -1193,6 +1243,8 @@ function destroyBattle(): void {
   replayShotPending = false;
   replayUiAcc = 0;
   trainPaused = false;
+  trainPanelAcc = 0;
+  trainInputHistory.clear();
   guide = null;
   lastShare = null;
   menus.showTrainPanel(false);
@@ -1489,7 +1541,9 @@ function onBattleEnd(r: BattleResult): void {
     for (const rr of r.rounds) trackAnalytic('round_end', { dur: Math.round(rr.duration) });
     audio.play(cleared > 0 ? 'win' : 'lose');
     const rewardLines = buildRewardLines(mr, titlesBefore, true);
+    const pveGrade = computeResultGrade({ won: cleared > 0, dealt: r.p1.dealt, maxCombo: r.p1.maxCombo, clearedWaves: cleared });
     ui.showResult({
+      grade: pveGrade,
       kicker: `WAVE TRIALS · ${rk.en} · 清空 ${cleared} 波`,
       title: cleared > 0 ? '试炼终结' : '折戟沉沙',
       sub: `在「${rk.name}」试炼中清空 ${cleared} 波 · 生涯最佳 ${meta.p.pve.bestWave} 波`,
@@ -1537,6 +1591,7 @@ function onBattleEnd(r: BattleResult): void {
   if (r.reason === 'time' && r.winner !== -1) tags.push('极限耐力');
   if (r.bestOf > 1 && r.rounds.length >= r.bestOf) tags.push(`BO${r.bestOf} 鏖战`);
   if (!tags.length) tags.push('初出茅庐');
+  const grade = computeResultGrade({ won: playerWon, dealt: me.dealt, maxCombo: me.maxCombo });
   lastShare = {
     kicker: `${kicker} · ${MetaStore.modeLabel(mode)}`,
     title, sub,
@@ -1554,12 +1609,13 @@ function onBattleEnd(r: BattleResult): void {
       plateColor: PLATES.find(x => x.id === meta.p.equip.plate)?.color ?? '#9fb3da',
     },
     date: new Date().toLocaleDateString('zh-CN'),
-    grade: playerWon ? (me.dealt >= 220 || me.maxCombo >= 6 ? 'S' : me.dealt >= 120 ? 'A' : 'B') : (me.dealt >= 180 ? 'B' : 'C'),
+    grade,
     total: Math.round(r.duration),
   };
 
   const rewardLines = buildRewardLines(mr, titlesBefore);
   ui.showResult({
+    grade,
     kicker: `${kicker} · BO${r.bestOf} · ${Math.round(r.duration)}s`,
     title, sub, lose,
     p1Name: `${p1.name} · ${p1.en}`, p2Name: `${p2.name} · ${p2.en}`,
@@ -1593,6 +1649,11 @@ function refreshTrainingPanel(force = false): void {
   for (const e of st.dpsWindow) if (e.t >= cut) dmg += e.dmg;
   const span = Math.max(0.5, Math.min(5, b.time));
   const dps = Math.round(dmg / span);
+  let topReason = '';
+  let topCount = 0;
+  for (const [k, v] of Object.entries(st.bufferRejectReasons)) {
+    if (v > topCount) { topCount = v; topReason = k; }
+  }
   menus.renderTraining({
     dummy: b.dummyMode,
     infHp: b.trainingInfinite,
@@ -1616,7 +1677,18 @@ function refreshTrainingPanel(force = false): void {
       skills: [st.skillHits[0], st.skillHits[1], st.skillHits[2]],
       slams: st.slams,
       dashHits: st.dashHits,
+      slamAttempts: st.slamAttempts,
+      slamDiveHits: st.slamDiveHits,
+      slamLandHits: st.slamLandHits,
+      slamWhiffs: st.slamWhiffs,
+      slamFollowups: st.slamFollowups,
+      slamPunished: st.slamPunished,
+      bufferConsumed: st.bufferConsumed,
+      bufferExpired: st.bufferExpired,
+      bufferRejected: st.bufferRejected,
+      bufferTopReason: topReason ? `${trainBufferReasonLabel(topReason)} ×${topCount}` : '',
     },
+    history: trainingHistoryRows(),
   });
   if (force) trainPanelAcc = 0;
 }

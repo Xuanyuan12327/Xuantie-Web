@@ -17,6 +17,7 @@ export class ResultScreen {
   private readonly detailsEl: HTMLDetailsElement;
   private readonly statsEl: HTMLElement;
   private readonly curveEl: HTMLElement;
+  private readonly gradeEl: HTMLElement;
   private readonly vsCard: HTMLElement;
 
   constructor() {
@@ -29,6 +30,7 @@ export class ResultScreen {
     this.detailsEl = $('result-details') as HTMLDetailsElement;
     this.statsEl = $('result-stats');
     this.curveEl = $('result-curve');
+    this.gradeEl = $('result-grade');
     this.vsCard = $('vs-card');
   }
 
@@ -64,6 +66,23 @@ export class ResultScreen {
     setText(this.titleEl, v.title);
     toggleCls(this.titleEl, 'lose', v.lose);
     setText(this.subEl, v.sub);
+
+    // 对局评级徽章（S/A/B/C）：与分享卡同一公式
+    const gradeEl = this.gradeEl;
+    if (v.grade) {
+      toggleCls(gradeEl, 'hidden', false);
+      gradeEl.className = `result-grade g-${v.grade}${v.lose ? ' lose' : ''}`;
+      gradeEl.innerHTML = `<span class="rg-tag">GRADE</span><b>${esc(v.grade)}</b>`;
+      gradeEl.setAttribute('role', 'img');
+      gradeEl.setAttribute('aria-label', `对局评级 ${v.grade}`);
+      gradeEl.style.animation = 'none';
+      void gradeEl.offsetWidth;
+      gradeEl.style.animation = '';
+    } else {
+      toggleCls(gradeEl, 'hidden', true);
+      gradeEl.innerHTML = '';
+      gradeEl.removeAttribute('aria-label');
+    }
 
     // 高光统计：优先我方领先项（p1Hi），最多 3 条
     const hi = v.rows.filter(r => r.p1Hi);

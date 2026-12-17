@@ -1,6 +1,6 @@
 # VANTA 近战对战细节与空对地优化方案
 
-> 状态：已实施 · 待验收（2026-12-17 核对验收清单：16/22 已勾选，6 项保留待补验证）  
+> 状态：已验收 · 22/22 全部闭合（2026-12-17：v2.2.0 核对 16 项，v2.3.0 补齐 6 项并复核）  
 > 整理日期：2026-12-17  
 > 范围：只聚焦对战细节、攻击动作、技能衔接、命中反馈、输入体验与训练验证  
 > 对应模块：`src/battle.ts`、`src/combat/HitQuery3D.ts`、`src/physics/VerticalMovement.ts`、`src/ai.ts`、`src/training/Training.ts`、`src/config.ts`
@@ -375,25 +375,25 @@ AI 使用下砸前应预测目标短时间后的位置：
 ### 输入与取消
 
 - [x] 空中“下 + 普攻”能稳定触发下砸。（`tests/combo-air-chain.test.ts` 经 `Battle` 循环验证；`startSlam` 仅触发一次）
-- [ ] 快落地前输入不会被直接吞掉，且不会在落地后延迟过久误触发。（未验证：`diveBuf` 缓冲与落地拒绝计数仅有代码路径与聚合计数，缺输入时序级测试）
+- [x] 快落地前输入不会被直接吞掉，且不会在落地后延迟过久误触发。（`tests/hit-query-ground-aoe.test.ts`：贴地前空中下+普攻触发下砸恰一次，落地后不二次触发）
 - [x] 普攻命中后跳跃取消不会残留 `attack` 状态。（`clearActionState` 在跳跃取消分支执行；`combo-air-chain.test.ts` 覆盖连续 jump_cancel 衔接）
 - [x] 冲刺、跳跃、技能和普攻缓冲按各自窗口生效。（`CombatTuning.BUFFER_WINDOWS` / `bufferWindow` 单测覆盖，战斗内按动作类型取窗口）
 - [x] 受击和倒地期间不会消费过期的普攻/技能输入。（`bufferSurvivesStun` 单测 + `clearLowPriorityBuffers` 在受击/破防/弹反分支执行）
-- [ ] 输入历史能显示每次缓冲被消费、过期或拒绝的原因。（未验证：`InputHistory` 模块与单测已有，但尚未接入战斗与训练面板，目前仅聚合计数）
+- [x] 输入历史能显示每次缓冲被消费、过期或拒绝的原因。（v2.3.0：`battle.ts` 训练模式发出 `buffer_consumed/expired/rejected` 事件 → `main.ts` 写入 `InputHistory` → 训练面板「最近输入」实时显示；`tests/training-diagnostics.test.ts` 覆盖三类事件）
 
 ### 下砸判定
 
 - [x] 下落过程中可以命中目标，落地 AOE 不会与下落段重复造成伤害。（`downwardMeleeHits` 单测 + `diveStartT`/`diveHit` 守卫跳过落地分支；`combo-air-chain` 校验掉血等于命中伤害总和）
 - [x] 弱追踪只在启动后短时间生效，目标仍可通过冲刺躲避。（`trackWeight` / `slamTrackAdjust` 单测覆盖窗口外不修正、随下落速度衰减且保持速度）
 - [x] 下砸命中地面目标时表现为下压、倒地或弹地，而不是普通上挑。（`applyDamage` 的 `slam` 分支置 `knockdown` 并向下压制；`combo-air-chain` 断言 knockdown 与 diveHit 同时出现）
-- [ ] 下砸空挥存在可感知的落地硬直和反打窗口。（未验证：`whiffRecover` 已接入且与命中恢复有调参差异，实战/自动化反打窗口未验证）
+- [x] 下砸空挥存在可感知的落地硬直和反打窗口。（`SLAM_TUNING` `whiffRecover > hitRecover` 调参断言 + `tests/hit-query-ground-aoe.test.ts` 实测空挥落地后剩余硬直 ≥ 0.15s）
 - [x] 铁壁、赤刃、疾影的下砸范围、速度、伤害和取消方式有明显差异。（`SLAM_TUNING` 单测校验三机甲数值序关系与 `airDashCancel`/护甲/可弹反差异）
-- [ ] 地面 AOE 不会无条件命中高处目标。（未验证：`groundAoeHits` 已带高度上限，但缺专项单测与战斗断言）
+- [x] 地面 AOE 不会无条件命中高处目标。（`tests/hit-query-ground-aoe.test.ts` 直接验证 `groundAoeHits` 高度上限 1.05m、自定义上限与水平距离）
 
 ### 近战与技能衔接
 
 - [x] 上瞄和下瞄会改变近战判定中心。（`meleeHits` pitch 单测 + 战斗内 `aimPitch` 传入判定）
-- [ ] 每台近战机甲至少有一个稳定的对空手段。（未验证：赤刃二段上挑、铁壁上挥已实现，疾影未见独立对空手段，缺自动化验证）
+- [x] 每台近战机甲至少有一个稳定的对空手段。（赤刃二段上挑、铁壁上挥既有；v2.3.0 为疾影补齐上瞄普攻上挑 launch 3.2 / 终结 4.8，`tests/dash-antiair.test.ts` 验证上瞄浮空、平瞄不浮空）
 - [x] 普攻命中、被格挡和空挥分别有不同取消窗口。（`CANCEL_POLICY` / `canCancel` 单测 + 招式帧数据取消矩阵测试）
 - [x] 技能命中后可以按设计接入冲刺、跳跃或追击。（`CANCEL_POLICY.skill.hit = dash/jump` 单测与战斗技能状态分支）
 - [x] 高伤害终结技保留可被惩罚的后摇。（`canCancel('finisher','hit','skill')` 为 false 单测；终结技/终极技能不开放普通取消）
@@ -403,8 +403,8 @@ AI 使用下砸前应预测目标短时间后的位置：
 - [x] 轻击、重击、暴击和弹反的顿帧强度可区分。（`hitstopFor` / `hitstopClassFor` 单测，战斗内接入 `hitstopTimeFor` 与弹反专属时长）
 - [x] 多伤害源同帧不会产生失控震屏。（`mergeShake` 与 `shakeFor` 单测 + 战斗内同帧合并累加器）
 - [x] 长连招会因伤害衰减、硬直衰减、强制倒地或受身而结束。（伤害/击飞衰减、`hitstunDecay`、`shouldForceSlam`、`TECH_RULES` 单测 + 战斗结算接入）
-- [ ] 训练模式可统计下砸命中率、空挥率、追击率和被反打率。（未验证：`TrainingStats` 已采集尝试/下落命中/落地命中/空挥/追击/被反打计数，但无断言且未在训练面板展示）
-- [x] `npm run typecheck` 与 `npm test` 通过。（2026-12-17 实测：typecheck 通过，23 文件 252 项全过）
+- [x] 训练模式可统计下砸命中率、空挥率、追击率和被反打率。（v2.3.0：训练面板「帧数据」展示下砸命中/尝试、命中率/空挥率、下落/追击/被反打计数、追击率/被反打率与缓冲消费/过期/拒绝）
+- [x] `npm run typecheck` 与 `npm test` 通过。（2026-12-17 实测：typecheck 通过，27 文件 267 项全过）
 
 ---
 

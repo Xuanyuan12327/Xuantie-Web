@@ -10,8 +10,9 @@
 | [VANTA_ART_UI_INTEGRATED_MASTER_PLAN.md](../VANTA_ART_UI_INTEGRATED_MASTER_PLAN.md) | 当前有效 · 美术与 UI 细节总案（主体已落地，持续打磨） | 2026-12-17 | `src/art/`、`src/ui/`、`src/style.css` |
 | [docs/MECH_CONCEPT_THREEJS_SPEC.md](MECH_CONCEPT_THREEJS_SPEC.md) | 当前有效 · 四机甲设定与 Three.js 实现规格 | 2026-12-17 | `src/art/mechs/`、`src/config.ts` |
 | [COMBAT_CEILING_DESIGN.md](../COMBAT_CEILING_DESIGN.md) | 部分落地 · 操作上限与连招深度设计 | 2026-12-17 | `src/combat/`、`src/battle.ts`、`src/training/` |
-| [COMBAT_AIR_GROUND_POLISH_PLAN.md](../COMBAT_AIR_GROUND_POLISH_PLAN.md) | 当前有效 · 对战细节迭代（v2.2.0 已落地，验收 16/22，6 项待补验证） | 2026-12-17 | `src/battle.ts`、`src/combat/CombatTuning.ts`、`src/combat/HitQuery3D.ts`、`src/combat/moves/`、`src/combat/config/`、`src/ai.ts`、`src/training/` |
+| [COMBAT_AIR_GROUND_POLISH_PLAN.md](../COMBAT_AIR_GROUND_POLISH_PLAN.md) | 已落地 · 对战细节迭代（v2.2.0 落地 16 项，v2.3.0 补齐 6 项，验收 22/22 全部闭合） | 2026-12-17 | `src/battle.ts`、`src/combat/CombatTuning.ts`、`src/combat/HitQuery3D.ts`、`src/combat/moves/`、`src/combat/config/`、`src/ai.ts`、`src/training/` |
 | [GAMEPLAY_TITLE_UI_MASTER_PLAN.md](../GAMEPLAY_TITLE_UI_MASTER_PLAN.md) | 当前有效 · 首页/HUD 与战斗规格（M1–M4 已实施，M5 部分落地；其中 `BalanceReport` / `GlbPipeline` / `FunctionalShapes` 为接口 + 单测就绪、尚未接入运行路径） | 2026-12-17 | `src/ui/title/`、`src/ui/hud/`、`src/ui/theme/`、`src/combat/`、`src/training/`、`src/sim/BalanceReport.ts`、`src/art/mechs/GlbPipeline.ts`、`src/maps/shared/FunctionalShapes.ts` |
+| [FULL_EXPERIENCE_ART_ITERATION_PLAN.md](../FULL_EXPERIENCE_ART_ITERATION_PLAN.md) | 已落地 · 全面体验与美术迭代（v2.3.0：V1–V4 / G1–G4 / P1–P2） | 2026-12-17 | `src/models.ts`、`src/battle.ts`、`src/ui/hud/PlayerHud.ts`、`src/ui/menus/ResultScreen.ts`、`src/ui/resultGrade.ts`、`src/ui/menus/SelectScreen.ts`、`src/ui/menus/Modals.ts`、`src/training/InputHistory.ts`、`vite.config.ts` |
 
 ## 已落地（历史执行记录）
 

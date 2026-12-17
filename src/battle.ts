@@ -61,6 +61,16 @@ export type GameEvent =
 
 export type CamCue = 'parry' | 'slam' | 'finisher' | 'ko' | 'explode';
 
+/** Fighter input-buffer slots; used by training analytics + input history (v2.3.0). */
+export type BufferField =
+  | 'bufBasic' | 'bufDash' | 'bufQ' | 'bufE' | 'bufR' | 'bufJump' | 'bufDown' | 'bufGrab' | 'bufOd' | 'diveBuf';
+
+/** Buffer slot → InputHistory action id (see src/training/InputHistory ACTION_LABEL). */
+export const BUFFER_EVENT_ACTION: Record<BufferField, string> = {
+  bufBasic: 'basic', bufDash: 'dash', bufQ: 'skillQ', bufE: 'skillE', bufR: 'skillR',
+  bufJump: 'jump', bufDown: 'down', bufGrab: 'grab', bufOd: 'overdrive', diveBuf: 'dive',
+};
+
 export interface PveWaveInfo {
   wave: number;
   risk: number;
@@ -1455,26 +1465,26 @@ export class Battle {
       const f = this.fighters[i];
       const stunned = f.state === 'hurt' || f.knockdown || !f.alive;
       if (inp.basicPress) {
-        if (stunned) this.noteBufferRejected(f, 'stunned');
+        if (stunned) this.noteBufferRejected(f, 'stunned', 'basic');
         else f.bufBasic = bufferWindow('basic', bt);
       }
       if (inp.dash) f.bufDash = bufferWindow('dash', bt);
       if (inp.q) {
-        if (stunned) this.noteBufferRejected(f, 'stunned');
+        if (stunned) this.noteBufferRejected(f, 'stunned', 'skillQ');
         else f.bufQ = bufferWindow('skill', bt);
       }
       if (inp.e) {
-        if (stunned) this.noteBufferRejected(f, 'stunned');
+        if (stunned) this.noteBufferRejected(f, 'stunned', 'skillE');
         else f.bufE = bufferWindow('skill', bt);
       }
       if (inp.r) {
-        if (stunned) this.noteBufferRejected(f, 'stunned');
+        if (stunned) this.noteBufferRejected(f, 'stunned', 'skillR');
         else f.bufR = bufferWindow('skill', bt);
       }
       if (inp.jump) f.bufJump = bufferWindow('jump', bt);
       if (inp.quickFall) f.bufDown = bufferWindow('dive', bt);
       if (inp.interact) {
-        if (stunned) this.noteBufferRejected(f, 'stunned');
+        if (stunned) this.noteBufferRejected(f, 'stunned', 'grab');
         else f.bufGrab = bufferWindow('skill', bt);
       }
       if (inp.overdrive) f.bufOd = bufferWindow('tech', bt);
@@ -1485,21 +1495,27 @@ export class Battle {
     }
   }
 
-  private noteBufferRejected(f: Fighter, reason: string): void {
+  private noteBufferRejected(f: Fighter, reason: string, action = 'input'): void {
     if (this.opts.mode !== 'training' || f.idx !== 0) return;
     const st = this.trainingStats;
     st.bufferRejected++;
     st.bufferRejectReasons[reason] = (st.bufferRejectReasons[reason] ?? 0) + 1;
+    this.opts.hooks.onAnalytic?.('buffer_rejected', { action, reason });
   }
 
   private noteBufferExpired(f: Fighter): void {
     if (this.opts.mode === 'training' && f.idx === 0) this.trainingStats.bufferExpired++;
   }
 
-  private tickBuffer(f: Fighter, cur: number, dt: number): number {
+  private tickBuffer(f: Fighter, field: BufferField, cur: number, dt: number): number {
     if (cur <= 0) return 0;
     const next = Math.max(0, cur - dt);
-    if (next === 0) this.noteBufferExpired(f);
+    if (next === 0) {
+      this.noteBufferExpired(f);
+      if (this.opts.mode === 'training' && f.idx === 0) {
+        this.opts.hooks.onAnalytic?.('buffer_expired', { action: BUFFER_EVENT_ACTION[field] ?? field });
+      }
+    }
     return next;
   }
 
@@ -1507,20 +1523,28 @@ export class Battle {
     f: Fighter,
     field: 'bufBasic' | 'bufDash' | 'bufQ' | 'bufE' | 'bufR' | 'bufJump' | 'bufDown' | 'bufGrab' | 'bufOd' | 'diveBuf',
   ): void {
-    if (f[field] > 0 && this.opts.mode === 'training' && f.idx === 0) this.trainingStats.bufferConsumed++;
+    if (f[field] > 0 && this.opts.mode === 'training' && f.idx === 0) {
+      this.trainingStats.bufferConsumed++;
+      this.opts.hooks.onAnalytic?.('buffer_consumed', { action: BUFFER_EVENT_ACTION[field] ?? field });
+    }
     f[field] = 0;
   }
 
   /** Clear basic/skill/dive buffers on hitstun, knockdown or parry (tech/burst/dash/air-tech buffers survive). */
   private clearLowPriorityBuffers(f: Fighter, reason: string): void {
     let cleared = false;
-    const keys: ('bufBasic' | 'bufQ' | 'bufE' | 'bufR' | 'bufDown' | 'bufGrab' | 'diveBuf')[] = [
+    let firstCleared: BufferField | null = null;
+    const keys: BufferField[] = [
       'bufBasic', 'bufQ', 'bufE', 'bufR', 'bufDown', 'bufGrab', 'diveBuf',
     ];
     for (const k of keys) {
-      if (f[k] > 0) { f[k] = 0; cleared = true; }
+      if (f[k] > 0) {
+        if (!firstCleared) firstCleared = k;
+        f[k] = 0;
+        cleared = true;
+      }
     }
-    if (cleared) this.noteBufferRejected(f, reason);
+    if (cleared) this.noteBufferRejected(f, reason, firstCleared ? BUFFER_EVENT_ACTION[firstCleared] : 'input');
   }
 
   private clearActionState(f: Fighter): void {
@@ -1591,16 +1615,16 @@ export class Battle {
     f.guardBreakT = Math.max(0, f.guardBreakT - dt);
     f.comboTimer = Math.max(0, f.comboTimer - dt);
     // all buffers decay every step (including during attack/whiff recovery) so stale presses expire
-    f.bufBasic = this.tickBuffer(f, f.bufBasic, dt);
-    f.bufDash = this.tickBuffer(f, f.bufDash, dt);
-    f.bufQ = this.tickBuffer(f, f.bufQ, dt);
-    f.bufE = this.tickBuffer(f, f.bufE, dt);
-    f.bufR = this.tickBuffer(f, f.bufR, dt);
-    f.bufJump = this.tickBuffer(f, f.bufJump, dt);
-    f.bufDown = this.tickBuffer(f, f.bufDown, dt);
-    f.bufGrab = this.tickBuffer(f, f.bufGrab, dt);
-    f.bufOd = this.tickBuffer(f, f.bufOd, dt);
-    f.diveBuf = this.tickBuffer(f, f.diveBuf, dt);
+    f.bufBasic = this.tickBuffer(f, 'bufBasic', f.bufBasic, dt);
+    f.bufDash = this.tickBuffer(f, 'bufDash', f.bufDash, dt);
+    f.bufQ = this.tickBuffer(f, 'bufQ', f.bufQ, dt);
+    f.bufE = this.tickBuffer(f, 'bufE', f.bufE, dt);
+    f.bufR = this.tickBuffer(f, 'bufR', f.bufR, dt);
+    f.bufJump = this.tickBuffer(f, 'bufJump', f.bufJump, dt);
+    f.bufDown = this.tickBuffer(f, 'bufDown', f.bufDown, dt);
+    f.bufGrab = this.tickBuffer(f, 'bufGrab', f.bufGrab, dt);
+    f.bufOd = this.tickBuffer(f, 'bufOd', f.bufOd, dt);
+    f.diveBuf = this.tickBuffer(f, 'diveBuf', f.diveBuf, dt);
     if (f.slamArmor > 0) f.slamArmor = Math.max(0, f.slamArmor - dt);
     if (f.grabCd > 0) f.grabCd = Math.max(0, f.grabCd - dt);
     if (f.parryT > 0) f.parryT = Math.max(0, f.parryT - dt);
@@ -1932,7 +1956,7 @@ export class Battle {
         } else {
           if (f.diveBuf > 0) {
             // explicit outcome for buffered dive input that can no longer slam (grounded / already spent)
-            this.noteBufferRejected(f, f.grounded ? 'grounded' : 'dive_used');
+            this.noteBufferRejected(f, f.grounded ? 'grounded' : 'dive_used', 'dive');
           }
           this.useBuffer(f, 'diveBuf');
           this.useBuffer(f, 'bufBasic');
@@ -2901,7 +2925,7 @@ export class Battle {
       f.diveUsed = false; f.diveTargetId = -1;
       if (f.diveBuf > 0) {
         // buffered dive press that reaches the ground converts into a ground basic press
-        this.noteBufferRejected(f, 'grounded');
+        this.noteBufferRejected(f, 'grounded', 'dive');
         f.bufBasic = Math.max(f.bufBasic, bufferWindow('basic', this.bufferT));
         f.diveBuf = 0;
       }
@@ -3122,7 +3146,11 @@ export class Battle {
             airStun = 0.3;
           }
         } else if (f.mech === 'dash' && aimP > 0.2) {
+          // v2.3.0: dash's up-aimed slash doubles as an anti-air launcher (finisher launches higher)
           pitch = Math.max(0.1, Math.min(0.7, aimP));
+          const finisher = f.comboStep === 2;
+          launch = finisher ? 4.8 : 3.2;
+          airStun = finisher ? 0.46 : 0.38;
         }
         const color = f.def.accent;
         this.emit({ k: 'sound', n: f.mech === 'tank' ? 'heavyHit' : 'slash' });

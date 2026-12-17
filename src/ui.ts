@@ -114,6 +114,8 @@ export interface ResultScoreView {
 }
 
 export interface ResultView {
+  /** S/A/B/C rating shown in the result hero and share card. */
+  grade?: 'S' | 'A' | 'B' | 'C';
   kicker: string;
   title: string;
   sub: string;

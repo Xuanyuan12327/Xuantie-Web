@@ -875,14 +875,15 @@ export class MechRig {
       e.mat.emissiveIntensity = Math.min(4.0, (e.idle + (e.hot - e.idle) * es) * pulse);
     }
 
-    // ---------------- hit flash (warm white only when flash is strong; low ticks stay energy-only) ----------------
+    // ---------------- hit flash (v2.3.0: warm heat tint capped below full white so armor hue and silhouette stay readable) ----------------
     const hi = Math.max(0, Math.min(1, (f - 0.36) / 0.58));
     const hiS = hi * hi * (3 - 2 * hi);
+    const flashW = hiS * 0.68;
     const flashMats = mats.flash;
     for (let i = 0; i < flashMats.length; i++) {
-      flashMats[i].emissive.setRGB(0.95 * hiS, 0.86 * hiS, 0.78 * hiS);
+      flashMats[i].emissive.setRGB(1.0 * flashW, 0.72 * flashW, 0.5 * flashW);
     }
-    mats.rim.uRimStrength.value = RIM_STRENGTH + hiS * 0.14;
+    mats.rim.uRimStrength.value = RIM_STRENGTH + hiS * 0.2;
 
     // ---------------- team ring + height-aware contact shadow ----------------
     this.ringMat.opacity = 0.22 + 0.07 * Math.sin(t * 3) + Math.min(0.16, f * 0.22);

@@ -33,7 +33,13 @@ export interface TrainingPanelView {
   stats: {
     dps: number; dealt: number; hits: number; maxCombo: number; airHits: number; parries: number;
     guardBreaks: number; basic: number; skills: [number, number, number]; slams: number; dashHits: number;
+    /** v2.3.0 air-slam + input-buffer diagnostics (COMBAT §8.3 / §8.4) */
+    slamAttempts: number; slamDiveHits: number; slamLandHits: number; slamWhiffs: number;
+    slamFollowups: number; slamPunished: number;
+    bufferConsumed: number; bufferExpired: number; bufferRejected: number; bufferTopReason: string;
   };
+  /** Recent buffered inputs with outcome + reason (newest last). */
+  history: { outcome: 'pending' | 'buffered' | 'consumed' | 'expired' | 'rejected'; text: string }[];
 }
 
 export interface ReplayBarView {
@@ -74,6 +80,7 @@ export class MenuModals {
   private trainDummyBuilt = false;
   private trainStatsBuilt = false;
   private trainTrialsKey = '';
+  private trainHistoryKey = '';
   private readonly statVals = new Map<string, HTMLElement>();
   private readonly segCache = new Map<string, HTMLButtonElement[]>();
 
@@ -109,6 +116,9 @@ export class MenuModals {
       ['dps', '5 秒 DPS'], ['dealt', '累计伤害'], ['hits', '命中次数'], ['maxCombo', '最高连击'],
       ['airHits', '空中命中'], ['parries', '精准弹反'], ['guardBreaks', '破防次数'],
       ['basicSlams', '普攻 / 下砸'], ['skills', '技能 Q/E/R'], ['dashHits', '冲刺命中'],
+      ['slamHits', '下砸命中 / 尝试'], ['slamRates', '命中率 / 空挥率'],
+      ['slamDetail', '下落 / 追击 / 反打'], ['slamRates2', '追击率 / 被反打率'],
+      ['buffer', '缓冲 消费/过期/拒绝'],
     ];
     const box = $('train-stats');
     box.innerHTML = rows.map(([k, label]) =>
@@ -165,6 +175,25 @@ export class MenuModals {
     this.setStat('basicSlams', `${s.basic} / ${s.slams}`);
     this.setStat('skills', `${s.skills[0]}/${s.skills[1]}/${s.skills[2]}`);
     this.setStat('dashHits', String(s.dashHits));
+    const att = Math.max(0, s.slamAttempts);
+    const land = Math.max(0, s.slamLandHits);
+    const rate = (n: number): string => (att > 0 ? `${Math.round(Math.min(1, n / att) * 100)}%` : '—');
+    this.setStat('slamHits', `${land} / ${att}`);
+    this.setStat('slamRates', `命中 ${rate(land)} · 空挥 ${rate(Math.max(0, s.slamWhiffs))}`);
+    this.setStat('slamDetail', `${s.slamDiveHits} / ${s.slamFollowups} / ${s.slamPunished}`);
+    const hitTotal = Math.max(0, s.slamDiveHits + s.slamLandHits);
+    const rateOf = (n: number, d: number): string => (d > 0 ? `${Math.round(Math.min(1, n / d) * 100)}%` : '—');
+    this.setStat('slamRates2', `追击 ${rateOf(s.slamFollowups, hitTotal)} · 反打 ${rateOf(s.slamPunished, Math.max(0, s.slamWhiffs))}`);
+    this.setStat('buffer', `${s.bufferConsumed} / ${s.bufferExpired} / ${s.bufferRejected}${s.bufferTopReason ? ` · ${s.bufferTopReason}` : ''}`);
+
+    const histKey = v.history.map(h => `${h.outcome}:${h.text}`).join('|');
+    if (histKey !== this.trainHistoryKey) {
+      this.trainHistoryKey = histKey;
+      const histEl = $('train-history');
+      histEl.innerHTML = v.history.length
+        ? v.history.map(h => `<div class="tp-hist ${h.outcome}">${esc(h.text)}</div>`).join('')
+        : '<div class="tp-hist-empty">暂无缓冲记录 · 在硬直或后摇中提前按键试试</div>';
+    }
 
     const mine = TRIALS.filter(t => t.mech === v.mech);
     const key = `${v.mech}|${mine.map(t => (meta.p.trials.includes(t.id) ? '1' : '0')).join('')}`;

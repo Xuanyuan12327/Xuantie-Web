@@ -45,6 +45,8 @@ export class PlayerHud {
   private readonly airComboN: HTMLElement;
   private readonly lockTag: HTMLElement;
   private roundKey = '';
+  /** Last rendered HP percentage per side; used to snap the ghost bar on heals instead of trailing it. */
+  private lastHpPct: [number, number] = [-1, -1];
 
   constructor() {
     this.hud = $('hud');
@@ -101,6 +103,7 @@ export class PlayerHud {
     if (this.p2.tag) setText(this.p2.tag, p2Tag);
     this.roundKey = '';
     this.adMax = -1;
+    this.lastHpPct = [-1, -1];
   }
 
   private applyPanel(side: SideEls, m: MechDef, tag: string, c1: string, c2: string): void {
@@ -114,8 +117,8 @@ export class PlayerHud {
     // ---- 双方血条 / 能量 / 推进 ----
     const v1 = panelView(h.p1Hp, h.p1MaxHp, h.p1En, h.p1Prop, h.p1MaxProp, h.p1Guard, h.p1Parry, h.p1Broken);
     const v2 = panelView(h.p2Hp, h.p2MaxHp, h.p2En, h.p2Prop, h.p2MaxProp, h.p2Guard, h.p2Parry, h.p2Broken);
-    this.applyPanelStats(this.p1, v1);
-    this.applyPanelStats(this.p2, v2);
+    this.applyPanelStats(this.p1, v1, 0);
+    this.applyPanelStats(this.p2, v2, 1);
 
     // ---- 空中冲刺点（我方） ----
     const max = Math.max(0, Math.floor(h.p1AirDashMax));
@@ -153,11 +156,16 @@ export class PlayerHud {
     this.applyOd(this.p2, o2);
   }
 
-  private applyPanelStats(side: SideEls, v: ReturnType<typeof panelView>): void {
+  private applyPanelStats(side: SideEls, v: ReturnType<typeof panelView>, idx: 0 | 1): void {
     setText(side.hpText, v.hpText);
     const hpW = `${v.hpPct.toFixed(1)}%`;
     setStyle(side.hp, 'width', hpW);
     setStyle(side.ghost, 'width', hpW);
+    // Heals / round resets must not drag the damage trail behind them: snap the ghost bar instantly.
+    const prev = this.lastHpPct[idx];
+    const healed = prev >= 0 && v.hpPct > prev + 0.05;
+    toggleCls(side.root, 'hp-up', healed);
+    this.lastHpPct[idx] = v.hpPct;
     setStyle(side.en, 'width', `${v.enPct.toFixed(1)}%`);
     setStyle(side.prop, 'width', `${v.propPct.toFixed(1)}%`);
     toggleCls(side.root, 'low', v.low);
