@@ -2,14 +2,14 @@
 
 > Xuantie-Web / VANTA — a stylized 3D mech arena fighter with vertical combat, local AI, training lab and WebRTC PvP.
 
-一个用 Three.js 打造的 3D 机甲竞技场格斗游戏：四台定位迥异的机体、四张主题地图、真正的立体空战（二段跳 / 空中冲刺 / 快速下落 / 悬停 / 跳板 / 气流 / 移动平台）、本地 AI、训练场、波次试炼（PvE）、自定义规则工坊与 WebRTC 联机。
+一个用 Three.js 打造的 3D 机甲竞技场格斗游戏：七台定位迥异的机体、四张主题地图、真正的立体空战（二段跳 / 空中冲刺 / 快速下落 / 悬停 / 跳板 / 气流 / 移动平台）、本地 AI、训练场、波次试炼（PvE）、自定义规则工坊与 WebRTC 联机。
 
 ![标题界面](docs/screenshots/title.png)
 ![熔岩角斗场战斗](docs/screenshots/battle_lava.png)
 
 ## 功能
 
-- **四台机体**：赤刃（均衡近战）、雷炮（远程炮击 + 悬停）、铁壁（重装格挡 + 蓄力高跳）、疾影（双空冲刺客）。每台拥有普攻、Q/E/R 技能、超载（OD）与连招爆发、抓取破防、精准弹反。
+- **七台机体**：赤刃（均衡近战）、雷炮（远程炮击 + 悬停）、铁壁（重装格挡 + 蓄力高跳）、疾影（双空冲刺客）、猎隼（远距狙击 + 隼眼标记 + 长轨贯穿）、炽砧（熔炉热量 + 重拳破防 + 落锤灼烧区）、荒狼（猎杀印记 + 三段爪击 + 月下围猎）。每台拥有普攻、Q/E/R 技能、专属被动、超载（OD）与连招爆发、抓取破防、精准弹反。
 - **四张地图**：熔岩铸钢、深海耐压舱、赛博数据桥、武道庭院，各自拥有独立的障碍、机关、平台与主题化视觉。
 - **立体战斗**：单向平台、移动平台、跳板、上升气流、喷口机关；快速下落、空中冲刺、悬停推进、下落攻击与平台蹬墙。
 - **多种模式**：单人对战（三档 AI 难度）、试炼场（木桩 / 连招）、PvE 波次挑战（含精英与 Boss、三档风险、局内强化三选一）、回放（v2 协议，带校验点与状态哈希）、WebRTC 联机（**房间码快速连接**：房主建房出一个 4 位房间码，朋友输码即连；信令服务不可用时自动退回**手动信令码**兜底；协议 v2 握手与快照校验）。
@@ -115,7 +115,7 @@ web/
 ## 资源与版权
 
 - **代码**：MIT License（见 [LICENSE](LICENSE)）。
-- **模型与贴图**：机甲、地图、特效全部由 `src/art` / `src/maps` 程序化生成；`public/art` 下的 UI 插画、头像、贴花、粒子与植被贴图由 `scripts/gen-art-assets.mjs` 生成并随仓库分发。
+- **模型与贴图**：四台机甲模型由 [Blender](https://www.blender.org/) 源文件导出为 GLB（`public/art/mechs/mech_<id>.glb`，重导出脚本 `scripts/blender-mech-export.py`），运行时由 `src/art/mechs/GlbMech.ts` 装配到 `MechKit` 关节骨架并复用 `MechMatSet` 材质 / 队伍描边 / 受击与能量效果；`src/art/mechs/builders/*` 为 GLB 缺失时的程序化兜底。地图与特效仍由 `src/art` / `src/maps` 程序化生成；`public/art` 下的 UI 插画、头像（`scripts/art-export-mechs.mjs` + `scripts/blender-keyart.py` 从游戏内机甲渲染）、贴花、粒子与植被贴图随仓库分发。
 - **字体**：`public/art/fonts/fusion-pixel-12px-monospaced-zh_hans.woff2` 为子集化后的 Fusion Pixel 字体（SIL Open Font License 1.1）。
 - **音频**：全部由 WebAudio 实时合成，无第三方音频素材。
 - **依赖**：Three.js（MIT）。
@@ -136,7 +136,9 @@ web/
 - [x] v2.1.0：综合审计整改（测试 / CI / 资源审计 / HUD 自适应 / 可访问性 / 音频手势 / 回放与联机协议 v2 / 独立仓库化）
 - [x] v2.2.0：对战细节与首页/HUD 美术迭代（下砸闭环、3D 瞄准、输入队列/帧数据、训练实验室、机库舞台与 HUD 网格、镜头重写）
 - [x] v2.3.0：全面体验与美术迭代（受击暖白热光、血条残影语义、结算评级徽章、选机滚动提示、训练下砸/缓冲诊断与输入历史、疾影对空、three 独立分包）
-- [ ] 正式 GLB 管线与骨骼动画（接口与注册表已预留）
+- [x] 新机甲建模替换：四台机甲换用重新设计的模型（GLB 关节组 + 动态子组，程序化构建器保留兜底），选机 / HUD 头像重渲
+- [x] 新角色扩充：新增猎隼（远距狙击）、炽砧（熔炉重装）、荒狼（游斗刺客）三台机甲，含 GLB 模型、头像、被动与 Q/E/R 技能、AI、PvE 强化与训练场试炼
+- [ ] 正式 GLB 管线与骨骼动画（当前为刚体关节组 GLB + 程序化动画，蒙皮骨骼动画待后续）
 - [ ] v2.4.0：联机房间码信令与 GitHub Pages 发布（方案见 [ONLINE_PLAY_DEPLOY_PLAN.md](ONLINE_PLAY_DEPLOY_PLAN.md)；文档与部署配置已就绪，待上线验证）
 - [ ] 在线排行榜与回放分享服务
 - [ ] 更多地图

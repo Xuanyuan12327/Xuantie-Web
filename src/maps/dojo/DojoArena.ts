@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { type MapDef } from '../../config';
 import { canvasTexture, noiseDots, disposeArenaGroup, addBox, addCyl, emissiveMat } from '../shared/ArenaBuilder';
 import { hazardCycle, type ArenaBase, type Obstacle, type HazardDef } from '../shared/ArenaTypes';
+import { softColumnTexture, tacticalRingTexture } from '../shared/HazardArt';
 import { ArenaEnvironmentImpl } from '../../art/vegetation/VegetationRegistry';
 import { DecalLibrary } from '../../art/materials/DecalLibrary';
 import { bakeMaterialMaps, fbm, disposeBakedMaps } from '../../art/materials/TextureBaker';
@@ -283,15 +284,16 @@ export function buildDojo(def: MapDef): ArenaBase {
     const rimMat = new THREE.MeshStandardMaterial({ color: 0x24130a, roughness: 0.6, metalness: 0.12 });
     const rim = new THREE.Mesh(new THREE.TorusGeometry(2.36, 0.06, 7, 40), rimMat);
     rim.rotation.x = Math.PI / 2; rim.position.y = 0.14; group.add(rim);
-    // capture zone ring (clean, moderate) + inner gold ring + rotating scanner arc
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xf08ab0, transparent: true, opacity: 0.36, side: THREE.DoubleSide });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(1.56, 1.66, 44), ringMat);
+    const dojoRingTex = tacticalRingTexture('dojo');
+    // understated carved gold perimeter seam (no cluttered pink/gold floor rings)
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xd4a454, map: dojoRingTex, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), ringMat);
     ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.16, 0); group.add(ring);
-    const ring2Mat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.32, side: THREE.DoubleSide });
-    const ring2 = new THREE.Mesh(new THREE.RingGeometry(0.78, 0.9, 36), ring2Mat);
-    ring2.rotation.x = -Math.PI / 2; ring2.position.set(0, 0.17, 0); group.add(ring2);
-    const progMat = new THREE.MeshBasicMaterial({ color: 0xffe6c0, transparent: true, opacity: 0.46, side: THREE.DoubleSide });
-    const prog = new THREE.Mesh(new THREE.RingGeometry(1.7, 1.78, 44, 1, 0.2, Math.PI * 1.25), progMat);
+    const ring2Mat = new THREE.MeshBasicMaterial({ color: 0xeab554, map: dojoRingTex, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const ring2 = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 2.0), ring2Mat);
+    ring2.rotation.x = -Math.PI / 2; ring2.position.set(0, 0.17, 0); ring2.visible = false; group.add(ring2);
+    const progMat = new THREE.MeshBasicMaterial({ color: 0xe8c47a, transparent: true, opacity: 0.2, side: THREE.DoubleSide });
+    const prog = new THREE.Mesh(new THREE.RingGeometry(1.72, 1.76, 44, 1, 0.2, Math.PI * 1.15), progMat);
     prog.rotation.x = -Math.PI / 2; prog.position.set(0, 0.162, 0); group.add(prog);
     // taiko drum on wooden stand
     const drum = new THREE.Group();
@@ -337,48 +339,48 @@ export function buildDojo(def: MapDef): ArenaBase {
     hazards.push(h);
   }
 
-  // 地火机关 (vent): circular iron fire pit, r=2.05 base -> 4-state cycle (idle/warn/active/recovery)
-  const ironMat = new THREE.MeshStandardMaterial({ color: 0x262120, metalness: 0.78, roughness: 0.44 });
-  const pitMat = new THREE.MeshStandardMaterial({ color: 0x1a1311, roughness: 0.86, metalness: 0.2 });
-  const emberIdle = new THREE.Color(0x6e2210);
-  const emberDim = new THREE.Color(0x9a3416);
-  const emberWarn = new THREE.Color(0xd85a1e);
-  const emberActive = new THREE.Color(0xffb060);
+  // 地火机关 (vent): ancient dark-bronze octagonal sunken hearth, r=2.05 base -> 4-state cycle
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x26201c, metalness: 0.72, roughness: 0.48 });
+  const pitMat = new THREE.MeshStandardMaterial({ color: 0x15100e, roughness: 0.88, metalness: 0.18 });
+  const dojoVentTex = tacticalRingTexture('dojo');
+  const dojoColTex = softColumnTexture();
+  const emberIdle = new THREE.Color(0x220c06);
+  const emberDim = new THREE.Color(0x3a1409);
+  const emberWarn = new THREE.Color(0xd86824);
+  const emberActive = new THREE.Color(0xffb868);
   const ventBurst = new Map<HazardDef, number>();
   const fireVents: HazardDef[] = [];
   const mkFireVent = (x: number, z: number, offset: number): void => {
     const r = 2.05;
     const h: HazardDef = { id: id++, kind: 'vent', x, z, r, hw: 0, hd: 0, period: 5.0, offset, label: '地火机关' };
-    // stone curb + sunken dark pit
-    addBox(group, r * 2 + 0.24, 0.2, r * 2 + 0.24, stoneDark, x, 0.1, z);
-    addBox(group, r * 2 - 0.1, 0.22, r * 2 - 0.1, pitMat, x, 0.11, z);
-    // glowing coals beneath grates
-    const emberMat = new THREE.MeshBasicMaterial({ color: 0x6e2210 });
-    const embers = new THREE.Mesh(new THREE.PlaneGeometry(r * 2 - 0.6, r * 2 - 0.6), emberMat);
-    embers.rotation.x = -Math.PI / 2; embers.position.set(x, 0.225, z); group.add(embers);
-    // heavy crossing iron grate bars (clipped to the pit radius)
-    for (let i = -3; i <= 3; i++) {
-      const off = i * 0.5;
-      const half = Math.sqrt(Math.max(0.12, (r - 0.32) * (r - 0.32) - off * off));
-      addBox(group, 0.16, 0.14, half * 2, ironMat, x + off, 0.3, z);
-      addBox(group, half * 2, 0.14, 0.16, ironMat, x, 0.31, z + off);
+    // flush octagonal carved stone & cast-bronze sunken temple hearth
+    const stoneRing = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.0, r * 1.08, 0.08, 8), stoneDark);
+    stoneRing.position.set(x, 0.04, z); stoneRing.receiveShadow = true; group.add(stoneRing);
+    const bronzeRim = new THREE.Mesh(new THREE.TorusGeometry(r * 0.92, 0.075, 7, 8), ironMat);
+    bronzeRim.rotation.x = Math.PI / 2; bronzeRim.rotation.z = Math.PI / 8; bronzeRim.position.set(x, 0.09, z); group.add(bronzeRim);
+    const pit = new THREE.Mesh(new THREE.CircleGeometry(r * 0.82, 24), pitMat);
+    pit.rotation.x = -Math.PI / 2; pit.position.set(x, 0.085, z); group.add(pit);
+    // dark ash & charcoal bed that kindles beneath the grate during warn
+    const emberMat = new THREE.MeshBasicMaterial({ color: 0x220c06 });
+    const embers = new THREE.Mesh(new THREE.CircleGeometry(r * 0.64, 24), emberMat);
+    embers.rotation.x = -Math.PI / 2; embers.position.set(x, 0.09, z); group.add(embers);
+    // flush forged bronze lattice grille (4 intersecting bars)
+    for (let i = 0; i < 4; i++) {
+      const bar = addBox(group, r * 1.66, 0.035, 0.085, ironMat, x, 0.11, z, false);
+      bar.rotation.y = (i * Math.PI) / 4;
     }
-    // 4 corner stone posts
-    for (const [cx, cz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as [number, number][]) {
-      addBox(group, 0.26, 0.46, 0.26, stoneMat, x + cx * (r - 0.05), 0.23, z + cz * (r - 0.05));
-    }
-    // static hazard zone outline + warn pulse ring + flame column + core
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xff8a4a, transparent: true, opacity: 0.26, side: THREE.DoubleSide });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.12, r + 0.02, 44), ringMat);
-    ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.335, z); group.add(ring);
-    const warnRingMat = new THREE.MeshBasicMaterial({ color: 0xffc46a, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
-    const warnRing = new THREE.Mesh(new THREE.RingGeometry(r - 0.32, r - 0.12, 44), warnRingMat);
-    warnRing.rotation.x = -Math.PI / 2; warnRing.position.set(x, 0.34, z); warnRing.visible = false; group.add(warnRing);
-    const colMat = new THREE.MeshBasicMaterial({ color: 0xff8a3a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.48, r * 0.7, 5.0, 18, 1, true), colMat);
+    // subtle perimeter heat seam (invisible at idle, illuminates on warn/active)
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xd98042, map: dojoVentTex, transparent: true, opacity: 0.03, depthWrite: false, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.PlaneGeometry(r * 2.02, r * 2.02), ringMat);
+    ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.125, z); group.add(ring);
+    const warnRingMat = new THREE.MeshBasicMaterial({ color: 0xffca70, map: dojoVentTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const warnRing = new THREE.Mesh(new THREE.PlaneGeometry(r * 2.24, r * 2.24), warnRingMat);
+    warnRing.rotation.x = -Math.PI / 2; warnRing.position.set(x, 0.195, z); warnRing.visible = false; group.add(warnRing);
+    const colMat = new THREE.MeshBasicMaterial({ color: 0xff8a3a, map: dojoColTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.46, r * 0.68, 5.0, 18, 1, true), colMat);
     col.position.set(x, 2.5, z); group.add(col);
-    const coreMat = new THREE.MeshBasicMaterial({ color: 0xffe6b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.58, 5.0, 12, 1, true), coreMat);
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0xffe6b0, map: dojoColTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.56, 5.0, 12, 1, true), coreMat);
     core.position.set(x, 2.5, z); group.add(core);
     const light = new THREE.PointLight(0xff8a3a, 0, 12, 2); light.position.set(x, 1.4, z); group.add(light);
     h.v = { ringMat, ring, warnRingMat, warnRing, col, colMat, core, coreMat, light, emberMat };
@@ -588,14 +590,14 @@ export function buildDojo(def: MapDef): ArenaBase {
               env.embers?.emberBurst(h.x, 0.25, h.z, 0.5, 2.0);
             }
           } else {
-            ringMat.opacity = 0.22 + 0.06 * Math.sin(time * 1.8 + h.offset);
+            ringMat.opacity = 0.03;
             ring.scale.setScalar(1);
             warnRing.visible = false; wm.opacity = 0;
             colMat.opacity = 0; coreMat.opacity = 0;
             col.scale.y = 0.3; col.position.y = 0.75;
             core.scale.y = 0.3; core.position.y = 0.75;
             light.intensity = 0;
-            emberMat.color.lerpColors(emberIdle, emberDim, 0.5 + 0.5 * Math.sin(time * 1.4 + h.offset));
+            emberMat.color.lerpColors(emberIdle, emberDim, 0.35 + 0.35 * Math.sin(time * 1.4 + h.offset));
           }
         } else if (h.kind === 'node' && h.v) {
           const ring = h.v.ring as THREE.Mesh;
@@ -605,11 +607,11 @@ export function buildDojo(def: MapDef): ArenaBase {
           const prog = h.v.prog as THREE.Mesh;
           const crystal = h.v.crystal as THREE.Object3D;
           const cm = h.v.crystalMat as THREE.MeshStandardMaterial;
-          ring.rotation.z = time * 0.7;
-          ring2.rotation.z = -time * 1.3;
-          prog.rotation.z = -time * 0.85;
-          ringMat.opacity = 0.32 + 0.08 * Math.sin(time * 2.2);
-          ring2Mat.opacity = 0.28 + 0.07 * Math.sin(time * 2.6 + 1.0);
+          ring.rotation.z = time * 0.45;
+          ring2.rotation.z = -time * 0.9;
+          prog.rotation.z = -time * 0.6;
+          ringMat.opacity = 0.11 + 0.03 * Math.sin(time * 2.2);
+          ring2Mat.opacity = 0.0;
           crystal.rotation.y = time * 1.3;
           crystal.position.y = 2.68 + Math.sin(time * 2.2) * 0.12;
           cm.emissiveIntensity = 0.86 + 0.2 * Math.sin(time * 3.2) + 0.08 * Math.sin(time * 15.7);

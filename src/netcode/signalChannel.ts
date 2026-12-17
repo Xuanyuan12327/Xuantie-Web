@@ -21,6 +21,7 @@ export const ROOM_CODE_LENGTH = 4;
 export const ROOM_CODE_RE = /^[A-HJ-NP-Z2-9]{4}$/;
 
 export const DEFAULT_SIGNAL_BASE = '/signal';
+export const SIGNAL_URL_STORAGE_KEY = 'xuantie_signal_url_v1';
 export const DEFAULT_TIMEOUT_MS = 8000;
 export const DEFAULT_POLL_INTERVAL_MS = 1000;
 export const DEFAULT_MAX_WAIT_MS = 120_000;
@@ -137,10 +138,53 @@ function readEnv(): Record<string, string | undefined> {
   }
 }
 
-/** 信令服务前缀：`VITE_SIGNAL_URL` 或同源 `/signal`；去掉末尾斜杠。 */
-export function signalBaseUrl(env: Record<string, string | undefined> = readEnv()): string {
-  const raw = String(env.VITE_SIGNAL_URL ?? '').trim();
-  const base = (raw || DEFAULT_SIGNAL_BASE).replace(/\/+$/, '');
+export function normalizeSignalBaseUrl(url: string): string {
+  const raw = String(url ?? '').trim();
+  if (!raw || raw === '/') return '';
+  return raw.replace(/\/+$/, '');
+}
+
+/**
+ * 读取浏览器运行时信令地址覆盖（优先 URL `?signal=`，其次 localStorage）。
+ * 在 Node 单测环境下安全返回空字符串。
+ */
+export function getSignalUrlOverride(): string {
+  try {
+    if (typeof window === 'undefined') return '';
+    const qs = new URLSearchParams(window.location.search).get('signal');
+    if (qs) {
+      const cleanQs = normalizeSignalBaseUrl(qs);
+      if (cleanQs) return cleanQs;
+    }
+    const stored = window.localStorage?.getItem(SIGNAL_URL_STORAGE_KEY) ?? '';
+    return normalizeSignalBaseUrl(stored);
+  } catch {
+    return '';
+  }
+}
+
+/** 保存或清除运行时信令地址覆盖；传空字符串表示恢复默认。 */
+export function setSignalUrlOverride(url: string): string {
+  const clean = normalizeSignalBaseUrl(url);
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      if (clean) window.localStorage.setItem(SIGNAL_URL_STORAGE_KEY, clean);
+      else window.localStorage.removeItem(SIGNAL_URL_STORAGE_KEY);
+    }
+  } catch {
+    /* ignore storage quota / privacy errors */
+  }
+  return clean;
+}
+
+/** 信令服务前缀：运行时覆盖 > `VITE_SIGNAL_URL` > 同源 `/signal`；去掉末尾斜杠。 */
+export function signalBaseUrl(env?: Record<string, string | undefined>): string {
+  if (env === undefined) {
+    const override = getSignalUrlOverride();
+    if (override) return override;
+  }
+  const source = env ?? readEnv();
+  const base = normalizeSignalBaseUrl(String(source.VITE_SIGNAL_URL ?? ''));
   return base || DEFAULT_SIGNAL_BASE;
 }
 
@@ -367,5 +411,37 @@ export async function closeRoom(code: string, opts: SignalRequestOptions = {}): 
     return true;
   } catch {
     return false;
+  }
+}
+
+export interface SignalHealthResult {
+  ok: boolean;
+  latencyMs: number;
+  rooms?: number;
+  message: string;
+}
+
+/** 探测信令服务器 `/health` 连通性与延迟。 */
+export async function pingSignalServer(opts: SignalRequestOptions = {}): Promise<SignalHealthResult> {
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  try {
+    const res = await requestJson<{ rooms?: unknown }>('GET', '/health', undefined, {
+      ...opts,
+      timeoutMs: opts.timeoutMs ?? 5000,
+    });
+    const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const latencyMs = Math.max(1, Math.round(t1 - t0));
+    const rooms = typeof res.rooms === 'number' ? res.rooms : undefined;
+    return {
+      ok: true,
+      latencyMs,
+      rooms,
+      message: `信令服务连接正常（${latencyMs} ms${rooms !== undefined ? ` · 当前活跃房间 ${rooms}` : ''}）`,
+    };
+  } catch (e) {
+    const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const latencyMs = Math.max(1, Math.round(t1 - t0));
+    const msg = isSignalError(e) ? e.message : (e as Error)?.message || '信令服务不可达';
+    return { ok: false, latencyMs, message: msg };
   }
 }

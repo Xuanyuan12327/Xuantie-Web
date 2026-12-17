@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { type MapDef } from '../../config';
 import { canvasTexture, noiseDots, disposeArenaGroup, addBox, addCyl, emissiveMat } from '../shared/ArenaBuilder';
 import { hazardCycle, type ArenaBase, type Obstacle, type HazardDef } from '../shared/ArenaTypes';
+import { tacticalRingTexture } from '../shared/HazardArt';
 import { ArenaEnvironmentImpl } from '../../art/vegetation/VegetationRegistry';
 import { DecalLibrary } from '../../art/materials/DecalLibrary';
 
@@ -300,31 +301,35 @@ export function buildCyber(def: MapDef): ArenaBase {
   const mkLaser = (z: number, offset: number): void => {
     const hw = 6.0;
     const h: HazardDef = { id: id++, kind: 'laser', x: 0, z, r: 0, hw, hd: 0.28, period: 4.6, offset, label: '激光栅栏' };
-    // floor warning strip (amber-white, distinct from the cyan/magenta world)
-    const warnMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false });
-    const warnLine = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, 0.2), warnMat);
-    warnLine.rotation.x = -Math.PI / 2; warnLine.position.set(0, 0.045, z); group.add(warnLine);
-    // beam body (red-white) + hot core (warm white)
+    // subtle hairline targeting projection (hidden at idle; crisp during warn)
+    const warnMat = new THREE.MeshBasicMaterial({ color: 0xff8c5a, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false });
+    const warnLine = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, 0.055), warnMat);
+    warnLine.rotation.x = -Math.PI / 2; warnLine.position.set(0, 0.042, z); group.add(warnLine);
+    // sleek cylindrical laser beam + needle core (geometry pre-rotated so scale.y scales thickness)
     const beamMat = new THREE.MeshBasicMaterial({ color: 0xff6a5a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(hw * 2, 0.4, 0.42), beamMat);
+    const beamGeo = new THREE.CylinderGeometry(0.11, 0.11, hw * 2, 12, 1, true);
+    beamGeo.rotateZ(Math.PI / 2);
+    const beam = new THREE.Mesh(beamGeo, beamMat);
     beam.position.set(0, 0.55, z); group.add(beam);
-    const beamCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff0d8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-    const beamCore = new THREE.Mesh(new THREE.BoxGeometry(hw * 2, 0.13, 0.13), beamCoreMat);
+    const beamCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff4e2, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    const coreGeo = new THREE.CylinderGeometry(0.038, 0.038, hw * 2, 10, 1, true);
+    coreGeo.rotateZ(Math.PI / 2);
+    const beamCore = new THREE.Mesh(coreGeo, beamCoreMat);
     beamCore.position.set(0, 0.55, z); group.add(beamCore);
     const light = new THREE.PointLight(0xff7a5a, 0, 16, 2); light.position.set(0, 1.2, z); group.add(light);
-    // emitter pylons at both ends: base + emitter head (state lamp) + lens
-    const emitMat = new THREE.MeshBasicMaterial({ color: 0xffc860, transparent: true, opacity: 0.16 });
+    // sleek industrial rooftop security emitter pylons at both ends
+    const emitMat = new THREE.MeshBasicMaterial({ color: 0xff7848, transparent: true, opacity: 0.1 });
     for (const sx of [-hw, hw]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.56, 1.7, 0.56), wallMat);
-      post.position.set(sx, 0.85, z); post.castShadow = true; group.add(post);
-      addBox(group, 0.7, 0.16, 0.7, wallDark, sx, 0.08, z);
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.26, 0.62), emitMat);
-      head.position.set(sx, 1.78, z); group.add(head);
-      addBox(group, 0.72, 0.08, 0.72, wallDark, sx, 1.94, z);
-      // lens facing along the beam
-      addBox(group, 0.16, 0.16, 0.14, emitMat, sx + (sx > 0 ? -0.31 : 0.31), 0.62, z, false);
-      // side heat fins
-      addBox(group, 0.1, 0.9, 0.4, wallDark, sx + (sx > 0 ? 0.32 : -0.32), 0.95, z);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 1.55, 6), wallMat);
+      post.position.set(sx, 0.775, z); post.castShadow = true; group.add(post);
+      addBox(group, 0.64, 0.12, 0.64, wallDark, sx, 0.06, z);
+      const hood = addBox(group, 0.42, 0.26, 0.38, wallDark, sx, 1.62, z);
+      hood.castShadow = true;
+      const diode = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.14), emitMat);
+      diode.position.set(sx + (sx > 0 ? -0.18 : 0.18), 1.62, z); group.add(diode);
+      // recessed laser aperture housing
+      addBox(group, 0.08, 0.18, 0.14, wallDark, sx + (sx > 0 ? -0.24 : 0.24), 0.55, z, false);
+      addBox(group, 0.06, 0.1, 0.08, emitMat, sx + (sx > 0 ? -0.27 : 0.27), 0.55, z, false);
     }
     h.v = { warnLine, warnMat, beam, beamMat, beamCore, beamCoreMat, light, emitMat };
     hazards.push(h);
@@ -343,22 +348,22 @@ export function buildCyber(def: MapDef): ArenaBase {
     const rimMat = new THREE.MeshStandardMaterial({ color: 0x34506a, metalness: 0.86, roughness: 0.34 });
     const rim = new THREE.Mesh(new THREE.TorusGeometry(2.36, 0.06, 8, 44), rimMat);
     rim.rotation.x = Math.PI / 2; rim.position.y = 0.13; group.add(rim);
-    // circuit spokes on dais (dim, non-glow)
-    const spokeCyan = new THREE.MeshBasicMaterial({ color: 0x3c94ac, transparent: true, opacity: 0.42 });
-    const spokePink = new THREE.MeshBasicMaterial({ color: 0x8c56a8, transparent: true, opacity: 0.36 });
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      addBox(group, 1.15, 0.03, 0.08, i % 2 ? spokeCyan : spokePink, Math.cos(a) * 1.35, 0.14, Math.sin(a) * 1.35, false).rotation.y = -a;
+    // restrained dark titanium inlay ribs (no busy cyan/pink radial clutter)
+    const ribMat = new THREE.MeshStandardMaterial({ color: 0x1c263a, metalness: 0.85, roughness: 0.38 });
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      addBox(group, 1.35, 0.025, 0.08, ribMat, Math.cos(a) * 1.25, 0.138, Math.sin(a) * 1.25, false).rotation.y = -a;
     }
-    // node capture ring (thin, clean) + inner ring + rotating scanner arc
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0x49c8e2, transparent: true, opacity: 0.32, side: THREE.DoubleSide });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(1.56, 1.64, 48), ringMat);
+    const cyberRingTex = tacticalRingTexture('cyber');
+    // restrained perimeter boundary seam (no busy stacked neon decals)
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x3de8ff, map: cyberRingTex, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), ringMat);
     ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.15, 0); group.add(ring);
-    const ring2Mat = new THREE.MeshBasicMaterial({ color: 0xa55fc4, transparent: true, opacity: 0.24, side: THREE.DoubleSide });
-    const ring2 = new THREE.Mesh(new THREE.RingGeometry(0.88, 0.94, 36), ring2Mat);
-    ring2.rotation.x = -Math.PI / 2; ring2.position.set(0, 0.155, 0); group.add(ring2);
-    const progMat = new THREE.MeshBasicMaterial({ color: 0x9fe8f8, transparent: true, opacity: 0.5, side: THREE.DoubleSide });
-    const prog = new THREE.Mesh(new THREE.RingGeometry(1.68, 1.76, 48, 1, 0.2, Math.PI * 1.25), progMat);
+    const ring2Mat = new THREE.MeshBasicMaterial({ color: 0x62d8f0, map: cyberRingTex, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const ring2 = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 2.1), ring2Mat);
+    ring2.rotation.x = -Math.PI / 2; ring2.position.set(0, 0.155, 0); ring2.visible = false; group.add(ring2);
+    const progMat = new THREE.MeshBasicMaterial({ color: 0x8ce8f8, transparent: true, opacity: 0.18, side: THREE.DoubleSide });
+    const prog = new THREE.Mesh(new THREE.RingGeometry(1.72, 1.76, 48, 1, 0.2, Math.PI * 1.15), progMat);
     prog.rotation.x = -Math.PI / 2; prog.position.set(0, 0.152, 0); group.add(prog);
     // core crystal + orbiting shards
     const crystalMat = emissiveMat(0x5fd8f0, 1.15, 0.24);
@@ -506,15 +511,15 @@ export function buildCyber(def: MapDef): ArenaBase {
         const c = hazardCycle(fx.h, time);
         if (c.state === 'warn') {
           const blink = Math.abs(Math.sin(time * 16));
-          fx.warnMat.opacity = 0.22 + 0.38 * blink;
-          fx.emitMat.opacity = 0.32 + 0.55 * blink;
-          fx.beamMat.opacity = 0.04 + 0.04 * c.k;
+          fx.warnMat.opacity = 0.14 + 0.26 * blink;
+          fx.emitMat.opacity = 0.28 + 0.55 * blink;
+          fx.beamMat.opacity = 0.08 + 0.06 * c.k;
           fx.beamCoreMat.opacity = 0;
-          fx.beam.scale.y = 0.22 + 0.25 * c.k;
-          fx.beamCore.scale.y = fx.beam.scale.y;
-          fx.beam.position.y = 0.36 + 0.19 * c.k;
-          fx.beamCore.position.y = fx.beam.position.y;
-          fx.light.intensity = 1.2 + 2.2 * c.k;
+          fx.beam.scale.y = 0.08;
+          fx.beamCore.scale.y = 0.08;
+          fx.beam.position.y = 0.55;
+          fx.beamCore.position.y = 0.55;
+          fx.light.intensity = 1.0 + 1.8 * c.k;
         } else if (c.state === 'active') {
           const yk = Math.min(1, c.k * 6) * Math.min(1, (1 - c.k) * 6);
           fx.warnMat.opacity = 0.46;
@@ -555,11 +560,11 @@ export function buildCyber(def: MapDef): ArenaBase {
           const prog = h.v.prog as THREE.Mesh;
           const crystal = h.v.crystal as THREE.Mesh;
           const cm = h.v.crystalMat as THREE.MeshStandardMaterial;
-          ring.rotation.z = time * 0.6;
-          ring2.rotation.z = -time * 1.0;
-          prog.rotation.z = -time * 0.85;
-          ringMat.opacity = 0.28 + 0.08 * Math.sin(time * 2.1);
-          ring2Mat.opacity = 0.2 + 0.06 * Math.sin(time * 2.5 + 1.1);
+          ring.rotation.z = time * 0.45;
+          ring2.rotation.z = -time * 0.8;
+          prog.rotation.z = -time * 0.65;
+          ringMat.opacity = 0.11 + 0.03 * Math.sin(time * 2.1);
+          ring2Mat.opacity = 0.0;
           crystal.rotation.y = time * 1.1;
           crystal.position.y = 1.55 + Math.sin(time * 2.1) * 0.12;
           cm.emissiveIntensity = 1.0 + 0.22 * Math.sin(time * 2.6) + 0.1 * Math.sin(time * 17.3);

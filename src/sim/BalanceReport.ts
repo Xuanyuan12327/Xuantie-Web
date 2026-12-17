@@ -6,7 +6,7 @@ import type { BattleRule } from './Rules';
 import { FORCE_SLAM_COMBO } from '../combat/CombatTuning';
 
 const FIXED = 1 / 60;
-const MECHS_ALL: MechId[] = ['blade', 'cannon', 'tank', 'dash'];
+const MECHS_ALL: MechId[] = ['blade', 'cannon', 'tank', 'dash', 'falcon', 'anvil', 'wolf'];
 const MAPS_ALL: MapId[] = ['lava', 'deepsea', 'cyber', 'dojo'];
 
 export interface BalanceMatchConfig {
@@ -250,6 +250,7 @@ function emptyMechStats(mech: MechId): MechBalanceStats {
 export function summarizeBalance(results: BalanceMatchResult[]): BalanceSummary {
   const perMech: Record<MechId, MechBalanceStats> = {
     blade: emptyMechStats('blade'), cannon: emptyMechStats('cannon'), tank: emptyMechStats('tank'), dash: emptyMechStats('dash'),
+    falcon: emptyMechStats('falcon'), anvil: emptyMechStats('anvil'), wolf: emptyMechStats('wolf'),
   };
   const totals = {
     hits: 0, blocks: 0, parries: 0, dodges: 0, airHits: 0, envKills: 0,

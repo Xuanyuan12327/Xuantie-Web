@@ -287,17 +287,18 @@
 
 .roster-rail {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  /* 7 台机甲单行排布，编号 01–07 始终可见；窄屏手机/矮屏横屏自动回落为 4 列两行 */
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
   margin-top: clamp(8px, 1.2vh, 12px);
 }
 .roster-item {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 7px;
-  height: clamp(56px, 7vh, 68px);
-  padding: 0 7px 0 9px;
+  gap: 5px;
+  height: clamp(46px, 5.6vh, 54px);
+  padding: 0 5px 0 6px;
   border-radius: var(--r-sm);
   border: 1px solid var(--stroke);
   background: rgba(8, 13, 24, .62);
@@ -314,8 +315,8 @@
 }
 .roster-item .ri-swatch {
   flex: none;
-  width: 4px;
-  height: 24px;
+  width: 3px;
+  height: 22px;
   border-radius: 1px;
   background: var(--mc, var(--vanta-cyan));
   opacity: .72;
@@ -324,34 +325,27 @@
 .roster-item .ri-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
 .roster-item .ri-name {
   font-family: var(--font-display);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: .04em;
+  letter-spacing: .02em;
   line-height: 1.2;
   color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.roster-item .ri-en {
-  font-family: var(--font-pixel);
-  font-size: 8.5px;
-  letter-spacing: .1em;
-  line-height: 1.2;
-  color: var(--text-mute);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+/* 单行 7 项不再塞英文名（当前机甲面板已有大号英文名）；小屏回落 4 列时也不显示，保持紧凑 */
+.roster-item .ri-en { display: none; }
 .roster-item .ri-idx {
-  flex: none;
-  align-self: flex-start;
-  margin-top: 7px;
+  position: absolute;
+  top: 3px;
+  right: 4px;
   font-family: var(--font-pixel);
   font-size: 8px;
-  letter-spacing: .06em;
-  color: var(--text-mute);
-  opacity: .7;
+  letter-spacing: .03em;
+  line-height: 1;
+  color: var(--text-dim);
+  opacity: .64;
 }
 .roster-item:hover { opacity: .92; border-color: var(--stroke-2); }
 .roster-item:active { transform: translateY(1px); }
@@ -361,7 +355,7 @@
   background: linear-gradient(180deg, var(--mc-soft, rgba(85, 221, 255, .14)) 0%, rgba(10, 17, 31, .74) 78%);
   box-shadow: 0 0 20px -8px var(--mc-glow, rgba(85, 221, 255, .5));
 }
-.roster-item.is-active .ri-swatch { height: 34px; opacity: 1; box-shadow: 0 0 10px var(--mc-glow, rgba(85, 221, 255, .5)); }
+.roster-item.is-active .ri-swatch { height: 28px; opacity: 1; box-shadow: 0 0 10px var(--mc-glow, rgba(85, 221, 255, .5)); }
 .roster-item.is-active .ri-name { color: var(--text); }
 .roster-item.is-active .ri-en { color: var(--mc-2, var(--vanta-cyan-2)); }
 .roster-item.is-active .ri-idx { color: var(--text-dim); opacity: 1; }
@@ -633,8 +627,7 @@
   .title-logo { font-size: clamp(44px, 11vw, 72px); margin-top: 4px; }
   .title-kicker { font-size: 10px; letter-spacing: .16em; }
   .title-sub { font-size: clamp(14px, 1.8vh, 16px); margin-top: 6px; letter-spacing: .12em; }
-  .roster-item { height: clamp(52px, 7vh, 60px); }
-  .roster-item .ri-idx { display: none; }
+  .roster-item { height: clamp(48px, 7vh, 56px); }
   .t-act.t-primary { height: clamp(56px, 8vh, 62px); }
   .t-act.t-secondary { height: clamp(48px, 7vh, 52px); }
   .t-quick { height: clamp(60px, 8vh, 72px); }
@@ -650,6 +643,13 @@
     padding: 12px var(--title-pad-x) 14px;
   }
   .to-card { width: min(540px, 100%); padding: 16px 18px 14px; }
+}
+
+/* 窄手机（≤520px 宽）：7 个机甲按钮回落 4 列两行，避免单格过窄点不中 */
+@media (max-width: 520px) {
+  .roster-rail { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+  .roster-item { height: 42px; padding: 0 6px 0 7px; gap: 6px; }
+  .roster-item .ri-name { font-size: 12.5px; letter-spacing: .01em; }
 }
 
 /* 窄手机（≤560px 宽）：顶栏隐藏赛季长文本，仅保留品牌 / 头像+等级+金币 / 工具图标 */
@@ -691,8 +691,11 @@
   .title-kicker { font-size: 9.5px; letter-spacing: .14em; }
   .tmech-desc { display: none; }
   .tmech-name { font-size: 20px; }
-  .roster-rail { margin-top: 6px; gap: 6px; }
-  .roster-item { height: 48px; }
+  .roster-rail { margin-top: 6px; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+  .roster-item { height: 38px; padding: 0 5px 0 6px; gap: 5px; }
+  .roster-item .ri-swatch { height: 18px; }
+  .roster-item .ri-name { font-size: 12px; }
+  .roster-item .ri-idx { top: 3px; right: 3px; font-size: 6.5px; }
   .roster-item .ri-en { display: none; }
   .t-act.t-primary { height: 52px; }
   .t-act.t-secondary { height: 44px; }

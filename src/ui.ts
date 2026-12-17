@@ -68,6 +68,10 @@ export interface UICallbacks {
   onNetCreateRoom(): void;
   /** 客机：按 4 位房间码加入房间（房间码主流程） */
   onNetJoinRoom(): void;
+  /** 运行时信令服务设置：保存 / 测速 / 重置 */
+  onNetSignalSave?(url: string): void;
+  onNetSignalTest?(url: string): void;
+  onNetSignalReset?(): void;
   onFullscreenToggle(on: boolean): void;
 }
 
@@ -252,6 +256,17 @@ export class UI {
     $('net-copy-link').addEventListener('click', () => {
       const link = maybe<HTMLInputElement>('net-room-link')?.value ?? '';
       void this.copyText(link, 'net-room-link');
+    });
+    maybe('net-signal-save')?.addEventListener('click', () => {
+      const val = maybe<HTMLInputElement>('net-signal-url')?.value ?? '';
+      this.cb.onNetSignalSave?.(val);
+    });
+    maybe('net-signal-test')?.addEventListener('click', () => {
+      const val = maybe<HTMLInputElement>('net-signal-url')?.value ?? '';
+      this.cb.onNetSignalTest?.(val);
+    });
+    maybe('net-signal-reset')?.addEventListener('click', () => {
+      this.cb.onNetSignalReset?.();
     });
     const roomInput = maybe<HTMLInputElement>('net-room-input');
     if (roomInput) {
@@ -496,6 +511,21 @@ export class UI {
     if (!el) return;
     el.value = normalizeRoomCode(code);
     this.syncNetJoinButton();
+  }
+
+  /** 设置联机弹窗内的自定义信令服务地址输入框与提示。 */
+  setSignalConfigUrl(url: string): void {
+    const el = maybe<HTMLInputElement>('net-signal-url');
+    if (el) el.value = url;
+  }
+
+  setSignalConfigHint(text: string, kind: 'ok' | 'err' | null = null): void {
+    const el = maybe('net-signal-hint');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.remove('ok', 'err');
+    if (kind === 'ok') el.classList.add('ok');
+    if (kind === 'err') el.classList.add('err');
   }
 
   private syncNetJoinButton(): void {

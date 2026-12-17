@@ -81,6 +81,23 @@ export const MECH_MOBILITY: Record<MechId, AirMobility> = {
     gravity: 25, jumpSpeed: 10.8, holdGravityScale: 0.52, airControl: 0.92,
     airJumpSpeed: 10.0, airJumpCost: 26, airDashes: 2, airDashCost: 17, airDashSpeed: 20.5, airDashTime: 0.14,
   }),
+  // 猎隼: sniper perch — light hover, average drift, one air dash
+  falcon: mk({
+    gravity: 25, jumpSpeed: 11.0, holdGravityScale: 0.56, airControl: 0.66,
+    airJumpSpeed: 9.4, airJumpCost: 28, airDashSpeed: 17, airDashCost: 26,
+    hover: true, hoverGravityScale: 0.16, hoverCost: 16, hoverMaxFall: 2.0,
+  }),
+  // 炽砧: furnace-heavy frame — charged high jump, costly air options (tank archetype)
+  anvil: mk({
+    gravity: 27, jumpSpeed: 11.2, holdGravityScale: 0.32, holdTime: 0.46, airControl: 0.5,
+    airJumpSpeed: 8.8, airJumpCost: 38, airDashCost: 34, airDashSpeed: 14,
+    chargedJump: true, landingRecovery: 0.17, fastFallSpeed: 32,
+  }),
+  // 荒狼: prowling hunter — nimble drift, quick air dash
+  wolf: mk({
+    gravity: 25, jumpSpeed: 10.8, holdGravityScale: 0.52, airControl: 0.9,
+    airJumpSpeed: 10.0, airJumpCost: 26, airDashCost: 20, airDashSpeed: 20, airDashTime: 0.14,
+  }),
 };
 
 /** Solidity height of the hurt capsule / body. */

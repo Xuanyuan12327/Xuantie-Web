@@ -45,22 +45,37 @@ DIRECTION = {
     'blade': dict(
         rimA=0xff3d8a, rimB=0x78d8ff, halo=0x6e188c, halo_core=0xb82e82,
         mote=0xff8ad8, key=0xedf2ff, bg_dark=0x07040e,
-        crop=1.68, yaw=26, z_off=-0.12, x_off=0.06, shadow=0x0b0616,
+        crop=1.86, yaw=26, z_off=-0.10, x_off=0.06, shadow=0x0b0616,
     ),
     'cannon': dict(
         rimA=0xff881c, rimB=0x5cb4ff, halo=0x6e2e08, halo_core=0xc45814,
         mote=0xffb84d, key=0xfff4e6, bg_dark=0x09080c,
-        crop=1.82, yaw=-24, z_off=-0.18, x_off=-0.04, shadow=0x0c090e,
+        crop=1.96, yaw=-24, z_off=-0.16, x_off=-0.04, shadow=0x0c090e,
     ),
     'tank': dict(
         rimA=0x3ee0ff, rimB=0xffc240, halo=0x0c3d6e, halo_core=0x1e78b8,
         mote=0x7cf0ff, key=0xeaf4ff, bg_dark=0x050a14,
-        crop=2.08, yaw=22, z_off=-0.14, x_off=-0.02, shadow=0x060b16,
+        crop=2.34, yaw=22, z_off=-0.16, x_off=-0.06, shadow=0x060b16,
     ),
     'dash': dict(
         rimA=0x45f2ff, rimB=0xff3cb2, halo=0x580e5e, halo_core=0x9e1c78,
         mote=0x78f6ff, key=0xfff0fc, bg_dark=0x080412,
-        crop=1.74, yaw=28, z_off=-0.14, x_off=-0.04, shadow=0x0a0614,
+        crop=1.88, yaw=28, z_off=-0.12, x_off=-0.04, shadow=0x0a0614,
+    ),
+    'falcon': dict(
+        rimA=0xffa630, rimB=0x5fd8c0, halo=0x25381e, halo_core=0x7c5210,
+        mote=0xffc46b, key=0xf4f8ee, bg_dark=0x050a08,
+        crop=1.95, yaw=24, z_off=-0.12, x_off=0.02, shadow=0x060c0a,
+    ),
+    'anvil': dict(
+        rimA=0xff5a1e, rimB=0xffd84a, halo=0x5a1808, halo_core=0xb23a10,
+        mote=0xffb04a, key=0xfff2e4, bg_dark=0x0b0503,
+        crop=2.28, yaw=22, z_off=-0.15, x_off=-0.05, shadow=0x100604,
+    ),
+    'wolf': dict(
+        rimA=0xb8ff3a, rimB=0xffb055, halo=0x2c3a10, halo_core=0x5e7a1c,
+        mote=0xd8ff7a, key=0xfff8ec, bg_dark=0x070805,
+        crop=1.92, yaw=27, z_off=-0.11, x_off=-0.03, shadow=0x0a0b06,
     ),
 }
 

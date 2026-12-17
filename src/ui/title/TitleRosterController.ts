@@ -1,9 +1,9 @@
 /**
  * TitleRosterController — 首页机甲紧凑切换器与机甲信息面板。
  *
- *  - 生成 / 绑定 #title-roster 内的 4 个 `.roster-item`（data-mech="blade|cannon|tank|dash"）；
+ *  - 按 TITLE_MECHS 动态生成 #title-roster 内的 `.roster-item`（当前 7 台，data-mech 对应机甲 id）；
  *  - 维护首页预选机甲（默认 blade，index 0），切换时同步：
- *      左侧机甲信息面板（#title-mech 名称 / 英文名 / 定位 / 描述 / 序号 + 语义色 CSS 变量）
+ *      左侧机甲信息面板（#title-mech 名称 / 英文名 / 定位 / 描述 / 序号与总数 + 语义色 CSS 变量）
  *      3D 舞台（TitleStageDirector.setRosterSelection：展示机甲、轮廓光、氛围粒子、地面能量色）；
  *  - 预选结果通过 `selectedId` 暴露给 main.ts 的 `startSelect()` 作为默认出战机甲；
  *  - prefers-reduced-motion 下跳过文字切换动效（仅做淡入/明暗变化由 CSS 全局降级处理）。
@@ -160,6 +160,7 @@ export class TitleRosterController {
     el.style.setProperty('--mc-glow', hexToRgba(m.accentHex, 0.42));
     this.setText('title-mech-role', m.role);
     this.setText('title-mech-idx', pad2(m.index + 1));
+    this.setText('title-mech-total', pad2(TITLE_MECHS.length));
     this.setText('title-mech-name', m.name);
     this.setText('title-mech-en', m.en);
     this.setText('title-mech-desc', m.desc);

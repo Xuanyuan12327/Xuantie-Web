@@ -98,10 +98,10 @@ const ARC_FRAG = /* glsl */`
       ang = 0.86 + 0.14 * sin(atan(vP.y, vP.x) * 3.0);
       head = 0.28 * smoothstep(0.75, 0.95, rr);
     }
-    float alpha = (trail * ang * 0.32 + edge * ang * 0.66 + core * ang * 0.55 + head * 0.8 + core * head * 0.5 + fibre * 0.28) * uOpacity;
-    alpha = min(alpha, 0.95);
+    float alpha = (trail * ang * 0.26 + edge * ang * 0.48 + core * ang * 0.34 + head * 0.52 + core * head * 0.3 + fibre * 0.22) * uOpacity;
+    alpha = min(alpha, 0.78);
     if (alpha < 0.004) discard;
-    vec3 col = mix(uColor, vec3(1.0), clamp(core * (0.25 + head * 0.75) + head * 0.5, 0.0, 1.0));
+    vec3 col = mix(uColor, vec3(1.0, 0.94, 0.86), clamp(core * (0.16 + head * 0.4) + head * 0.28, 0.0, 0.52));
     gl_FragColor = vec4(col, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -281,7 +281,7 @@ export class CombatTrails {
     const pw = Math.max(0.6, Math.min(1.5, 0.8 + 0.2 * power));
 
     // main arc
-    this.spawnArc(x, y, z, yaw, color, range * (0.96 + 0.06 * power), sg, pitch, bank, life, 0, 0, 1.05, true);
+    this.spawnArc(x, y, z, yaw, color, range * (0.96 + 0.06 * power), sg, pitch, bank, life, 0, 0, 0.86, true);
 
     // echo arcs: slightly delayed, wider, rotated behind the cut
     const echoes = this.density >= 0.8 ? 2 : 1;
@@ -292,7 +292,7 @@ export class CombatTrails {
         yaw, color,
         range * (1 + 0.08 * k) * pw,
         sg, pitch, bank + (bank >= 0 ? 0.06 : -0.06) * k,
-        life * (1 + 0.12 * k), 0.035 * k, -0.22 * k, 0.5 - 0.12 * k, false,
+        life * (1 + 0.12 * k), 0.035 * k, -0.22 * k, 0.4 - 0.1 * k, false,
       );
     }
   }
@@ -343,7 +343,7 @@ export class CombatTrails {
     const h = 2.3 * scale;
     slot.active = true;
     slot.life = life; slot.max = life;
-    slot.alpha = Math.min(0.62, 0.36 + 0.14 * power) * (0.75 + 0.25 * this.density);
+    slot.alpha = Math.min(0.45, 0.26 + 0.12 * power) * (0.75 + 0.25 * this.density);
     slot.w = w; slot.h = h;
     slot.mat.color.setHex(color);
     slot.mat.opacity = 0;
@@ -375,7 +375,7 @@ export class CombatTrails {
       slot.speed = (9 + Math.random() * 7) * (0.7 + power * 0.4);
       slot.length = len; slot.width = wid;
       slot.life = 0.16 + Math.random() * 0.1; slot.max = slot.life;
-      slot.alpha = 0.55 + Math.random() * 0.3;
+      slot.alpha = 0.4 + Math.random() * 0.2;
       slot.mat.color.setHex(color);
       slot.mat.opacity = slot.alpha;
       slot.mesh.position.set(x + px * lat - dx * back, y + up, z + pz * lat - dz * back);

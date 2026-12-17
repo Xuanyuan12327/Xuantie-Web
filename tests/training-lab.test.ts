@@ -72,7 +72,7 @@ describe('Training.ts · configurable dummy targets (COMBAT §8.2)', () => {
   });
 
   it('keeps existing Training exports intact', () => {
-    expect(TRIALS.length).toBe(12);
+    expect(TRIALS.length).toBe(21);
     const st = createTrainingStats();
     expect(st.bufferConsumed).toBe(0);
     expect(st.bufferRejected).toBe(0);

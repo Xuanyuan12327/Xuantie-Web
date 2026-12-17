@@ -83,7 +83,7 @@ export function attackPhase(kind: AttackKind): AttackPhaseDef {
 
 export function attackKindFor(mech: string, finisher: boolean): AttackKind {
   if (mech === 'blade' && finisher) return 'finisher';
-  if (mech === 'tank') return 'heavy';
+  if (mech === 'tank' || mech === 'anvil') return 'heavy';
   return 'light';
 }
 
@@ -96,7 +96,7 @@ export function canCancel(kind: AttackKind, outcome: AttackOutcome, action: Canc
 
 // ---- air-to-ground slam tuning (§4.5) ----
 
-export type SlamMech = 'blade' | 'tank' | 'dash';
+export type SlamMech = 'blade' | 'tank' | 'dash' | 'anvil' | 'wolf';
 
 export interface SlamTuning {
   launchSpeed: number;
@@ -146,6 +146,22 @@ export const SLAM_TUNING: Record<SlamMech, SlamTuning> = {
     diveDamage: 9, damage: 10, knock: 3.5, slow: 0, slowDur: 0,
     startup: 0.02, trackWindow: 0.13, trackFrac: 0.45,
     hitRecover: 0.12, whiffRecover: 0.22, diveHitRecover: 0.08, bounceVy: 7.6,
+    armorT: 0, parryable: true, telegraph: 0.85, airDashCancel: true,
+  },
+  // 炽砧: heavy furnace slam (tank archetype — armor startup, slower descent, ground shock)
+  anvil: {
+    launchSpeed: 3.4, diveSpeed: 18, radius: 3.2, reach: 1.9, hitRadius: 1.5,
+    diveDamage: 17, damage: 21, knock: 8, slow: 0.4, slowDur: 0.9,
+    startup: 0.13, trackWindow: 0.1, trackFrac: 0.32,
+    hitRecover: 0.17, whiffRecover: 0.3, diveHitRecover: 0.12, bounceVy: 6.2,
+    armorT: 0.14, parryable: false, telegraph: 1.35, airDashCancel: false,
+  },
+  // 荒狼: agile dive (dash archetype — fast startup, pogo bounce)
+  wolf: {
+    launchSpeed: 7.0, diveSpeed: 23, radius: 1.95, reach: 1.6, hitRadius: 1.12,
+    diveDamage: 9, damage: 10, knock: 3.6, slow: 0, slowDur: 0,
+    startup: 0.03, trackWindow: 0.13, trackFrac: 0.44,
+    hitRecover: 0.12, whiffRecover: 0.22, diveHitRecover: 0.08, bounceVy: 7.5,
     armorT: 0, parryable: true, telegraph: 0.85, airDashCancel: true,
   },
 };
@@ -206,6 +222,9 @@ export const AIM_ASSIST: Record<string, AimAssistDef> = {
   tank: { maxTurn: 0.1, lunge: 0.25, cone: 0.6 },
   dash: { maxTurn: 0.3, lunge: 0.75, cone: 0.85 },
   cannon: { maxTurn: 0, lunge: 0, cone: 0 },
+  falcon: { maxTurn: 0, lunge: 0, cone: 0 },
+  anvil: { maxTurn: 0.08, lunge: 0.2, cone: 0.55 },
+  wolf: { maxTurn: 0.3, lunge: 0.7, cone: 0.86 },
 };
 
 export interface AimAssistTarget {

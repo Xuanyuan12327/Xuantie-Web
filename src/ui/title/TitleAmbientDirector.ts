@@ -7,6 +7,7 @@
  *
  * 复用 src/art 的 GPU 粒子场（EmberSystem / BubbleSystem / DataMoteSystem / PetalSystem），
  * 尘埃用一份极轻量的 THREE.Points + 顶点动画 shader 实现；樱花落地堆积使用 InstancedMesh 静态落瓣。
+ * 七台机甲对应七套主题：lava / deepsea / cyber / dojo + 新三台专属 gale（高空猎风）/ forge（熔铸锻炉）/ moor（荒月磷火）。
  */
 import * as THREE from 'three';
 import { EmberSystem } from '../../art/particles/EmberSystem';
@@ -56,6 +57,30 @@ const DUST_FRAG = /* glsl */`
     float d = length(gl_PointCoord - 0.5);
     if (d > 0.5) discard;
     float a = smoothstep(0.5, 0.06, d) * vAlpha;
+    gl_FragColor = vec4(uColor, a);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+// 贴地雾片：径向柔和衰减，供荒原主题的低伏地雾使用
+const MIST_VERT = /* glsl */`
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const MIST_FRAG = /* glsl */`
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  varying vec2 vUv;
+  void main() {
+    vec2 p = vUv - 0.5;
+    float d = length(p * vec2(1.0, 1.38));
+    float a = smoothstep(0.5, 0.05, d) * uOpacity;
+    if (a < 0.002) discard;
     gl_FragColor = vec4(uColor, a);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -310,6 +335,9 @@ export class TitleAmbientDirector {
     if (theme === 'lava') this.buildLava(set);
     else if (theme === 'deepsea') this.buildDeepsea(set);
     else if (theme === 'cyber') this.buildCyber(set);
+    else if (theme === 'gale') this.buildGale(set);
+    else if (theme === 'forge') this.buildForge(set);
+    else if (theme === 'moor') this.buildMoor(set);
     else this.buildDojo(set);
     return set;
   }
@@ -510,12 +538,13 @@ export class TitleAmbientDirector {
 
     // ---- 可见花枝：从舞台右后方机库地坪长出的树干 + 伸向机甲右上的主枝 ----
     const barkMat = new THREE.MeshStandardMaterial({ color: 0x2b2026, roughness: 0.9, metalness: 0.04 });
+    // 花簇使用偏暗的樱花粉，避免被冷白主光打成一片惨白（过曝像白色石块）
     const blossomMat = new THREE.MeshStandardMaterial({
-      color: 0xf3d7e3,
-      roughness: 0.86,
+      color: 0xd49ab4,
+      roughness: 0.9,
       metalness: 0,
-      emissive: 0x3a2630,
-      emissiveIntensity: 0.32,
+      emissive: 0x3a1a29,
+      emissiveIntensity: 0.24,
       flatShading: true,
     });
     const branchPts: [number, number, number][][] = [
@@ -574,11 +603,11 @@ export class TitleAmbientDirector {
       for (let k = 0; k < 4; k++) {
         const j = a * 4 + k;
         dummy.position.set(
-          ax + (hash(j * 1.7 + 0.3) - 0.5) * 0.52,
-          ay + (hash(j * 2.9 + 1.1) - 0.5) * 0.4,
-          az + (hash(j * 4.3 + 2.7) - 0.5) * 0.46,
+          ax + (hash(j * 1.7 + 0.3) - 0.5) * 0.4,
+          ay + (hash(j * 2.9 + 1.1) - 0.5) * 0.32,
+          az + (hash(j * 4.3 + 2.7) - 0.5) * 0.36,
         );
-        const s = 0.24 + hash(j * 6.1 + 0.7) * 0.2;
+        const s = 0.15 + hash(j * 6.1 + 0.7) * 0.13;
         dummy.scale.set(s * (0.85 + hash(j * 7.7) * 0.35), s, s * (0.85 + hash(j * 8.3) * 0.35));
         dummy.rotation.set(hash(j * 3.7) * 3.1, hash(j * 5.1) * 3.1, hash(j * 9.3) * 3.1);
         dummy.updateMatrix();
@@ -622,9 +651,9 @@ export class TitleAmbientDirector {
     const litterMax = 36;
     const litterGeo = new THREE.PlaneGeometry(0.085, 0.052);
     const litterMat = new THREE.MeshBasicMaterial({
-      color: 0xe9cfdb,
+      color: 0xd9a4bc,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.72,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -669,6 +698,431 @@ export class TitleAmbientDirector {
       litterT += dt;
       const n = Math.min(litterMax, Math.floor(litterT * 0.7));
       if (n !== litter.count) litter.count = n;
+    };
+  }
+
+  // ---------------- 猎隼 · 高空猎风：战术瞄准环 + 测距标塔 + 横向风痕 ----------------
+  private buildGale(set: ThemeSet): void {
+    const root = set.root;
+    const disposers = set.disposers;
+    const teal = 0x5fe0c4;
+    const amber = 0xffb24a;
+
+    // ---- 大型战术瞄准环（右后上方缓慢旋转，内层准星反向旋转） ----
+    const reticle = new THREE.Group();
+    reticle.position.set(2.4, 2.32, -2.75);
+    reticle.rotation.set(0, -0.3, 0);
+    reticle.scale.setScalar(0.95);
+    const outer = new THREE.Group();
+    const inner = new THREE.Group();
+    reticle.add(outer, inner);
+    root.add(reticle);
+
+    const ringMats: { mat: THREE.MeshBasicMaterial; base: number; phase: number }[] = [];
+    const addDisc = (
+      parent: THREE.Group,
+      geo: THREE.BufferGeometry,
+      color: number,
+      base: number,
+      phase: number,
+      x = 0,
+      y = 0,
+    ): THREE.Mesh => {
+      const mat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: base,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, 0);
+      parent.add(mesh);
+      ringMats.push({ mat, base, phase });
+      disposers.push(() => {
+        geo.dispose();
+        mat.dispose();
+      });
+      return mesh;
+    };
+    addDisc(outer, new THREE.RingGeometry(0.78, 0.815, 56), teal, 0.46, 0);
+    addDisc(outer, new THREE.RingGeometry(0.9, 0.918, 56, 1, 0.35, 4.4), teal, 0.34, 1.1);
+    addDisc(inner, new THREE.RingGeometry(0.37, 0.388, 40), teal, 0.36, 2.2);
+    addDisc(inner, new THREE.RingGeometry(0.05, 0.078, 20), amber, 0.72, 0.6);
+    // 十字准星 + 四向刻度
+    addDisc(inner, new THREE.PlaneGeometry(0.52, 0.012), amber, 0.48, 0.9);
+    addDisc(inner, new THREE.PlaneGeometry(0.012, 0.52), amber, 0.48, 1.2);
+    addDisc(inner, new THREE.PlaneGeometry(0.1, 0.026), amber, 0.62, 1.5, 0.45, 0);
+    addDisc(inner, new THREE.PlaneGeometry(0.1, 0.026), amber, 0.62, 1.8, -0.45, 0);
+    addDisc(inner, new THREE.PlaneGeometry(0.026, 0.1), amber, 0.62, 2.1, 0, 0.45);
+    addDisc(inner, new THREE.PlaneGeometry(0.026, 0.1), amber, 0.62, 2.4, 0, -0.45);
+
+    // ---- 测距标塔（平台右后，顶部橙色信标 + 塔身能量槽） ----
+    const pylon = new THREE.Group();
+    pylon.position.set(2.35, 0, -1.75);
+    root.add(pylon);
+    const pylonMat = new THREE.MeshStandardMaterial({ color: 0x172526, roughness: 0.68, metalness: 0.6 });
+    const geos: THREE.BufferGeometry[] = [];
+    const part = (geo: THREE.BufferGeometry, x: number, y: number, z: number) => {
+      const m = new THREE.Mesh(geo, pylonMat);
+      m.position.set(x, y, z);
+      pylon.add(m);
+      geos.push(geo);
+    };
+    part(new THREE.CylinderGeometry(0.18, 0.25, 0.14, 8), 0, 0.07, 0);
+    part(new THREE.BoxGeometry(0.075, 1.5, 0.075), 0, 0.84, 0);
+    part(new THREE.BoxGeometry(0.28, 0.17, 0.2), 0, 1.66, 0);
+
+    const beaconMat = new THREE.MeshBasicMaterial({
+      color: amber, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    const beaconGeo = new THREE.CircleGeometry(0.062, 14);
+    const beacon = new THREE.Mesh(beaconGeo, beaconMat);
+    beacon.position.set(0, 1.66, 0.105);
+    pylon.add(beacon);
+    const stripMat = new THREE.MeshBasicMaterial({ color: teal, transparent: true, opacity: 0.62, depthWrite: false });
+    const stripGeo = new THREE.BoxGeometry(0.022, 1.08, 0.022);
+    const strip = new THREE.Mesh(stripGeo, stripMat);
+    strip.position.set(0, 0.86, 0.045);
+    pylon.add(strip);
+    disposers.push(() => {
+      for (const g of geos) g.dispose();
+      pylonMat.dispose();
+      beaconGeo.dispose();
+      beaconMat.dispose();
+      stripGeo.dispose();
+      stripMat.dispose();
+    });
+
+    // 标塔顶部与基座的测距微粒
+    this.addEmitter(set, {
+      kind: 'data', x: 2.35, y: 1.68, z: -1.75, count: 16, size: 0.045, hw: 0.52, hd: 0.46,
+      height: 1.65, opacity: 0.72, color: 0x8ff2de, seed: 61, tier: 0, windMul: 1.5,
+    });
+    this.addEmitter(set, {
+      kind: 'data', x: 2.35, y: 1.7, z: -1.75, count: 9, size: 0.038, hw: 0.4, hd: 0.38,
+      height: 1.35, opacity: 0.66, color: 0xffbe6a, seed: 63, tier: 1, windMul: 1.25,
+    });
+    this.addEmitter(set, {
+      kind: 'data', x: 2.35, y: 0.02, z: -1.75, count: 8, size: 0.032, hw: 0.45, hd: 0.4,
+      height: 1.2, opacity: 0.52, color: 0x7fe0cc, seed: 67, tier: 2, windMul: 1.8,
+    });
+
+    // ---- 横向风痕：12 条细长光带掠过机甲右后方（不使用纯白，避免过曝） ----
+    const streakCount = 12;
+    const streakGeo = new THREE.PlaneGeometry(1, 0.022);
+    const streakMat = new THREE.MeshBasicMaterial({
+      color: 0x8ef2de, transparent: true, opacity: 0.36, depthWrite: false,
+      side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    });
+    const streaks = new THREE.InstancedMesh(streakGeo, streakMat, streakCount);
+    streaks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    streaks.frustumCulled = false;
+    streaks.renderOrder = 3;
+    root.add(streaks);
+    const streakSeeds = Array.from({ length: streakCount }, (_, i) => ({
+      y: 0.7 + hash(i * 3.7 + 0.4) * 2.35,
+      z: -3.7 + hash(i * 5.3 + 1.2) * 3.0,
+      len: 0.5 + hash(i * 7.1 + 2.3) * 0.85,
+      speed: 1.7 + hash(i * 9.7 + 0.8) * 2.1,
+      phase: hash(i * 11.3 + 0.5),
+    }));
+    const streakDummy = new THREE.Object3D();
+    disposers.push(() => {
+      streakGeo.dispose();
+      streakMat.dispose();
+    });
+
+    const dust = new DustField(38, 61, 0.026, 0xaaf0e2);
+    root.add(dust.points);
+    set.dust = dust;
+
+    set.extra = (_dt, time) => {
+      reticle.rotation.z = time * 0.14;
+      inner.rotation.z = -time * 0.3;
+      for (const r of ringMats) {
+        r.mat.opacity = r.base * (0.8 + 0.2 * Math.sin(time * 1.5 + r.phase));
+      }
+      beaconMat.opacity = 0.56 + 0.32 * (0.5 + 0.5 * Math.sin(time * 4.2));
+      stripMat.opacity = 0.5 + 0.16 * Math.sin(time * 2.1);
+      for (let i = 0; i < streakCount; i++) {
+        const s = streakSeeds[i];
+        const span = 4.6;
+        const x = -0.1 + ((time * s.speed + s.phase * span) % span);
+        streakDummy.position.set(x + s.len * 0.5, s.y + Math.sin(time * 1.2 + i * 1.7) * 0.05, s.z);
+        streakDummy.rotation.set(0, 0, 0.045);
+        streakDummy.scale.set(s.len * (0.78 + 0.22 * Math.sin(time * 2.3 + i * 1.1)), 1, 1);
+        streakDummy.updateMatrix();
+        streaks.setMatrixAt(i, streakDummy.matrix);
+      }
+      streaks.instanceMatrix.needsUpdate = true;
+    };
+  }
+
+  // ---------------- 炽砧 · 熔铸锻炉：铁砧金锭 + 集中火花喷泉 + 锻打冲击环 ----------------
+  private buildForge(set: ThemeSet): void {
+    const root = set.root;
+    const disposers = set.disposers;
+
+    // ---- 铁砧（平台右后近边缘，斜朝机甲） ----
+    const anvil = new THREE.Group();
+    anvil.position.set(-1.48, 0.01, -1.86);
+    anvil.rotation.y = 0.36;
+    anvil.scale.setScalar(1.34);
+    root.add(anvil);
+
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x343c4a, roughness: 0.44, metalness: 0.78 });
+    const geos: THREE.BufferGeometry[] = [];
+    const part = (geo: THREE.BufferGeometry, x: number, y: number, z = 0) => {
+      const m = new THREE.Mesh(geo, ironMat);
+      m.position.set(x, y, z);
+      anvil.add(m);
+      geos.push(geo);
+    };
+    part(new THREE.BoxGeometry(0.78, 0.14, 0.46), 0, 0.07);
+    part(new THREE.BoxGeometry(0.34, 0.36, 0.28), 0, 0.32);
+    part(new THREE.BoxGeometry(0.86, 0.2, 0.5), 0, 0.59);
+    const hornGeo = new THREE.CylinderGeometry(0.03, 0.16, 0.44, 6);
+    const horn = new THREE.Mesh(hornGeo, ironMat);
+    horn.rotation.z = -Math.PI / 2;
+    horn.position.set(0.64, 0.61, 0);
+    anvil.add(horn);
+    geos.push(hornGeo);
+
+    // 铁砧砧面受热边：暖橙亮边勾出砧面轮廓，避免暗色铁砧融进深色背景
+    const edgeMat = new THREE.MeshBasicMaterial({ color: 0xff8a36, transparent: true, opacity: 0.72, depthWrite: false });
+    const edgeGeo = new THREE.BoxGeometry(0.84, 0.024, 0.026);
+    const edge = new THREE.Mesh(edgeGeo, edgeMat);
+    edge.position.set(0, 0.596, 0.252);
+    anvil.add(edge);
+    const edge2 = new THREE.Mesh(edgeGeo, edgeMat);
+    edge2.position.set(0.44, 0.61, 0);
+    edge2.rotation.y = Math.PI / 2;
+    anvil.add(edge2);
+
+    // 金锭（橙金色自发光，锻打时呼吸变亮）
+    const ingotMat = new THREE.MeshStandardMaterial({
+      color: 0x4a220c, emissive: 0xff7a24, emissiveIntensity: 1.5, roughness: 0.45, metalness: 0.35,
+    });
+    const ingotGeo = new THREE.BoxGeometry(0.4, 0.09, 0.2);
+    const ingot = new THREE.Mesh(ingotGeo, ingotMat);
+    ingot.position.set(-0.04, 0.735, 0.02);
+    anvil.add(ingot);
+    const ingotGeo2 = new THREE.BoxGeometry(0.22, 0.07, 0.15);
+    const ingot2 = new THREE.Mesh(ingotGeo2, ingotMat);
+    ingot2.position.set(0.22, 0.725, -0.14);
+    ingot2.rotation.y = 0.5;
+    anvil.add(ingot2);
+    disposers.push(() => {
+      for (const g of geos) g.dispose();
+      ironMat.dispose();
+      edgeGeo.dispose();
+      edgeMat.dispose();
+      ingotGeo.dispose();
+      ingotGeo2.dispose();
+      ingotMat.dispose();
+    });
+
+    // 铁砧底部炉光与熔渣辉光
+    this.addVentGlow(set, -1.48, -1.86, 0.026, 0xff8a36, 0.52, 0.28);
+    this.addVentGlow(set, -1.3, -1.55, 0.024, 0xffc04a, 0.19, 0.34);
+
+    // 集中火花喷泉（从金锭向上喷发） + 低位溅射火星
+    this.addEmitter(set, {
+      kind: 'ember', x: -1.48, y: 1.05, z: -1.86, count: 26, size: 0.046, hw: 0.28, hd: 0.22,
+      height: 2.4, opacity: 0.88, color: 0xffb24e, seed: 71, tier: 0, windMul: 0.55,
+    });
+    this.addEmitter(set, {
+      kind: 'ember', x: -1.34, y: 0.05, z: -1.55, count: 12, size: 0.036, hw: 0.36, hd: 0.26,
+      height: 1.2, opacity: 0.72, color: 0xff7a36, seed: 73, tier: 1, windMul: 0.7,
+    });
+
+    // 锻打冲击环：两枚错相位的扁平光环从铁砧向外扩散
+    const ringGeo = new THREE.RingGeometry(0.34, 0.4, 44);
+    const rings: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number }[] = [];
+    for (let i = 0; i < 2; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffd24a, transparent: true, opacity: 0, depthWrite: false,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      });
+      const mesh = new THREE.Mesh(ringGeo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(-1.48, 0.035, -1.85);
+      mesh.renderOrder = 2;
+      root.add(mesh);
+      rings.push({ mesh, mat, phase: i * 0.5 });
+    }
+    disposers.push(() => {
+      ringGeo.dispose();
+      for (const r of rings) r.mat.dispose();
+    });
+
+    const dust = new DustField(36, 67, 0.028, 0xffc88c);
+    root.add(dust.points);
+    set.dust = dust;
+
+    set.extra = (_dt, time) => {
+      for (const r of rings) {
+        const k = ((time / 2.1) + r.phase) % 1;
+        const sc = 0.45 + k * 2.25;
+        r.mesh.scale.set(sc, sc, 1);
+        r.mat.opacity = Math.pow(1 - k, 1.9) * 0.62;
+      }
+      const beat = 0.5 + 0.5 * Math.sin(time * 2.98);
+      ingotMat.emissiveIntensity = 1.3 + 0.45 * beat;
+      edgeMat.opacity = 0.58 + 0.2 * beat;
+    };
+  }
+
+  // ---------------- 荒狼 · 荒月磷火：裂石磷火 + 冷月弧光 + 低伏地雾 ----------------
+  private buildMoor(set: ThemeSet): void {
+    const root = set.root;
+    const disposers = set.disposers;
+    const lime = 0x9fe04a;
+    const amber = 0xd98a4a;
+
+    // ---- 冷月弧光（右后高空） ----
+    const moon = new THREE.Group();
+    moon.position.set(2.9, 2.75, -5.0);
+    moon.rotation.set(0, -0.22, 0);
+    moon.scale.setScalar(0.86);
+    root.add(moon);
+    const moonDiscMat = new THREE.MeshBasicMaterial({
+      color: 0xa8cc9c, transparent: true, opacity: 0.09, depthWrite: false,
+      side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    });
+    const moonDiscGeo = new THREE.CircleGeometry(0.56, 40);
+    const moonDisc = new THREE.Mesh(moonDiscGeo, moonDiscMat);
+    moon.add(moonDisc);
+    const moonArcMat = new THREE.MeshBasicMaterial({
+      color: 0xaad89a, transparent: true, opacity: 0.36, depthWrite: false,
+      side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    });
+    const moonArcGeo = new THREE.RingGeometry(0.52, 0.6, 44, 1, 0.5, 4.35);
+    const moonArc = new THREE.Mesh(moonArcGeo, moonArcMat);
+    moonArc.position.z = 0.004;
+    moon.add(moonArc);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0x7cc480, transparent: true, opacity: 0.045, depthWrite: false,
+      side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    });
+    const haloGeo = new THREE.RingGeometry(0.66, 1.15, 44);
+    const halo = new THREE.Mesh(haloGeo, haloMat);
+    halo.position.z = -0.002;
+    moon.add(halo);
+    disposers.push(() => {
+      moonDiscGeo.dispose();
+      moonDiscMat.dispose();
+      moonArcGeo.dispose();
+      moonArcMat.dispose();
+      haloGeo.dispose();
+      haloMat.dispose();
+    });
+
+    // ---- 荒原裂石（平台右后地标，磷火从裂缝冒出） ----
+    const stone = new THREE.Group();
+    stone.position.set(-1.4, 0.02, -1.9);
+    stone.rotation.set(0, 0.3, -0.08);
+    root.add(stone);
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x222a20, roughness: 0.94, metalness: 0.06, flatShading: true });
+    const stoneGeo = new THREE.BoxGeometry(0.5, 1.65, 0.3);
+    const stoneMesh = new THREE.Mesh(stoneGeo, stoneMat);
+    stoneMesh.position.y = 0.82;
+    stone.add(stoneMesh);
+    const capGeo = new THREE.ConeGeometry(0.28, 0.34, 4);
+    const cap = new THREE.Mesh(capGeo, stoneMat);
+    cap.position.y = 1.78;
+    cap.rotation.y = 0.7;
+    stone.add(cap);
+    const crackMat = new THREE.MeshBasicMaterial({
+      color: lime, transparent: true, opacity: 0.72, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    const crackGeos: THREE.BufferGeometry[] = [];
+    const crackSpecs: [number, number, number, number][] = [
+      [-0.08, 1.05, 0.03, 0.95],
+      [0.11, 0.72, 0.024, 0.58],
+      [-0.02, 0.42, 0.02, 0.36],
+    ];
+    for (const [x, y, w, h] of crackSpecs) {
+      const g = new THREE.BoxGeometry(w, h, 0.02);
+      const m = new THREE.Mesh(g, crackMat);
+      m.position.set(x, y, 0.158);
+      m.rotation.z = x * 0.5;
+      stone.add(m);
+      crackGeos.push(g);
+    }
+    disposers.push(() => {
+      stoneGeo.dispose();
+      capGeo.dispose();
+      stoneMat.dispose();
+      for (const g of crackGeos) g.dispose();
+      crackMat.dispose();
+    });
+
+    // ---- 低伏地雾：三片缓慢漂移的柔和雾片 ----
+    const fogGeo = new THREE.PlaneGeometry(1, 1);
+    const fogSpecs: { x: number; z: number; sx: number; sz: number; rot: number; op: number; ph: number; color: number; y: number }[] = [
+      { x: -1.05, z: -1.5, sx: 3.4, sz: 1.6, rot: 0.3, op: 0.15, ph: 0.4, color: 0x77d184, y: 0.07 },
+      { x: 0.65, z: -2.75, sx: 4.1, sz: 1.8, rot: -0.45, op: 0.11, ph: 1.9, color: 0x82cf92, y: 0.05 },
+      { x: 2.6, z: -3.1, sx: 2.8, sz: 1.3, rot: 0.95, op: 0.12, ph: 3.1, color: 0x6cc47e, y: 0.06 },
+    ];
+    const fogs: { mesh: THREE.Mesh; mat: THREE.ShaderMaterial; spec: typeof fogSpecs[number] }[] = [];
+    for (const f of fogSpecs) {
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uColor: { value: new THREE.Color(f.color) }, uOpacity: { value: f.op } },
+        vertexShader: MIST_VERT,
+        fragmentShader: MIST_FRAG,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+      });
+      const mesh = new THREE.Mesh(fogGeo, mat);
+      mesh.position.set(f.x, f.y, f.z);
+      mesh.rotation.set(-Math.PI / 2, 0, f.rot);
+      mesh.scale.set(f.sx, f.sz, 1);
+      mesh.renderOrder = 1;
+      root.add(mesh);
+      fogs.push({ mesh, mat, spec: f });
+    }
+    disposers.push(() => {
+      fogGeo.dispose();
+      for (const f of fogs) f.mat.dispose();
+    });
+
+    // ---- 磷火 / 荒原微粒：均从裂石及其周边冒出 ----
+    this.addEmitter(set, {
+      kind: 'ember', x: -1.35, y: 0.06, z: -1.87, count: 18, size: 0.04, hw: 0.5, hd: 0.34,
+      height: 2.75, opacity: 0.78, color: 0xb8ff4a, seed: 81, tier: 0, windMul: 1.9,
+    });
+    this.addEmitter(set, {
+      kind: 'data', x: 1.0, y: -0.34, z: -3.4, count: 14, size: 0.042, hw: 2.0, hd: 1.0,
+      height: 3.4, opacity: 0.55, color: 0xd8ff9a, seed: 83, tier: 1, windMul: 1.7,
+    });
+    this.addEmitter(set, {
+      kind: 'ember', x: -1.24, y: 0.04, z: -1.66, count: 8, size: 0.032, hw: 0.36, hd: 0.3,
+      height: 1.5, opacity: 0.62, color: amber, seed: 87, tier: 2, windMul: 1.3,
+    });
+
+    const dust = new DustField(40, 71, 0.026, 0xc0ee9c);
+    root.add(dust.points);
+    set.dust = dust;
+
+    set.extra = (_dt, time) => {
+      const k = 0.78 + 0.22 * Math.sin(time * 0.9);
+      moonArcMat.opacity = 0.24 + 0.08 * k;
+      moonDiscMat.opacity = 0.025 + 0.012 * k;
+      haloMat.opacity = 0.012 + 0.008 * k;
+      crackMat.opacity = 0.58 + 0.2 * Math.sin(time * 3.6) + 0.06 * Math.sin(time * 8.7);
+      for (let i = 0; i < fogs.length; i++) {
+        const f = fogs[i];
+        const s = f.spec;
+        f.mesh.position.x = s.x + Math.sin(time * 0.17 + s.ph) * 0.34;
+        f.mesh.position.z = s.z + Math.cos(time * 0.14 + s.ph) * 0.2;
+        f.mesh.rotation.z = s.rot + Math.sin(time * 0.1 + s.ph) * 0.14;
+        f.mat.uniforms.uOpacity.value = s.op * (0.78 + 0.22 * Math.sin(time * 0.55 + s.ph));
+      }
     };
   }
 }

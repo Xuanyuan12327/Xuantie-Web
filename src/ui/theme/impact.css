@@ -1,0 +1,326 @@
+/* =====================================================================
+   打击感 DOM 层：连击计数 / 大招切入 / 低画质集中线兜底 / 伤害数字重绘
+   ===================================================================== */
+#impact-hud {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+}
+#impact-hud.on { display: block; }
+
+/* ---------- 低画质兜底：CSS 集中线 + 冲击帧 ---------- */
+#impact-hud .ih-lines {
+  position: absolute;
+  inset: -20%;
+  opacity: 0;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 0 22%, rgba(0, 0, 0, 1) 48%),
+    repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 255, 255, .9) 0 .35deg, transparent .35deg 2.1deg, rgba(255, 255, 255, .7) 2.1deg 2.3deg, transparent 2.3deg 4.7deg);
+  -webkit-mask: radial-gradient(circle at 50% 50%, transparent 0 20%, #000 46%);
+  mask: radial-gradient(circle at 50% 50%, transparent 0 20%, #000 46%);
+  mix-blend-mode: screen;
+}
+#impact-hud .ih-ink {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: #fff;
+  mix-blend-mode: difference;
+}
+
+/* ---------- 连击计数器 ---------- */
+.ih-combo {
+  --ih-accent: #ffb347;
+  position: absolute;
+  right: clamp(18px, 4.5vw, 72px);
+  top: 34%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  transform-origin: 100% 50%;
+  opacity: 0;
+  transform: translateX(40px) skewX(-8deg);
+  transition: opacity .18s ease, transform .22s cubic-bezier(.2, 1.4, .4, 1);
+}
+.ih-combo.show { opacity: 1; transform: translateX(0) skewX(-8deg); }
+.ih-combo-main { display: flex; align-items: baseline; gap: 6px; line-height: .86; }
+.ih-combo-n {
+  font-family: "Bahnschrift", "DIN Alternate", "Impact", var(--font-num, sans-serif);
+  font-weight: 900;
+  font-style: italic;
+  font-size: clamp(54px, 6.4vw, 92px);
+  letter-spacing: -.04em;
+  color: #fff;
+  -webkit-text-stroke: 3px #120a10;
+  paint-order: stroke fill;
+  text-shadow: 5px 5px 0 var(--ih-accent), 9px 9px 0 rgba(0, 0, 0, .45);
+}
+.ih-combo-hits {
+  font-family: "Bahnschrift", "Impact", var(--font-num, sans-serif);
+  font-weight: 900;
+  font-style: italic;
+  font-size: clamp(16px, 1.6vw, 24px);
+  color: var(--ih-accent);
+  -webkit-text-stroke: 1.5px #120a10;
+  paint-order: stroke fill;
+  letter-spacing: .06em;
+}
+.ih-combo-sub { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.ih-combo-cn {
+  font-family: var(--font-cn, sans-serif);
+  font-weight: 900;
+  font-size: 15px;
+  letter-spacing: .4em;
+  color: #fff;
+  padding: 2px 4px 2px 12px;
+  background: linear-gradient(90deg, transparent, rgba(10, 6, 12, .82) 30%);
+}
+.ih-combo-dmg {
+  font-family: var(--font-num, monospace);
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: .04em;
+  color: #ffe7b8;
+  padding: 2px 8px;
+  background: rgba(10, 6, 12, .72);
+  border-right: 2px solid var(--ih-accent);
+}
+.ih-combo-rank {
+  font-family: "STXingkai", "华文行楷", "KaiTi", "楷体", var(--font-cn, serif);
+  font-style: normal;
+  font-weight: 900;
+  font-size: 34px;
+  line-height: 1;
+  color: #fff;
+  -webkit-text-stroke: 2px #2a0606;
+  paint-order: stroke fill;
+  text-shadow: 0 0 14px var(--ih-accent), 3px 3px 0 #b3121c;
+}
+.ih-combo-rank.pop { animation: ihRankPop .5s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes ihRankPop {
+  0% { transform: scale(2.6) rotate(-14deg); opacity: 0; filter: blur(4px); }
+  40% { transform: scale(.88) rotate(4deg); opacity: 1; filter: none; }
+  100% { transform: scale(1) rotate(0); }
+}
+.ih-combo-bar {
+  width: 150px;
+  height: 4px;
+  margin-top: 6px;
+  background: rgba(0, 0, 0, .55);
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+.ih-combo-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #fff, var(--ih-accent));
+  transform-origin: 100% 50%;
+}
+.ih-combo.punch .ih-combo-n { animation: ihComboPunch .26s cubic-bezier(.2, 1.8, .4, 1); }
+@keyframes ihComboPunch {
+  0% { transform: scale(1.55) translateX(-6px); color: var(--ih-accent); }
+  35% { transform: scale(.92); color: #fff; }
+  100% { transform: scale(1); }
+}
+.ih-combo.hot .ih-combo-n { text-shadow: 5px 5px 0 var(--ih-accent), 9px 9px 0 rgba(0, 0, 0, .45), 0 0 26px var(--ih-accent); }
+.ih-combo.blaze .ih-combo-n {
+  background: linear-gradient(180deg, #fffbe8 0%, #ffd86a 45%, #ff5a1f 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(5px 5px 0 #a3120e) drop-shadow(0 0 18px rgba(255, 120, 40, .75));
+}
+
+/* ---------- 大招切入 ---------- */
+.ih-cutin {
+  --ih-c1: #ff3a3a;
+  --ih-c2: #ffd36a;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 30%;
+  height: 30%;
+  min-height: 170px;
+  visibility: hidden;
+}
+.ih-cutin.show { visibility: visible; }
+.ih-band {
+  position: absolute;
+  inset: 0 -10%;
+  transform: skewY(-7deg) scaleY(0);
+  background:
+    linear-gradient(90deg, rgba(8, 4, 10, .96) 0%, rgba(8, 4, 10, .86) 55%, rgba(8, 4, 10, .0) 100%);
+  border-top: 4px solid var(--ih-c1);
+  border-bottom: 4px solid var(--ih-c2);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, .6), 0 0 40px color-mix(in srgb, var(--ih-c1) 60%, transparent);
+  overflow: hidden;
+}
+.ih-cutin.right .ih-band {
+  transform: skewY(7deg) scaleY(0);
+  background: linear-gradient(270deg, rgba(8, 4, 10, .96) 0%, rgba(8, 4, 10, .86) 55%, rgba(8, 4, 10, 0) 100%);
+}
+.ih-band-lines {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 34px, color-mix(in srgb, var(--ih-c2) 55%, transparent) 34px 36px, transparent 36px 90px, rgba(255, 255, 255, .35) 90px 91px);
+  background-size: 400px 100%;
+  opacity: .55;
+}
+.ih-cutin.show .ih-band-lines { animation: ihBandScroll .5s linear infinite; }
+.ih-cutin.right.show .ih-band-lines { animation-direction: reverse; }
+@keyframes ihBandScroll { to { background-position: 400px 0; } }
+
+.ih-portrait {
+  position: absolute;
+  top: -22%;
+  bottom: -22%;
+  width: min(42vw, 520px);
+  opacity: 0;
+}
+.ih-cutin.left .ih-portrait { left: 3vw; }
+.ih-cutin.right .ih-portrait { right: 3vw; }
+.ih-portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 0 0 #000) drop-shadow(8px 0 0 var(--ih-c1)) drop-shadow(0 0 24px color-mix(in srgb, var(--ih-c2) 70%, transparent));
+}
+.ih-cutin.right .ih-portrait img { transform: scaleX(-1); }
+
+.ih-text {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  opacity: 0;
+}
+.ih-cutin.left .ih-text { left: calc(3vw + min(40vw, 500px)); align-items: flex-start; }
+.ih-cutin.right .ih-text { right: calc(3vw + min(40vw, 500px)); align-items: flex-end; }
+.ih-skill {
+  font-family: "STXingkai", "华文行楷", "KaiTi", "楷体", var(--font-cn, serif);
+  font-weight: 900;
+  font-size: clamp(44px, 6vw, 96px);
+  line-height: 1;
+  color: #fff;
+  letter-spacing: .08em;
+  -webkit-text-stroke: 3px #0c0508;
+  paint-order: stroke fill;
+  text-shadow: 6px 6px 0 var(--ih-c1), 0 0 30px var(--ih-c2);
+  white-space: nowrap;
+}
+.ih-mech {
+  font-family: var(--font-cn, sans-serif);
+  font-weight: 800;
+  font-size: clamp(13px, 1.2vw, 18px);
+  letter-spacing: .5em;
+  color: var(--ih-c2);
+  padding: 2px 14px;
+  background: rgba(0, 0, 0, .6);
+  border-left: 4px solid var(--ih-c1);
+}
+.ih-cutin.show .ih-band { animation: ihBandIn 1.05s cubic-bezier(.2, .9, .3, 1) both; }
+.ih-cutin.right.show .ih-band { animation-name: ihBandInR; }
+.ih-cutin.left.show .ih-portrait { animation: ihPortraitL 1.05s cubic-bezier(.15, .9, .3, 1) both; }
+.ih-cutin.right.show .ih-portrait { animation: ihPortraitR 1.05s cubic-bezier(.15, .9, .3, 1) both; }
+.ih-cutin.left.show .ih-text { animation: ihTextL 1.05s cubic-bezier(.2, 1.2, .3, 1) both; }
+.ih-cutin.right.show .ih-text { animation: ihTextR 1.05s cubic-bezier(.2, 1.2, .3, 1) both; }
+@keyframes ihBandIn {
+  0% { transform: skewY(-7deg) scaleY(0); }
+  12% { transform: skewY(-7deg) scaleY(1.15); }
+  20%, 78% { transform: skewY(-7deg) scaleY(1); opacity: 1; }
+  100% { transform: skewY(-7deg) scaleY(0); opacity: 0; }
+}
+@keyframes ihBandInR {
+  0% { transform: skewY(7deg) scaleY(0); }
+  12% { transform: skewY(7deg) scaleY(1.15); }
+  20%, 78% { transform: skewY(7deg) scaleY(1); opacity: 1; }
+  100% { transform: skewY(7deg) scaleY(0); opacity: 0; }
+}
+@keyframes ihPortraitL {
+  0% { transform: translateX(-60%); opacity: 0; }
+  18% { transform: translateX(4%); opacity: 1; }
+  75% { transform: translateX(10%); opacity: 1; }
+  100% { transform: translateX(40%); opacity: 0; }
+}
+@keyframes ihPortraitR {
+  0% { transform: translateX(60%); opacity: 0; }
+  18% { transform: translateX(-4%); opacity: 1; }
+  75% { transform: translateX(-10%); opacity: 1; }
+  100% { transform: translateX(-40%); opacity: 0; }
+}
+@keyframes ihTextL {
+  0%, 10% { transform: translate(40%, -50%) scale(1.8); opacity: 0; filter: blur(6px); }
+  24% { transform: translate(0, -50%) scale(.96); opacity: 1; filter: none; }
+  30%, 76% { transform: translate(0, -50%) scale(1); opacity: 1; }
+  100% { transform: translate(-20%, -50%) scale(1); opacity: 0; }
+}
+@keyframes ihTextR {
+  0%, 10% { transform: translate(-40%, -50%) scale(1.8); opacity: 0; filter: blur(6px); }
+  24% { transform: translate(0, -50%) scale(.96); opacity: 1; filter: none; }
+  30%, 76% { transform: translate(0, -50%) scale(1); opacity: 1; }
+  100% { transform: translate(20%, -50%) scale(1); opacity: 0; }
+}
+
+/* ---------- 伤害数字：斜体粗描边 + 暴击金橙渐变 ---------- */
+body #damage-layer .dmg-num {
+  font-family: "Bahnschrift", "DIN Alternate", "Impact", var(--font-num);
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: -.03em;
+  -webkit-text-stroke: 2px rgba(12, 6, 12, .95);
+  paint-order: stroke fill;
+  text-shadow: 3px 3px 0 rgba(0, 0, 0, .55);
+}
+body #damage-layer .dmg-num.crit {
+  font-size: calc(var(--dmg-num-size, 20px) * 1.7);
+  background: linear-gradient(180deg, #fffdf0 0%, #ffe07a 38%, #ff7a1a 78%, #ff3d1a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-stroke: 2.5px #2a0800;
+  text-shadow: none;
+  filter: drop-shadow(3px 3px 0 #8a1208) drop-shadow(0 0 12px rgba(255, 130, 40, .75));
+}
+body #damage-layer .dmg-num.crit::before {
+  content: '暴击';
+  position: absolute;
+  left: -.2em;
+  top: -.62em;
+  font-family: var(--font-cn);
+  font-style: normal;
+  font-size: .38em;
+  letter-spacing: .1em;
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+  -webkit-text-stroke: 0;
+  padding: 1px 5px;
+  background: #d4161f;
+  transform: skewX(-12deg);
+}
+body #damage-layer .dmg-num.block { -webkit-text-stroke: 2px rgba(2, 18, 28, .95); }
+body #damage-layer .dmg-num.info {
+  font-family: var(--font-cn);
+  font-style: normal;
+  -webkit-text-stroke: 2px rgba(30, 2, 6, .95);
+}
+body #damage-layer .dmg-num.crit.go { animation: ihDmgCrit 900ms cubic-bezier(.2, 1, .3, 1) forwards; }
+@keyframes ihDmgCrit {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(2.6) rotate(-8deg); }
+  9% { opacity: 1; transform: translate(-50%, -50%) translate(0, calc(var(--dy, -12px) * .2)) scale(.86) rotate(2deg); }
+  18% { transform: translate(-50%, -50%) translate(calc(var(--dx, 0px) * .1), calc(var(--dy, -12px) * .36)) scale(1.12) rotate(0); }
+  26% { transform: translate(-50%, -50%) translate(calc(var(--dx, 0px) * .14), calc(var(--dy, -12px) * .44)) scale(1); }
+  72% { opacity: 1; transform: translate(-50%, -50%) translate(calc(var(--dx, 0px) * .8), calc(var(--dy, -12px) * .9)) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) translate(var(--dx, 0px), var(--dy, -12px)) scale(.9); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ih-combo.punch .ih-combo-n, .ih-combo-rank.pop { animation: none !important; }
+  .ih-cutin .ih-band-lines { animation: none !important; }
+}
+body.fp-mode .ih-combo { top: 56%; }
+body.replay-clean #impact-hud .ih-combo { display: none; }

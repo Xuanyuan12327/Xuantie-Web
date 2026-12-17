@@ -123,6 +123,18 @@ export const TRIALS: TrialDef[] = [
   { id: 'dash_1', mech: 'dash', tier: 1, name: '疾影连刺', desc: '普攻双刃快斩命中 5 次。', check: s => s.basic >= 5 },
   { id: 'dash_2', mech: 'dash', tier: 2, name: '影袭切入', desc: '使用影袭(Q) 命中一次，并接一次冲刺或普攻命中。', check: s => s.skills[0] >= 1 && (s.dashHits >= 1 || s.basic >= 1) && s.totalDealt >= 30 },
   { id: 'dash_3', mech: 'dash', tier: 3, name: '千影乱舞', desc: '释放终极技能(R)，累计命中 4 次。', check: s => s.skills[2] >= 4 },
+  // ---- 猎隼 ----
+  { id: 'falcon_1', mech: 'falcon', tier: 1, name: '隼眼锁定', desc: '用普攻隼击命中 4 发，叠满隼眼标记。', check: s => s.basic >= 4 },
+  { id: 'falcon_2', mech: 'falcon', tier: 2, name: '长轨贯穿', desc: '使用长轨钉射(Q) 命中，并累计造成 60 点伤害。', check: s => s.skills[0] >= 1 && s.totalDealt >= 60 },
+  { id: 'falcon_3', mech: 'falcon', tier: 3, name: '天穹贯穿', desc: '释放终极技能(R) 并命中目标。', check: s => s.skills[2] >= 1 },
+  // ---- 炽砧 ----
+  { id: 'anvil_1', mech: 'anvil', tier: 1, name: '熔炉重拳', desc: '普攻熔炉重拳命中 4 次，打出一次破防。', check: s => s.basic >= 4 && s.guardBreaks >= 1 },
+  { id: 'anvil_2', mech: 'anvil', tier: 2, name: '八边崩击', desc: '使用八边崩击(Q) 命中并击破防御。', check: s => s.skills[0] >= 1 && s.guardBreaks >= 1 },
+  { id: 'anvil_3', mech: 'anvil', tier: 3, name: '定音落锤', desc: '释放终极技能(R)，累计命中 2 次。', check: s => s.skills[2] >= 2 },
+  // ---- 荒狼 ----
+  { id: 'wolf_1', mech: 'wolf', tier: 1, name: '追猎连挠', desc: '普攻狼爪命中 5 次。', check: s => s.basic >= 5 },
+  { id: 'wolf_2', mech: 'wolf', tier: 2, name: '狼爪裂袭', desc: '使用狼爪裂袭(Q) 命中，并接一次普攻或冲刺命中。', check: s => s.skills[0] >= 1 && (s.basic >= 1 || s.dashHits >= 1) && s.totalDealt >= 30 },
+  { id: 'wolf_3', mech: 'wolf', tier: 3, name: '月下围猎', desc: '释放终极技能(R)，累计命中 3 次。', check: s => s.skills[2] >= 3 },
 ];
 
 export const TRIAL_VIEW_KEYS = [

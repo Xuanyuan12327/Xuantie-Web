@@ -11,6 +11,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { MECHS, type MapId, type MechId } from '../config';
 import { MechRig, type RigAnim } from '../models';
+import { preloadMechAssets } from '../art/mechs/GlbMech';
 import { createArena } from '../maps/createArena';
 import { createBiomeEnvTexture } from '../art/lighting/BiomeEnv';
 import { applyBiomeLighting, fitShadowToBounds } from '../art/lighting/BiomeLighting';
@@ -130,6 +131,7 @@ declare global {
   }
 }
 
+await preloadMechAssets();
 window.__artExport = exportMech;
 window.__renderArena = renderArena;
 window.__artReady = true;

@@ -46,7 +46,7 @@ export interface PveWaveDef {
   affix: string;
 }
 
-const WAVE_MECHS: MechId[] = ['blade', 'dash', 'cannon', 'tank'];
+const WAVE_MECHS: MechId[] = ['blade', 'dash', 'cannon', 'tank', 'falcon', 'anvil', 'wolf'];
 
 /** Deterministic wave composition from (seed, wave, risk). */
 export function pveWaveDef(wave: number, risk: number, seed: number): PveWaveDef {
@@ -54,7 +54,7 @@ export function pveWaveDef(wave: number, risk: number, seed: number): PveWaveDef
   const boss = wave % 10 === 0;
   const elite = !boss && wave % 5 === 0;
   let mech: MechId;
-  if (boss) mech = rng.pick(['tank', 'blade', 'cannon']);
+  if (boss) mech = rng.pick(['tank', 'blade', 'cannon', 'anvil', 'wolf']);
   else if (wave === 1) mech = 'blade';
   else if (wave === 2) mech = 'dash';
   else mech = WAVE_MECHS[(wave + rng.int(WAVE_MECHS.length)) % WAVE_MECHS.length];
@@ -98,6 +98,21 @@ export const PVE_UPGRADES: PveUpgradeDef[] = [
   { id: 'd_e_big', mech: 'dash', name: '残像扩容', tag: '技能', desc: '残像(E) 爆炸范围 +50%，伤害 +50%。' },
   { id: 'd_dash_cd', mech: 'dash', name: '轻量推进', tag: '机动', desc: '冲刺冷却缩短 35%。' },
   { id: 'd_kill_haste', mech: 'dash', name: '连环收割', tag: '循环', desc: '击毁敌人重置影袭(Q) 与残像(E) 冷却，并回复 20 能量。' },
+  // 猎隼
+  { id: 'f_scope', mech: 'falcon', name: '隼眼·精准', tag: '被动', desc: '隼眼标记上限 +1 层，每层增伤额外 +2%。' },
+  { id: 'f_rail_pierce', mech: 'falcon', name: '破甲钉芯', tag: '技能', desc: '长轨钉射(Q) 伤害 +35%，贯穿轻型单位后伤害不衰减。' },
+  { id: 'f_feather_cd', mech: 'falcon', name: '轻羽循环', tag: '机动', desc: '羽披折跃(E) 的射速加成延长 1 秒，冷却缩短 20%。' },
+  { id: 'f_sky_beam', mech: 'falcon', name: '天穹扩散', tag: '技能', desc: '天穹贯穿(R) 射线判定更宽，伤害 +25%。' },
+  // 炽砧
+  { id: 'a_octagon', mech: 'anvil', name: '八边震击', tag: '技能', desc: '八边崩击(Q) 范围 +25%，伤害 +20%。' },
+  { id: 'a_ram_wall', mech: 'anvil', name: '液压撞锤', tag: '技能', desc: '液压突进(E) 撞墙额外伤害 +50%，冷却缩短 15%。' },
+  { id: 'a_heat_cap', mech: 'anvil', name: '熔炉扩容', tag: '被动', desc: '热量上限提升至 140，过热时的防御惩罚降低。' },
+  { id: 'a_hammer_zone', mech: 'anvil', name: '余烬熔池', tag: '大招', desc: '定音落锤(R) 留下的灼烧区持续更久，伤害 +30%。' },
+  // 荒狼
+  { id: 'w_claw_edge', mech: 'wolf', name: '裂爪淬锋', tag: '技能', desc: '狼爪裂袭(Q) 第三段伤害 +40%，突进距离提升。' },
+  { id: 'w_tail_slow', mech: 'wolf', name: '尾脊寒霜', tag: '技能', desc: '尾脊横扫(E) 减速延长至 2 秒，范围 +20%。' },
+  { id: 'w_hunt_time', mech: 'wolf', name: '月下延长', tag: '大招', desc: '月下围猎(R) 持续时间 +3 秒，移速加成提升。' },
+  { id: 'w_kill_dash', mech: 'wolf', name: '猎杀本能', tag: '循环', desc: '击毁敌人缩短全部技能 1.5 秒冷却并回复 15 能量。' },
   // 通用
   { id: 'g_vitality', mech: 'any', name: '强化骨架', tag: '生存', desc: '最大生命 +35，并立即回复 35 点生命。' },
   { id: 'g_overclock', mech: 'any', name: '超载循环', tag: '循环', desc: '超载值每秒自动回复 5 点，防御能量回复 +40%。' },

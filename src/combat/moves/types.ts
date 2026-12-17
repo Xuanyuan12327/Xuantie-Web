@@ -39,7 +39,7 @@ export interface CancelRule {
 
 export interface MoveFrameData {
   id: string;
-  mechId: 'blade' | 'cannon' | 'tank' | 'dash';
+  mechId: 'blade' | 'cannon' | 'tank' | 'dash' | 'falcon' | 'anvil' | 'wolf';
   type: MoveType;
   step?: number;
   action: string;

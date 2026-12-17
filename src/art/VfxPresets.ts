@@ -177,7 +177,7 @@ export const VFX_PRESETS: VfxPreset[] = [
     layers: P([
       // fireball core
       { kind: 'burst', color: 'primary', dy: 0.9, count: 30, speed: 8.5, life: 0.6, size: 0.21, gravity: 8 },
-      { kind: 'burst', color: 'white', dy: 0.6, count: 12, speed: 5.5, life: 0.34, size: 0.13, gravity: 6 },
+      { kind: 'burst', color: 'white', dy: 0.6, count: 7, speed: 5.5, life: 0.34, size: 0.13, gravity: 6 },
       { kind: 'burst', color: 'warm', dy: 0.7, count: 8, speed: 4.0, life: 0.3, size: 0.12, gravity: 5, spread: 1.3 },
       { kind: 'burstDir', color: 'warm', dy: 0.5, count: 16, speed: 9.5, dirX: 0, dirY: 1, dirZ: 0, cone: 1.15, life: 0.42, size: 0.12, gravity: 10 },
       // hot fragments + layered smoke
@@ -186,7 +186,7 @@ export const VFX_PRESETS: VfxPreset[] = [
       { kind: 'smoke', color: 'smoke', dy: 0.3, count: 6, spread: 0.75, speed: 2.4, life: 0.8, size: 0.6, gravity: -0.4 },
       // ground shock + flash + scorch + short light
       { kind: 'ring', color: 'primary', dy: 0.06, r0: 0.4, r1: 1.15, r1Rel: true, life: 0.48, ground: true },
-      { kind: 'ring', color: 'white', dy: 0.08, r0: 0.2, r1: 0.6, r1Rel: true, life: 0.3, ground: true },
+      { kind: 'ring', color: 'warm', dy: 0.08, r0: 0.2, r1: 0.6, r1Rel: true, life: 0.3, ground: true },
       { kind: 'flash', color: 'primary', dy: 0.9, size: 0.95, sizeRel: true, life: 0.17, core: 0.55 },
       { kind: 'decal', decal: 'scorch', dy: 0.025, size: 1.35, sizeRel: true, life: 6, opacity: 0.6 },
       { kind: 'lightFlash', color: 'primary', dy: 1.0, intensity: 26, intensityPow: 14, range: 18, rangeR: 2, duration: 0.28 },
@@ -199,7 +199,7 @@ export const VFX_PRESETS: VfxPreset[] = [
     id: 'hit_cannon_explosion_small',
     layers: P([
       { kind: 'burst', color: 'primary', dy: 0.8, count: 16, speed: 6.4, life: 0.45, size: 0.16, gravity: 8 },
-      { kind: 'burst', color: 'white', dy: 0.5, count: 7, speed: 4.2, life: 0.28, size: 0.11, gravity: 6 },
+      { kind: 'burst', color: 'white', dy: 0.5, count: 4, speed: 4.2, life: 0.28, size: 0.11, gravity: 6 },
       { kind: 'burstDir', color: 'warm', dy: 0.4, count: 8, speed: 6.8, dirX: 0, dirY: 1, dirZ: 0, cone: 1.0, life: 0.34, size: 0.1, gravity: 9 },
       { kind: 'shard', color: 'warm', dy: 0.4, count: 4, speed: 6, dirX: 0, dirY: 1, dirZ: 0, size: 0.11, life: 0.8, gravity: 16 },
       { kind: 'smoke', color: 'smoke', dy: 0.9, count: 5, spread: 0.45, speed: 1.3, life: 0.7, size: 0.5, gravity: -0.7 },
@@ -216,7 +216,7 @@ export const VFX_PRESETS: VfxPreset[] = [
     id: 'hit_blade_light',
     layers: P([
       { kind: 'burstDir', color: 'primary', dy: 1.0, count: 9, speed: 7, dirX: 0, dirY: 0.3, dirZ: 1, cone: 0.7, life: 0.2, size: 0.09, gravity: 4, alignCtx: true },
-      { kind: 'burst', color: 'white', dy: 1.0, count: 3, speed: 3.5, life: 0.14, size: 0.08, gravity: 3 },
+      { kind: 'burst', color: 'white', dy: 1.0, count: 2, speed: 3.5, life: 0.14, size: 0.08, gravity: 3 },
       { kind: 'flash', color: 'primary', dy: 1.0, size: 0.28, life: 0.08, core: 0.3 },
       { kind: 'lightFlash', color: 'primary', dy: 1.0, intensity: 5, intensityPow: 2, range: 8, rangeR: 0.6, duration: 0.16 },
     ]),
@@ -227,7 +227,7 @@ export const VFX_PRESETS: VfxPreset[] = [
     id: 'hit_blade_heavy',
     layers: P([
       { kind: 'burstDir', color: 'primary', dy: 1.0, count: 18, speed: 10.5, dirX: 0, dirY: 0.4, dirZ: 1, cone: 0.55, life: 0.32, size: 0.13, gravity: 6, alignCtx: true },
-      { kind: 'burst', color: 'white', dy: 1.0, count: 7, speed: 6, life: 0.2, size: 0.1, gravity: 4 },
+      { kind: 'burst', color: 'white', dy: 1.0, count: 4, speed: 6, life: 0.2, size: 0.1, gravity: 4 },
       { kind: 'burst', color: 'primary', dy: 1.0, count: 6, speed: 3.5, life: 0.3, size: 0.11, gravity: 5, spread: 1.2 },
       { kind: 'shard', color: 'primary', dy: 1.0, count: 5, speed: 6.5, dirX: 0, dirY: 0.4, dirZ: 1, alignCtx: true, size: 0.1, life: 0.75, gravity: 15 },
       { kind: 'ring', color: 'accent', dy: 0.1, r0: 0.3, r1: 1.2, life: 0.26 },
@@ -242,7 +242,7 @@ export const VFX_PRESETS: VfxPreset[] = [
     id: 'block_spark',
     layers: P([
       { kind: 'burstDir', color: 'accent', dy: 1.0, count: 14, speed: 8.5, dirX: 0, dirY: 0.25, dirZ: -1, cone: 0.8, life: 0.24, size: 0.1, gravity: 8, alignCtx: true },
-      { kind: 'burstDir', color: 'white', dy: 1.0, count: 5, speed: 6.5, dirX: 0, dirY: 0.2, dirZ: -1, cone: 0.55, life: 0.16, size: 0.08, gravity: 6, alignCtx: true },
+      { kind: 'burstDir', color: 'white', dy: 1.0, count: 3, speed: 6.5, dirX: 0, dirY: 0.2, dirZ: -1, cone: 0.55, life: 0.16, size: 0.08, gravity: 6, alignCtx: true },
       { kind: 'flash', color: 'accent', dy: 1.0, size: 0.32, life: 0.08, core: 0.3 },
       { kind: 'lightFlash', color: 'accent', dy: 1.0, intensity: 6, range: 8, duration: 0.16 },
     ]),
@@ -253,12 +253,12 @@ export const VFX_PRESETS: VfxPreset[] = [
     id: 'parry_burst',
     layers: P([
       { kind: 'ring', color: 'cyan', dy: 0.08, r0: 0.2, r1: 2.4, life: 0.32 },
-      { kind: 'ring', color: 'white', dy: 0.1, r0: 0.1, r1: 1.35, life: 0.22 },
+      { kind: 'ring', color: 'cyan', dy: 0.1, r0: 0.1, r1: 1.35, life: 0.22 },
       { kind: 'burstDir', color: 'cyan', dy: 1.0, count: 22, speed: 9.5, dirX: 0, dirY: 0.5, dirZ: 1, cone: 0.9, life: 0.32, size: 0.12, gravity: 3, alignCtx: true },
-      { kind: 'burstDir', color: 'white', dy: 1.0, count: 8, speed: 12, dirX: 0, dirY: 0.35, dirZ: 1, cone: 0.45, life: 0.2, size: 0.09, gravity: 1, alignCtx: true },
+      { kind: 'burstDir', color: 'white', dy: 1.0, count: 5, speed: 12, dirX: 0, dirY: 0.35, dirZ: 1, cone: 0.45, life: 0.2, size: 0.09, gravity: 1, alignCtx: true },
       { kind: 'burst', color: 'cyan', dy: 1.0, count: 10, speed: 4.5, life: 0.3, size: 0.11, gravity: 1, spread: 1.5 },
       { kind: 'shard', color: 'cyan', dy: 1.0, count: 5, speed: 7, dirX: 0, dirY: 0.55, dirZ: 1, alignCtx: true, size: 0.09, life: 0.7, gravity: 10 },
-      { kind: 'flash', color: 'white', dy: 1.0, size: 0.8, life: 0.12, core: 0.7 },
+      { kind: 'flash', color: 'cyan', dy: 1.0, size: 0.72, life: 0.12, core: 0.55 },
       { kind: 'lightFlash', color: 'cyan', dy: 1.0, intensity: 22, intensityPow: 4, range: 16, duration: 0.24 },
     ]),
     duration: 0.32, poolSize: 90, scaleByPower: true,
@@ -279,7 +279,7 @@ export const VFX_PRESETS: VfxPreset[] = [
     id: 'air_dash_afterimage',
     layers: P([
       { kind: 'burst', color: 'primary', dy: 1.0, count: 12, speed: 3.2, life: 0.36, size: 0.12, gravity: 1, spread: 0.8 },
-      { kind: 'burst', color: 'white', dy: 1.0, count: 4, speed: 4.5, life: 0.2, size: 0.09, gravity: 0.5, spread: 0.8 },
+      { kind: 'burst', color: 'white', dy: 1.0, count: 2, speed: 4.5, life: 0.2, size: 0.09, gravity: 0.5, spread: 0.8 },
       { kind: 'flash', color: 'primary', dy: 1.0, size: 0.5, life: 0.1, core: 0.4 },
       { kind: 'ring', color: 'primary', dy: 0.02, r0: 0.2, r1: 1.0, life: 0.24 },
       { kind: 'smoke', color: 'smoke', dy: 0.9, count: 4, spread: 0.4, speed: 1.2, life: 0.5, size: 0.5, gravity: -0.6 },
@@ -302,7 +302,7 @@ export const VFX_PRESETS: VfxPreset[] = [
     id: 'slam_shockwave',
     layers: P([
       { kind: 'ring', color: 'accent', dy: 0.06, r0: 0.4, r1: 3.3, life: 0.4, ground: true },
-      { kind: 'ring', color: 'white', dy: 0.07, r0: 0.2, r1: 1.9, life: 0.28, ground: true },
+      { kind: 'ring', color: 'warm', dy: 0.07, r0: 0.2, r1: 1.9, life: 0.28, ground: true },
       { kind: 'ring', color: 'accent', dy: 0.05, r0: 0.6, r1: 2.4, life: 0.52, ground: true },
       { kind: 'burst', color: 'warm', dy: 0.2, count: 20, speed: 6.2, life: 0.42, size: 0.14, gravity: 6, spread: 1.2 },
       { kind: 'shard', color: 'warm', dy: 0.15, count: 9, speed: 6, dirX: 0, dirY: 1, dirZ: 0, size: 0.13, life: 0.85, gravity: 17 },
@@ -321,11 +321,11 @@ export const VFX_PRESETS: VfxPreset[] = [
     layers: P([
       { kind: 'ring', color: 'primary', dy: 0.1, r0: 0.2, r1: 1.6, life: 0.3 },
       { kind: 'ring', color: 'warm', dy: 0.14, r0: 0.15, r1: 2.1, life: 0.4 },
-      { kind: 'ring', color: 'white', dy: 0.18, r0: 0.1, r1: 1.0, life: 0.2 },
+      { kind: 'ring', color: 'warm', dy: 0.18, r0: 0.1, r1: 1.0, life: 0.2 },
       { kind: 'burstDir', color: 'warm', dy: 1.0, count: 22, speed: 8.5, dirX: 0, dirY: 0.6, dirZ: 0, cone: 1.6, life: 0.42, size: 0.12, gravity: 9 },
       { kind: 'burst', color: 'primary', dy: 1.0, count: 10, speed: 4.5, life: 0.35, size: 0.12, gravity: 4, spread: 1.5 },
       { kind: 'shard', color: 'warm', dy: 1.0, count: 8, speed: 7.5, dirX: 0, dirY: 0.65, dirZ: 0, size: 0.12, life: 0.8, gravity: 15 },
-      { kind: 'flash', color: 'white', dy: 1.0, size: 0.72, life: 0.12, core: 0.6 },
+      { kind: 'flash', color: 'warm', dy: 1.0, size: 0.62, life: 0.12, core: 0.5 },
       { kind: 'lightFlash', color: 'warm', dy: 1.0, intensity: 16, range: 12, duration: 0.22 },
     ]),
     duration: 0.42, poolSize: 75, scaleByPower: true,
@@ -337,7 +337,7 @@ export const VFX_PRESETS: VfxPreset[] = [
     layers: P([
       // radial fills + wide (non pile-up) spark distribution
       { kind: 'burst', color: 'primary', dy: 1.0, count: 48, speed: 10.5, life: 0.75, size: 0.22, gravity: 7 },
-      { kind: 'burst', color: 'white', dy: 0.8, count: 20, speed: 6, life: 0.42, size: 0.14, gravity: 5 },
+      { kind: 'burst', color: 'white', dy: 0.8, count: 10, speed: 6, life: 0.42, size: 0.13, gravity: 5 },
       { kind: 'burst', color: 'warm', dy: 1.0, count: 14, speed: 7.5, life: 0.55, size: 0.15, gravity: 6, spread: 1.6 },
       { kind: 'burstDir', color: 'warm', dy: 0.6, count: 24, speed: 10.5, dirX: 0, dirY: 0.65, dirZ: 0, cone: 1.5, life: 0.52, size: 0.14, gravity: 10 },
       // fragments + smoke columns
@@ -347,7 +347,7 @@ export const VFX_PRESETS: VfxPreset[] = [
       { kind: 'smoke', color: 'smoke', dy: 0.4, count: 8, spread: 1.0, speed: 2.2, life: 0.95, size: 0.7, gravity: -0.6 },
       // floor shock rings (3 layers) + core flash + permanent-looking crack/scorch
       { kind: 'ring', color: 'primary', dy: 0.06, r0: 0.5, r1: 4.8, life: 0.58, ground: true },
-      { kind: 'ring', color: 'white', dy: 0.08, r0: 0.25, r1: 2.7, life: 0.34, ground: true },
+      { kind: 'ring', color: 'warm', dy: 0.08, r0: 0.25, r1: 2.7, life: 0.34, ground: true },
       { kind: 'ring', color: 'primary', dy: 0.07, r0: 0.8, r1: 6.2, life: 0.78, ground: true },
       { kind: 'flash', color: 'primary', dy: 1.0, size: 2.9, life: 0.2, core: 0.62 },
       { kind: 'decal', decal: 'crack', dy: 0.024, size: 2.6, life: 7, opacity: 0.6 },
@@ -365,7 +365,7 @@ export const VFX_PRESETS: VfxPreset[] = [
       { kind: 'flash', color: 'warm', dy: 0, size: 0.55, life: 0.07, core: 0.45 },
       { kind: 'burstDir', color: 'warm', dy: 0, count: 12, speed: 11, dirX: 0, dirY: 0.12, dirZ: 1, cone: 0.34, life: 0.2, size: 0.11, gravity: 3, alignCtx: true },
       { kind: 'burstDir', color: 'primary', dy: 0, count: 6, speed: 8, dirX: 0, dirY: 0.1, dirZ: 1, cone: 0.5, life: 0.16, size: 0.09, gravity: 2, alignCtx: true },
-      { kind: 'burst', color: 'white', dy: 0, count: 4, speed: 2.5, life: 0.14, size: 0.1, gravity: 1, spread: 0.6 },
+      { kind: 'burst', color: 'white', dy: 0, count: 2, speed: 2.5, life: 0.14, size: 0.1, gravity: 1, spread: 0.6 },
       { kind: 'smoke', color: 'smoke', dy: 0.05, count: 5, spread: 0.25, speed: 1.4, life: 0.62, size: 0.42, gravity: -0.7, dirZ: 0.9, alignCtx: true },
       { kind: 'shell', color: 'warm', dy: 0.02 },
       { kind: 'lightFlash', color: 'warm', dy: 0.05, intensity: 13, intensityPow: 5, range: 12, rangeR: 0.8, duration: 0.12 },
@@ -410,7 +410,8 @@ export interface VfxApplyCtx {
 }
 
 const DEFAULT_PALETTE: Record<VfxColorToken, number> = {
-  primary: 0xffffff, white: 0xffffff, warm: 0xffe0a8, smoke: 0x3c3836, accent: 0xffd34d, cyan: 0x9ff4ff,
+  // 偏暖的柔白而非纯白：加色混合下仍保留颜色层次，不会烧成一块死白
+  primary: 0xfff0dc, white: 0xffe8cc, warm: 0xffc47a, smoke: 0x3c3836, accent: 0xffc845, cyan: 0x7fe4f2,
 };
 
 function resolveColor(c: VfxColor, ctx: VfxApplyCtx): number {

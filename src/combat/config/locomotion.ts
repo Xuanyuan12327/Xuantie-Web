@@ -1,6 +1,6 @@
 import { BODY_HEIGHT, MECH_MOBILITY } from '../../physics/VerticalMovement';
 
-export type LocomotionMech = 'blade' | 'cannon' | 'tank' | 'dash';
+export type LocomotionMech = 'blade' | 'cannon' | 'tank' | 'dash' | 'falcon' | 'anvil' | 'wolf';
 
 export interface LocomotionConfig {
   maxSpeedH: number;
@@ -96,6 +96,57 @@ export const MECH_LOCOMOTION: Record<LocomotionMech, LocomotionConfig> = {
     airDashCount: MECH_MOBILITY.dash.airDashes,
     turnRate: 26,
     hitstopMul: 0.9,
+    cameraDistMul: 1,
+  },
+  // 猎隼: sniper pivot — between cannon and blade
+  falcon: {
+    ...LOCOMOTION_BASE,
+    maxSpeedH: 2.9,
+    accelH: 12,
+    frictionH: 16,
+    jumpHeightH: 1.08,
+    jumpHoldHeightH: 1.6,
+    airControl: MECH_MOBILITY.falcon.airControl,
+    dashDistH: 2.2,
+    dashTime: 0.17,
+    dashCd: 0.58,
+    airDashCount: MECH_MOBILITY.falcon.airDashes,
+    turnRate: 15,
+    hitstopMul: 0.95,
+    cameraDistMul: 1.15,
+  },
+  // 炽砧: furnace-heavy frame (tank archetype)
+  anvil: {
+    ...LOCOMOTION_BASE,
+    maxSpeedH: 2.35,
+    accelH: 9.5,
+    frictionH: 23,
+    jumpHeightH: 1.1,
+    jumpHoldHeightH: 2.4,
+    airControl: MECH_MOBILITY.anvil.airControl,
+    dashDistH: 2.0,
+    dashTime: 0.2,
+    dashCd: 0.7,
+    airDashCount: MECH_MOBILITY.anvil.airDashes,
+    turnRate: 12,
+    hitstopMul: 1.15,
+    cameraDistMul: 1.1,
+  },
+  // 荒狼: prowling hunter — a touch slower than dash, cheaper dash cycle
+  wolf: {
+    ...LOCOMOTION_BASE,
+    maxSpeedH: 3.6,
+    accelH: 17,
+    frictionH: 14,
+    jumpHeightH: 1.13,
+    jumpHoldHeightH: 1.62,
+    airControl: MECH_MOBILITY.wolf.airControl,
+    dashDistH: 2.7,
+    dashTime: 0.15,
+    dashCd: 0.45,
+    airDashCount: MECH_MOBILITY.wolf.airDashes,
+    turnRate: 24,
+    hitstopMul: 0.92,
     cameraDistMul: 1,
   },
 };

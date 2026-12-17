@@ -21,7 +21,7 @@ import { applyFresnel, createRimUniforms, type RimUniforms, type TeamId } from '
  *   energy core     emissiveIntensity idle 1.05 / 1.22, hot 3.10 / 3.55
  */
 
-export type MechKey = 'blade' | 'cannon' | 'tank' | 'dash';
+export type MechKey = 'blade' | 'cannon' | 'tank' | 'dash' | 'falcon' | 'anvil' | 'wolf';
 
 export interface MechPalette {
   primary: number;
@@ -63,6 +63,24 @@ export const PALETTES: Record<MechKey, MechPalette> = {
     glow: 0x55f0ff, glowHot: 0xdfffff, horn: 0x4fd8ee,
     chipPrimary: 0xb9c3da, chipSecondary: 0x98a3bd, chipDark: 0x68789a,
     hazard: [0x32145f, 0x7e8aa8], stencil: 'D-09', seed: 53,
+  },
+  falcon: {
+    primary: 0x355e57, secondary: 0xd7ded2, dark: 0x131e1e, trim: 0x9daea6,
+    glow: 0xffa630, glowHot: 0xffe3a8, horn: 0xc8402f,
+    chipPrimary: 0x93a29b, chipSecondary: 0xb9c2bb, chipDark: 0x6f7d79,
+    hazard: [0xffa630, 0x131e1e], stencil: 'F-05', seed: 71,
+  },
+  anvil: {
+    primary: 0xd9451f, secondary: 0x232026, dark: 0x131115, trim: 0xb8a88e,
+    glow: 0xffdd3c, glowHot: 0xfff7c4, horn: 0xf4ead2,
+    chipPrimary: 0xa8a29a, chipSecondary: 0x8e8c90, chipDark: 0x6c6660,
+    hazard: [0xffdd3c, 0x131115], stencil: 'A-06', seed: 83,
+  },
+  wolf: {
+    primary: 0x8c3f24, secondary: 0xddd3bf, dark: 0x191310, trim: 0xa89a82,
+    glow: 0xb8ff3a, glowHot: 0xf0ffc2, horn: 0xf0c24b,
+    chipPrimary: 0xb9a58c, chipSecondary: 0xcbc2ad, chipDark: 0x877a68,
+    hazard: [0xb8ff3a, 0x191310], stencil: 'W-07', seed: 97,
   },
 };
 

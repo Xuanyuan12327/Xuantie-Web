@@ -23,12 +23,13 @@ export interface TeamStyle {
 }
 
 export const TEAM_STYLES: Record<TeamId, TeamStyle> = {
-  0: { outline: 0xbfefff, rimCool: 0x9fd8ff, rimWarm: 0xffb478, ring: 0x7fdcff, bubble: 0x8fe4ff },
-  1: { outline: 0xff4d6a, rimCool: 0xff6b80, rimWarm: 0xff9440, ring: 0xff5670, bubble: 0xff6a80 },
+  // 轮廓色取饱和青蓝/猩红并略压暗，避免 P1 的近白边在 Bloom 下变成一圈泛光，也不再盖住机甲本色
+  0: { outline: 0x37aee0, rimCool: 0x86c8f2, rimWarm: 0xf0a46a, ring: 0x7fdcff, bubble: 0x8fe4ff },
+  1: { outline: 0xe22e50, rimCool: 0xf05a72, rimWarm: 0xf08038, ring: 0xff5670, bubble: 0xff6a80 },
 };
 
-export const OUTLINE_THICKNESS = 0.028;
-export const RIM_STRENGTH = 0.86;
+export const OUTLINE_THICKNESS = 0.015;
+export const RIM_STRENGTH = 0.42;
 
 // ---------------- Fresnel rim (onBeforeCompile) ----------------
 export interface RimUniforms {

@@ -271,9 +271,11 @@ export function updateAI(
 
   // ---- base steering ----
   let mx = 0, mz = 0;
-  const ranged = self.mech === 'cannon';
-  const pref = ranged ? 8.2 * s : self.mech === 'tank' ? 2.5 : 2.4;
-  const range = self.mech === 'cannon' ? 15 : self.mech === 'tank' ? 2.7 : self.mech === 'dash' ? 2.5 : 2.9;
+  const ranged = self.mech === 'cannon' || self.mech === 'falcon';
+  const pref = ranged ? (self.mech === 'falcon' ? 9.6 : 8.2) * s : (self.mech === 'tank' || self.mech === 'anvil') ? 2.5 : 2.4;
+  const range = self.mech === 'falcon' ? 16 : self.mech === 'cannon' ? 15
+    : (self.mech === 'tank' || self.mech === 'anvil') ? 2.75
+    : self.mech === 'dash' ? 2.5 : self.mech === 'wolf' ? 2.6 : 2.9;
   if (danger > 0.55) {
     mx = dangerX; mz = dangerZ;
     const l = Math.hypot(mx, mz) || 1; mx /= l; mz /= l;
@@ -387,13 +389,13 @@ export function updateAI(
         inp.jump = true; inp.jumpHeld = true; mem.jumpCd = 0.8;
       }
     } else if (!pressure) {
-      const meleeStyle = self.mech !== 'cannon';
+      const meleeStyle = self.mech !== 'cannon' && self.mech !== 'falcon';
       const wantsAir = meleeStyle && dist < (self.mech === 'tank' ? 3.1 : 3.5) && dyF > -0.6 && dyF < 2.4;
       if (wantsAir && mem.jumpCd <= 0 && rng.next() < diff.aggression * dt * (self.mech === 'tank' ? 0.8 : 1.7)) {
         inp.jump = true; inp.jumpHeld = true; mem.jumpCd = 0.85;
       }
-      // cannon: pop a hover to dodge ground pressure / find angles
-      if (self.mech === 'cannon' && mem.jumpCd <= 0 && self.prop > 55 && (lowHp || dist < 8) && rng.next() < dt * (lowHp ? 0.9 : 0.28)) {
+      // cannon / falcon: pop a hover to dodge ground pressure / find angles
+      if (ranged && mem.jumpCd <= 0 && self.prop > 55 && (lowHp || dist < 8) && rng.next() < dt * (lowHp ? 0.9 : 0.28)) {
         inp.jump = true; inp.jumpHeld = true; mem.hoverT = 0.7 + rng.next() * 0.5; mem.jumpCd = 1.5;
       }
     }
@@ -401,7 +403,7 @@ export function updateAI(
     const canAirJump = self.jumpCount >= 1 && self.jumpCount <= mob.airJumps && self.prop >= mob.airJumpCost && self.airHitstun <= 0;
     const canAirDash = self.airDashCount < mob.airDashes && self.prop >= mob.airDashCost && self.dashCd <= 0 && self.airHitstun <= 0;
     // keep rising / hover
-    if (self.mech === 'cannon' && mem.hoverT > 0 && self.prop > 3 && self.airHitstun <= 0) {
+    if (ranged && mem.hoverT > 0 && self.prop > 3 && self.airHitstun <= 0) {
       inp.jumpHeld = true;
     } else if (self.vy > 0.7 && self.airHitstun <= 0) {
       inp.jumpHeld = true;
@@ -429,7 +431,7 @@ export function updateAI(
       if (!slamActive) {
         inp.quickFall = true;
         // dive slam onto a grounded target: predict ahead, only commit inside the effective radius
-        if (mem.slamCd <= 0 && aboveFoe > 1.6 && self.vy < 0.5 && foe.grounded && self.mech !== 'cannon') {
+        if (mem.slamCd <= 0 && aboveFoe > 1.6 && self.vy < 0.5 && foe.grounded && !ranged) {
           const pred = predictAhead(foe.x, foe.z, foe.vx, foe.vz, AI_SLAM_LEAD);
           const detail = self.mech === 'tank'
             ? {
@@ -517,6 +519,18 @@ export function updateAI(
       if (canR && dist < 5.5 && level && (self.hp < self.maxHp * 0.75 || rnd())) { inp.r = true; used = true; }
       else if (canE && (self.hp < self.maxHp * 0.65 || (foe.state !== 'idle' && dist < 4)) && level && rnd()) { inp.e = true; used = true; }
       else if (canQ && dist < 4.2 && level && groundFoe && rnd()) { inp.q = true; used = true; }
+    } else if (self.mech === 'falcon') {
+      if (canR && dist > 5 && dist < 18 && los && level && rnd()) { inp.r = true; used = true; }
+      else if (canQ && dist > 5 && dist < 17 && los && level && rnd()) { inp.q = true; used = true; }
+      else if (canE && (lowHp || dist < 5.5) && level && rnd()) { inp.e = true; used = true; }
+    } else if (self.mech === 'anvil') {
+      if (canR && dist < 4.6 && level && (self.hp < self.maxHp * 0.7 || rnd())) { inp.r = true; used = true; }
+      else if (canQ && dist < 3.6 && level && rnd()) { inp.q = true; used = true; }
+      else if (canE && dist > 1.4 && dist < 6.2 && level && rnd()) { inp.e = true; used = true; }
+    } else if (self.mech === 'wolf') {
+      if (canR && dist < 4.2 && level && (foe.hp < foe.maxHp * 0.7 || rnd())) { inp.r = true; used = true; }
+      else if (canQ && dist > 1.1 && dist < 4.2 && level && rnd()) { inp.q = true; used = true; }
+      else if (canE && dist < 3.2 && level && rnd()) { inp.e = true; used = true; }
     } else {
       if (canR && dist < 4.2 && rnd()) { inp.r = true; used = true; }
       else if (canQ && dist > 2.5 && dist < 6.8 && level && rnd()) { inp.q = true; used = true; }

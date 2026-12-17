@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: xuantie-signal
+    runtime: node
+    plan: free
+    buildCommand: "echo no build needed"
+    startCommand: "node scripts/signal-server.mjs"
+    healthCheckPath: /signal/health
+    envVars:
+      - key: SIGNAL_PORT
+        value: "10000"
+      - key: SIGNAL_HOST
+        value: "0.0.0.0"

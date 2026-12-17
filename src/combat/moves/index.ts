@@ -3,13 +3,16 @@ import { BLADE_MOVES } from './blade';
 import { CANNON_MOVES } from './cannon';
 import { TANK_MOVES } from './tank';
 import { DASH_MOVES } from './dash';
+import { FALCON_MOVES } from './falcon';
+import { ANVIL_MOVES } from './anvil';
+import { WOLF_MOVES } from './wolf';
 
 export type {
   Vec3, MoveType, HitboxDef, ResourceCost, MomentumCurve, MoveEffectRef, CancelRule, MoveFrameData,
   CancelTo, CancelOutcome, CancelCheck,
 } from './types';
 
-export type MechKey = 'blade' | 'cannon' | 'tank' | 'dash';
+export type MechKey = 'blade' | 'cannon' | 'tank' | 'dash' | 'falcon' | 'anvil' | 'wolf';
 
 export const LATE_RECOVERY_FRAC = 0.65;
 
@@ -26,10 +29,14 @@ export const MOVES: Record<MechKey, MoveFrameData[]> = {
   cannon: CANNON_MOVES,
   tank: TANK_MOVES,
   dash: DASH_MOVES,
+  falcon: FALCON_MOVES,
+  anvil: ANVIL_MOVES,
+  wolf: WOLF_MOVES,
 };
 
 export const ALL_MOVES: MoveFrameData[] = [
   ...BLADE_MOVES, ...CANNON_MOVES, ...TANK_MOVES, ...DASH_MOVES,
+  ...FALCON_MOVES, ...ANVIL_MOVES, ...WOLF_MOVES,
 ];
 
 export const MOVES_BY_ID: Record<string, MoveFrameData> = Object.fromEntries(

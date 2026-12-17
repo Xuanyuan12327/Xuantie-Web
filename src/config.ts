@@ -1,4 +1,4 @@
-export type MechId = 'blade' | 'cannon' | 'tank' | 'dash';
+export type MechId = 'blade' | 'cannon' | 'tank' | 'dash' | 'falcon' | 'anvil' | 'wolf';
 export type MapId = 'lava' | 'deepsea' | 'cyber' | 'dojo';
 export type Difficulty = 0 | 1 | 2;
 
@@ -104,9 +104,54 @@ export const MECHS: Record<MechId, MechDef> = {
     ],
     stats: { atk: 3, def: 1, spd: 5, range: 1 },
   },
+  falcon: {
+    id: 'falcon', name: '猎隼', en: 'FALCON', role: '远距狙击',
+    quote: '风停在准星里的那一刻，猎物已经输了。',
+    desc: '高挑纤细的远距狙击机体：超长射程的单发钉射配合持续瞄准标记，折跃羽披可瞬间换位并提升射速。',
+    passive: '隼眼标记：持续瞄准同一目标会逐渐暴露弱点（最多 3 层），每层使猎隼对其造成的后续伤害提高 6%。',
+    hp: 98, speed: 7.2, radius: 0.76, mass: 0.92,
+    color: 0x355e57, accent: 0xffa630, ui: '#6fbfa6', ui2: '#ffc46b',
+    basic: { type: 'ranged', name: '隼击', desc: '远距离单发精准能量弹，射程与弹速都很优秀。', damage: 17, cooldown: 0.52, range: 24, arc: 0, windup: 0.1, projectileSpeed: 42, knockback: 2.2 },
+    skills: [
+      { key: 'Q', name: '长轨钉射', desc: '蓄力后射出高速穿透钉，命中轻型单位后继续贯穿，遇到重型单位停止。', cooldown: 6 },
+      { key: 'E', name: '羽披折跃', desc: '羽披展开向目标方向短距离折跃，并短暂提升射速。', cooldown: 8 },
+      { key: 'R', name: '天穹贯穿', desc: '锁定一条长射线，短暂延迟后贯穿路径上所有目标，造成高额伤害。', cooldown: 19 },
+    ],
+    stats: { atk: 5, def: 1, spd: 3, range: 5 },
+  },
+  anvil: {
+    id: 'anvil', name: '炽砧', en: 'ANVIL', role: '近战重装',
+    quote: '炉火不熄，铁砧不冷。',
+    desc: '以熔炉为心的重装近战机体：命中积热让拳脚越来越重，液压冲撞能把对手顶在墙上，落锤定音留下灼烧区。',
+    passive: '熔炉加压：每次命中积累热量（最多 100），热量越高拳击越重（最高 +30%），但自身受到的伤害也会略微提高（最高 +15%）。',
+    hp: 152, speed: 6.0, radius: 0.95, mass: 1.7,
+    color: 0xd9451f, accent: 0xffdd3c, ui: '#f2633a', ui2: '#ffe066',
+    basic: { type: 'melee', name: '熔炉重拳', desc: '沉重拳击，命中积累热量；热量越高威力越大。', damage: 16, cooldown: 0.62, range: 3.3, arc: 110, windup: 0.15, projectileSpeed: 0, knockback: 6 },
+    skills: [
+      { key: 'Q', name: '八边崩击', desc: '扇形重拳击退前方敌人并直接击破其防御。', cooldown: 6 },
+      { key: 'E', name: '液压突进', desc: '向前猛冲，把敌人顶到墙上造成额外伤害。', cooldown: 8 },
+      { key: 'R', name: '定音落锤', desc: '跃起砸地，范围震荡并短暂眩晕敌人，并留下熔炉灼烧区。', cooldown: 20 },
+    ],
+    stats: { atk: 4, def: 4, spd: 1, range: 1 },
+  },
+  wolf: {
+    id: 'wolf', name: '荒狼', en: 'DIREWOLF', role: '游斗刺客',
+    quote: '荒原上，没有谁能跑赢猎手。',
+    desc: '游斗追击型刺客：三段爪击与尾扫连段凶悍，对受伤目标叠加猎杀印记触发额外爪击，围猎期间击杀不断刷新位移。',
+    passive: '猎杀印记：攻击受伤目标（生命低于 60%）会叠加印记，满 3 层触发一次额外爪击。',
+    hp: 104, speed: 9.0, radius: 0.74, mass: 0.86,
+    color: 0x8c3f24, accent: 0xb8ff3a, ui: '#d98a4a', ui2: '#c8ff5a',
+    basic: { type: 'melee', name: '狼爪', desc: '迅捷的爪击连挠，出手极快。', damage: 11, cooldown: 0.26, range: 2.9, arc: 95, windup: 0.06, projectileSpeed: 0, knockback: 2.2 },
+    skills: [
+      { key: 'Q', name: '狼爪裂袭', desc: '三段快速爪击，最后一击向前突进并击退。', cooldown: 5 },
+      { key: 'E', name: '尾脊横扫', desc: '用装甲尾横扫身后与侧方，并减速命中的敌人。', cooldown: 7 },
+      { key: 'R', name: '月下围猎', desc: '短时间大幅提升移速与攻速，期间每次击杀刷新部分位移技能。', cooldown: 18 },
+    ],
+    stats: { atk: 3, def: 1, spd: 5, range: 1 },
+  },
 };
 
-export const MECH_ORDER: MechId[] = ['blade', 'cannon', 'tank', 'dash'];
+export const MECH_ORDER: MechId[] = ['blade', 'cannon', 'tank', 'dash', 'falcon', 'anvil', 'wolf'];
 
 export interface MapDef {
   id: MapId;

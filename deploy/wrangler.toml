@@ -1,0 +1,12 @@
+name = "xuantie-signal"
+main = "cloudflare-worker-signal.js"
+compatibility_date = "2025-01-01"
+
+[durable_objects]
+bindings = [
+  { name = "SIGNAL_HUB", class_name = "SignalRoomHub" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SignalRoomHub"]

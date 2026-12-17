@@ -98,6 +98,9 @@ export const AVATARS: { id: string; name: string }[] = [
   { id: 'cannon', name: '雷炮' },
   { id: 'tank', name: '铁壁' },
   { id: 'dash', name: '疾影' },
+  { id: 'falcon', name: '猎隼' },
+  { id: 'anvil', name: '炽砧' },
+  { id: 'wolf', name: '荒狼' },
 ];
 
 export const PLATES: { id: string; name: string; color: string }[] = [

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { MapDef } from '../../config';
 import { canvasTexture, noiseDots, disposeArenaGroup, addBox, addCyl, emissiveMat } from '../shared/ArenaBuilder';
 import { hazardCycle, type ArenaBase, type Obstacle, type HazardDef } from '../shared/ArenaTypes';
+import { softColumnTexture, tacticalRingTexture } from '../shared/HazardArt';
 import { ArenaEnvironmentImpl } from '../../art/vegetation/VegetationRegistry';
 import { DecalLibrary } from '../../art/materials/DecalLibrary';
 export function buildLava(def: MapDef): ArenaBase {
@@ -263,15 +264,17 @@ export function buildLava(def: MapDef): ArenaBase {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, hd * 2), mat);
     m.rotation.x = -Math.PI / 2; m.position.set(x, 0.03, z);
     group.add(m);
-    // charred rock chunks along edges
-    const chunkMat = new THREE.MeshStandardMaterial({ color: 0x15100e, roughness: 0.95, flatShading: true });
-    for (let i = 0; i < 6; i++) {
-      const ch = new THREE.Mesh(new THREE.DodecahedronGeometry(0.14 + Math.random() * 0.1, 0), chunkMat);
-      const side = i % 2 ? 1 : -1;
-      ch.position.set(x + (Math.random() * 2 - 1) * (hw - 0.2), 0.08, z + side * (hd + 0.16 + Math.random() * 0.12));
-      ch.rotation.set(Math.random() * 3, Math.random() * 3, 0);
-      ch.castShadow = true;
-      group.add(ch);
+    // forged iron channel curbing (neat industrial framing instead of scattered rocks)
+    const curbMat = new THREE.MeshStandardMaterial({ color: 0x1e1918, metalness: 0.72, roughness: 0.56 });
+    for (const side of [-1, 1]) {
+      addBox(group, hw * 2 + 0.52, 0.12, 0.18, curbMat, x, 0.06, z + side * (hd + 0.18));
+    }
+    for (const end of [-1, 1]) {
+      addBox(group, 0.22, 0.14, hd * 2 + 0.52, curbMat, x + end * (hw + 0.18), 0.07, z);
+    }
+    // iron bridge ribs spanning the magma trench
+    for (let i = -2; i <= 2; i++) {
+      addBox(group, 0.09, 0.05, hd * 2 + 0.2, curbMat, x + i * (hw * 0.38), 0.045, z, false);
     }
     const light = new THREE.PointLight(0xff6a1a, 2.5, 6, 2);
     light.position.set(x, 0.5, z);
@@ -320,38 +323,45 @@ export function buildLava(def: MapDef): ArenaBase {
     }
     ctx.globalCompositeOperation = 'source-over';
   });
+  const forgeRingTex = tacticalRingTexture('forge');
+  const lavaColTex = softColumnTexture();
   const mkVent = (x: number, z: number, offset: number): HazardDef => {
     const h: HazardDef = { id: id++, kind: 'vent', x, z, r: VENT_R, hw: 0, hd: 0, period: 5.2, offset, label: '火山口' };
     const R = VENT_R;
-    // idle base: dark cast-iron drum + copper trim + basalt teeth
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.02, R * 1.18, 0.32, 24), new THREE.MeshStandardMaterial({ color: 0x332a26, metalness: 0.5, roughness: 0.74 }));
-    base.position.set(x, 0.16, z); base.receiveShadow = true; group.add(base);
-    const throat = new THREE.Mesh(new THREE.CircleGeometry(R * 0.8, 28), new THREE.MeshBasicMaterial({ color: 0x1d0d08 }));
-    throat.rotation.x = -Math.PI / 2; throat.position.set(x, 0.325, z); group.add(throat);
-    const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, transparent: true });
-    const pool = new THREE.Mesh(new THREE.CircleGeometry(R * 0.64, 28), poolMat);
-    pool.rotation.x = -Math.PI / 2; pool.position.set(x, 0.335, z); group.add(pool);
-    const toothMat = new THREE.MeshStandardMaterial({ color: 0x221a17, roughness: 0.9, flatShading: true });
-    const toothGeo = new THREE.ConeGeometry(0.23, 0.48, 5);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const t = new THREE.Mesh(toothGeo, toothMat);
-      t.position.set(x + Math.cos(a) * R * 0.94, 0.38, z + Math.sin(a) * R * 0.94);
-      t.castShadow = true; group.add(t);
+    // forged cast-iron furnace collar + bolted bezel clamps (clean industrial machinery)
+    const ironDark = new THREE.MeshStandardMaterial({ color: 0x26201e, metalness: 0.72, roughness: 0.52 });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.98, R * 1.12, 0.24, 24), ironDark);
+    base.position.set(x, 0.12, z); base.receiveShadow = true; group.add(base);
+    const bezel = new THREE.Mesh(new THREE.TorusGeometry(R * 0.92, 0.11, 8, 28), new THREE.MeshStandardMaterial({ color: 0x382d28, metalness: 0.78, roughness: 0.42 }));
+    bezel.rotation.x = Math.PI / 2; bezel.position.set(x, 0.25, z); bezel.castShadow = true; group.add(bezel);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const clamp = addBox(group, 0.36, 0.18, 0.28, ironDark, x + Math.cos(a) * R * 0.98, 0.24, z + Math.sin(a) * R * 0.98);
+      clamp.rotation.y = -a;
     }
-    // copper rim (static, dim)
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xa85a2a, transparent: true, opacity: 0.3, side: THREE.DoubleSide });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(R * 0.82, R * 0.9, 32), ringMat);
-    ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.34, z); group.add(ring);
-    // warning ring (outside the rim; expands during warn, hot during active)
-    const warnMat = new THREE.MeshBasicMaterial({ color: 0xff9644, transparent: true, opacity: 0, side: THREE.DoubleSide });
-    const warnRing = new THREE.Mesh(new THREE.RingGeometry(R * 1.02, R * 1.16, 40), warnMat);
-    warnRing.rotation.x = -Math.PI / 2; warnRing.position.set(x, 0.05, z); warnRing.visible = false; group.add(warnRing);
-    // steam / fire column + core
-    const colMat = new THREE.MeshBasicMaterial({ color: 0xd87434, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.5, R * 0.72, 4.8, 18, 1, true), colMat);
+    const throat = new THREE.Mesh(new THREE.CircleGeometry(R * 0.8, 28), new THREE.MeshBasicMaterial({ color: 0x1d0d08 }));
+    throat.rotation.x = -Math.PI / 2; throat.position.set(x, 0.245, z); group.add(throat);
+    const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, color: 0x4a1c0c });
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(R * 0.68, 28), poolMat);
+    pool.rotation.x = -Math.PI / 2; pool.position.set(x, 0.248, z); group.add(pool);
+    // heavy cast-iron louver exhaust grate across the furnace mouth
+    for (let i = -2; i <= 2; i++) {
+      const span = Math.sqrt(Math.max(0.2, 1 - Math.pow(i * 0.28, 2))) * R * 1.46;
+      addBox(group, span, 0.045, 0.1, ironDark, x, 0.258, z + i * 0.42, false);
+    }
+    // perimeter pressure seam (hidden at idle, glows under pressure)
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xc86e34, map: forgeRingTex, transparent: true, opacity: 0.04, depthWrite: false, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.PlaneGeometry(R * 2.02, R * 2.02), ringMat);
+    ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.264, z); group.add(ring);
+    // warning ring (expands during warn, hot during active)
+    const warnMat = new THREE.MeshBasicMaterial({ color: 0xffa458, map: forgeRingTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const warnRing = new THREE.Mesh(new THREE.PlaneGeometry(R * 2.35, R * 2.35), warnMat);
+    warnRing.rotation.x = -Math.PI / 2; warnRing.position.set(x, 0.06, z); warnRing.visible = false; group.add(warnRing);
+    // feathered heat / fire column + core
+    const colMat = new THREE.MeshBasicMaterial({ color: 0xd87434, map: lavaColTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.48, R * 0.72, 4.8, 18, 1, true), colMat);
     col.position.set(x, 2.4, z); group.add(col);
-    const coreMat = new THREE.MeshBasicMaterial({ color: 0xffc47a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0xffc882, map: lavaColTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     const core = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.16, R * 0.3, 4.8, 12, 1, true), coreMat);
     core.position.set(x, 2.4, z); group.add(core);
     // recovery embers: low glowing ring fading out
@@ -481,8 +491,8 @@ export function buildLava(def: MapDef): ArenaBase {
           v.emberMat.opacity = 0.36 * c.k;
           v.emberRing.scale.setScalar(0.7 + 0.3 * c.k);
         } else {
-          // 待机：冷却底座
-          v.ringMat.opacity = 0.3;
+          // 待机：冷却铸铁排热栅格
+          v.ringMat.opacity = 0.04;
           v.ring.scale.setScalar(1);
           v.warnRing.visible = false;
           v.warnMat.opacity = 0;
@@ -491,7 +501,7 @@ export function buildLava(def: MapDef): ArenaBase {
           v.coreMat.opacity = 0;
           v.core.scale.y = 0.3;
           v.light.intensity = 0;
-          v.poolMat.color.setHex(0xa84820);
+          v.poolMat.color.setHex(0x4a1c0c);
           v.emberMat.opacity = 0;
         }
         v.prev = c.state;

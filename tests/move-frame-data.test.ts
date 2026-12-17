@@ -5,7 +5,7 @@ import {
 } from '../src/combat/moves';
 import type { MoveFrameData, MoveType, CancelTo, CancelOutcome } from '../src/combat/moves';
 
-const MECHS = ['blade', 'cannon', 'tank', 'dash'] as const;
+const MECHS = ['blade', 'cannon', 'tank', 'dash', 'falcon', 'anvil', 'wolf'] as const;
 
 const RANGES: Partial<Record<MoveType, { startup: [number, number]; active: [number, number]; recovery: [number, number] }>> = {
   light: { startup: [5, 8], active: [2, 4], recovery: [10, 16] },
@@ -173,6 +173,23 @@ describe('move frame data (§6.2)', () => {
     expect(movesFor('dash', 'air')[0].cancelWindows.some(r => r.toAction === 'airDash')).toBe(true);
     const avg = (list: MoveFrameData[]): number => list.reduce((s, m) => s + m.damage, 0) / list.length;
     expect(avg(movesFor('dash', 'light'))).toBeLessThan(avg(movesFor('tank', 'light')));
+    // falcon: sniper — ranged basic chain, piercing rail Q, sky-pierce R
+    for (const type of ['light', 'heavy', 'skillQ', 'skillR'] as const) {
+      for (const m of movesFor('falcon', type)) {
+        expect(m.hitboxes.some(h => h.kind === 'projectile'), `falcon ${m.id}`).toBe(true);
+      }
+    }
+    expect(movesFor('falcon', 'air').some(m => m.step === 2)).toBe(false);
+    // anvil: heavy brawler — slower lights, heavier hits, ground-slam R
+    expect(movesFor('anvil', 'light').every(m => m.startup >= 7)).toBe(true);
+    expect(findMove('anvil', 'heavy')!.startup).toBeGreaterThan(findMove('blade', 'heavy')!.startup);
+    expect(movesFor('anvil', 'skillR')[0].hitboxes.some(h => h.kind === 'aoe')).toBe(true);
+    expect(findMove('anvil', 'air', 2)?.id).toContain('.slam');
+    // wolf: agile hunter — fastest lights, multi-hit Q, slam dive
+    expect(movesFor('wolf', 'light').every(m => m.startup <= 5)).toBe(true);
+    expect(avg(movesFor('wolf', 'light'))).toBeLessThan(avg(movesFor('anvil', 'light')));
+    expect(activeTotal(findMove('wolf', 'skillQ')!)).toBeGreaterThanOrEqual(4);
+    expect(findMove('wolf', 'air', 2)?.id).toContain('.slam');
   });
 
   it('moveDurationFrames, framePhase and activeAt boundaries are consistent', () => {

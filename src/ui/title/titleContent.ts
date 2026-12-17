@@ -1,14 +1,14 @@
 /**
  * titleContent — 标题页（M1 首页）展示内容数据。
- *  - 四台机甲的首页文案 / 姿态 / 氛围主题预设（颜色直接复用 config.ts 的 MECHS，避免重复维护色表）；
+ *  - 七台机甲的首页文案 / 姿态 / 氛围主题预设（颜色直接复用 config.ts 的 MECHS，避免重复维护色表）；
  *  - 赛季信息（与 meta/Store 的 SEASON_NAME 保持一致）；
- *  - 机甲 / 赛季 → 环境粒子主题映射：熔岩余烬、深海气泡、赛博数据流、武道场樱花。
+ *  - 机甲 / 赛季 → 环境粒子主题映射：熔岩余烬、深海气泡、赛博数据流、武道场樱花、高空猎风、熔铸锻炉、荒月磷火。
  * 纯数据模块，不依赖 Three.js / DOM，便于舞台、环境粒子与名册控制器共享。
  */
 import { MECHS, MECH_ORDER, type MechId } from '../../config';
 import { SEASON_NAME } from '../../meta/Store';
 
-export type AmbientTheme = 'lava' | 'deepsea' | 'cyber' | 'dojo';
+export type AmbientTheme = 'lava' | 'deepsea' | 'cyber' | 'dojo' | 'gale' | 'forge' | 'moor';
 
 export interface TitleMechPose {
   /** 展示偏转角（度，8–18）：朝画面左侧（文案侧）微转，突出轮廓与武器线 */
@@ -42,17 +42,23 @@ interface MechTitlePreset {
 }
 
 /**
- * 机甲展示预设：
+ * 机甲展示预设（每台机甲一套专属环境，新三台不再复用旧主题）：
  *  - blade（默认）→ lava：熔火赛季默认余烬 + 尘埃；
  *  - cannon → cyber：数据流微粒；
  *  - tank → deepsea：气泡；
- *  - dash → dojo：低饱和粉白樱花（仅此预设启用，满足「樱花只在匹配主题时出现」）。
+ *  - dash → dojo：低饱和粉白樱花（仅此预设启用，满足「樱花只在匹配主题时出现」）；
+ *  - falcon → gale：高空猎风——旋转瞄准环 + 测距标塔 + 横向风痕；
+ *  - anvil → forge：熔铸锻炉——铁砧金锭 + 集中火花喷泉 + 锻打冲击环；
+ *  - wolf → moor：荒月磷火——裂石磷火 + 冷月弧光 + 低伏地面雾。
  */
 const PRESETS: Record<MechId, MechTitlePreset> = {
   blade: { ambiance: 'lava', pose: { yawDeg: 12, energy: 0.32 } },
   cannon: { ambiance: 'cyber', pose: { yawDeg: 10, energy: 0.26 } },
   tank: { ambiance: 'deepsea', pose: { yawDeg: 9, energy: 0.24 } },
-  dash: { ambiance: 'dojo', pose: { yawDeg: 13, energy: 0.36 } },
+  dash: { ambiance: 'dojo', pose: { yawDeg: 13, energy: 0.2 } },
+  falcon: { ambiance: 'gale', pose: { yawDeg: 11, energy: 0.28 } },
+  anvil: { ambiance: 'forge', pose: { yawDeg: 10, energy: 0.36 } },
+  wolf: { ambiance: 'moor', pose: { yawDeg: 14, energy: 0.22 } },
 };
 
 export const TITLE_MECHS: TitleMechContent[] = MECH_ORDER.map((id, index) => {
@@ -104,7 +110,7 @@ export interface TitleSeasonInfo {
 const seasonParts = SEASON_NAME.split('·').map((s) => s.trim());
 
 export const TITLE_SEASON: TitleSeasonInfo = {
-  code: 'SEASON 01',
+  code: '第一赛季',
   name: seasonParts[1] ?? '熔火觉醒',
   label: SEASON_NAME,
   ambiance: 'lava',
@@ -125,10 +131,13 @@ export const AMBIENT_THEME_LABEL: Record<AmbientTheme, string> = {
   deepsea: '深海气泡',
   cyber: '赛博数据流',
   dojo: '武道场樱花',
+  gale: '高空猎风',
+  forge: '熔铸锻炉',
+  moor: '荒月磷火',
 };
 
 /**
  * 樱花粒子只允许低饱和粉白；禁止 0xffbe8a（暖橙）花瓣。
  * 数值供 TitleAmbientDirector 使用（正常混合贴图色的轻微灰度）。
  */
-export const SAKURA_PETAL_COLORS = [0xf7dfe9, 0xf1d6e3, 0xe8d0dd] as const;
+export const SAKURA_PETAL_COLORS = [0xe6b6ca, 0xdba3bc, 0xcc8fab] as const;

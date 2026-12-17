@@ -16,19 +16,22 @@
 :root {
   color-scheme: dark;
 
-  /* ---------- 品牌色 ---------- */
-  --vanta-amber: #ffb44d;        /* 主强调：主操作 / 超载 / 攻击确认 */
-  --vanta-amber-2: #ffd58a;
-  --vanta-amber-deep: #b96a12;
-  --vanta-cyan: #55ddff;         /* 系统 / 防御 / 交互 / 友方 */
-  --vanta-cyan-2: #a9efff;
-  --vanta-cyan-deep: #15708c;
-  --vanta-danger: #ff4d5e;       /* 危险 / 受击 / 破防 / 敌方预警 */
-  --vanta-danger-2: #ff9ba4;
-  --vanta-success: #65f0a3;      /* 治疗 / 成功 / 安全 */
+  /* ---------- 品牌色：玄铁黑曜 × 鎏金青铜 × 太虚青光 × 朱砂赤印 ---------- */
+  --vanta-amber: #eab554;        /* 鎏金主强调：主操作 / 铭文 / 超载 / 攻击确认 */
+  --vanta-amber-2: #ffe3a3;
+  --vanta-amber-deep: #9e6514;
+  --vanta-gold: #d49f3f;
+  --vanta-vermilion: #d9302c;    /* 朱砂赤印：印章落款 / 战意燃点 */
+  --vanta-cyan: #3de8ff;         /* 太虚青光：全息扫描 / 防御 / 交互 / 友方 */
+  --vanta-cyan-2: #a8f7ff;
+  --vanta-cyan-deep: #0f6880;
+  --vanta-jade: #28d7b8;         /* 灵玉青碧：护盾充能 / 辅助光轨 */
+  --vanta-danger: #f0424e;       /* 危险 / 受击 / 破防 / 敌方预警 */
+  --vanta-danger-2: #ff9aa2;
+  --vanta-success: #5cf2a6;      /* 治疗 / 成功 / 安全 */
   --vanta-success-2: #b8ffd7;
-  --vanta-violet: #a46bff;
-  --vanta-violet-2: #ff9ade;
+  --vanta-violet: #a86bff;
+  --vanta-violet-2: #f49eff;
 
   /* 语义别名 */
   --ok: var(--vanta-success);
@@ -40,32 +43,35 @@
   --info: var(--vanta-cyan);
   --info-soft: rgba(85, 221, 255, .13);
 
-  /* ---------- 背景 / 面板 / 描边 ---------- */
-  --bg-0: #05080f;
-  --bg-1: #0a101c;
-  --bg-2: #101829;
-  --panel: rgba(11, 18, 32, .78);
-  --panel-2: rgba(14, 22, 39, .88);
-  --panel-solid: #0c1422;
-  --glass: rgba(10, 17, 31, .62);
-  --stroke: rgba(148, 178, 228, .16);
-  --stroke-2: rgba(158, 190, 240, .28);
-  --stroke-strong: rgba(170, 200, 250, .46);
-  --hairline: rgba(160, 190, 235, .1);
-  --scrim: rgba(2, 4, 9, .62);
+  /* ---------- 背景 / 面板 / 描边（玄铁墨黑 × 鎏金细纹） ---------- */
+  --bg-0: #04060b;
+  --bg-1: #090d16;
+  --bg-2: #101624;
+  --panel: rgba(9, 13, 24, .82);
+  --panel-2: rgba(12, 17, 30, .92);
+  --panel-solid: #0b101c;
+  --glass: rgba(8, 12, 22, .68);
+  --stroke: rgba(218, 178, 102, .2);
+  --stroke-2: rgba(234, 181, 84, .34);
+  --stroke-strong: rgba(255, 227, 163, .52);
+  --stroke-cyan: rgba(61, 232, 255, .36);
+  --hairline: rgba(218, 178, 102, .12);
+  --scrim: rgba(2, 4, 9, .68);
 
-  /* ---------- 文字层级（在 #05080f 上对比度均 ≥ 4.5:1） ---------- */
-  --text: #edf3ff;
-  --text-2: #c6d3e9;
-  --text-dim: #9babca;
-  --text-mute: #7a8aa8;
-  --text-invert: #0a101c;
+  /* ---------- 文字层级（在 #04060b 上对比度均 ≥ 4.5:1） ---------- */
+  --text: #f3efe6;
+  --text-2: #d2cfca;
+  --text-dim: #9ea6ba;
+  --text-mute: #747d94;
+  --text-invert: #090b12;
 
-  /* ---------- 字体 ---------- */
-  --font-cn: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
-  --font-display: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
-  --font-pixel: "FusionPixel", "Microsoft YaHei", monospace;
-  --font-num: "FusionPixel", "Bahnschrift", "DIN Alternate", ui-monospace, monospace;
+  /* ---------- 字体：东方神话碑铭 × 硬核科幻几何 × 清晰现代正文 ---------- */
+  --font-myth: "ZCOOL XiaoWei", "Noto Serif SC", "Songti SC", "STSong", "KaiTi", serif;
+  --font-tech: "Orbitron", "Rajdhani", "Bahnschrift", "DIN Alternate", "Segoe UI", sans-serif;
+  --font-cn: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-display: var(--font-myth);
+  --font-pixel: "Rajdhani", "Bahnschrift", "FusionPixel", ui-monospace, monospace;
+  --font-num: var(--font-tech);
 
   /* ---------- 间距 / 圆角 ---------- */
   --sp-1: 4px;

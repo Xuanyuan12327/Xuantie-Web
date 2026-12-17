@@ -8,20 +8,23 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { MECHS, MAPS, DIFFS, MECH_ORDER, MAP_ORDER, type MechId, type MapId, type Difficulty } from './config';
-import { Battle, type BattleHooks, type BattleMode, type BattleResult, type RoundInfo, type RoundStartInfo } from './battle';
+import { Battle, type BattleHooks, type BattleMode, type BattleResult, type ImpactEvent, type RoundInfo, type RoundStartInfo } from './battle';
 import { InputManager, emptyInput, type InputState } from './input';
 import { audio } from './audio';
 import { UI, type AppSettings, type Quality, type ResultRow } from './ui';
 import { BattleCameraRig } from './camera/BattleCameraRig';
+import { FirstPersonController } from './camera/FirstPersonController';
 import { BODY_CENTER, MECH_MOBILITY } from './physics/VerticalMovement';
 import { NetSession, type NetRole, SIGNALS, signalLabel } from './net';
 import {
-  closeRoom, createRoom, getRoom, isAbortError, isSignalError, normalizeRoomCode,
-  ROOM_CODE_LENGTH, submitAnswer, waitAnswer,
+  closeRoom, createRoom, getRoom, getSignalUrlOverride, isAbortError, isSignalError,
+  normalizeRoomCode, normalizeSignalBaseUrl, pingSignalServer, ROOM_CODE_LENGTH,
+  setSignalUrlOverride, signalBaseUrl, submitAnswer, waitAnswer,
 } from './netcode/signalChannel';
 import { Menus, esc as escHtml } from './Menus';
 import { TitleStageDirector } from './ui/title/TitleStageDirector';
 import { TitleRosterController } from './ui/title/TitleRosterController';
+import { preloadMechAssets } from './art/mechs/GlbMech';
 import { meta, MetaStore, TITLES, PLATES, type MatchRewards } from './meta/Store';
 import { saveReplay, getReplayEntry, validateReplayData } from './meta/Replays';
 import { PerfMonitor } from './perf/PerfMonitor';
@@ -38,6 +41,9 @@ import type { ShareCardData } from './meta/ShareCard';
 import type { CustomMapData } from './editor/CustomMap';
 import type { ReplayData } from './meta/Replays';
 import { artDirector, setArtQuality } from './art/ArtDirector';
+import { ImpactDirector, ImpactShader } from './art/impact/ImpactDirector';
+import { HitSparkFx } from './art/impact/HitSparkFx';
+import { ImpactHud } from './ui/hud/ImpactHud';
 import { getBiomePost, type BiomePostConfig } from './art/post/GradePresets';
 import { applyBiomeLighting, fitShadowToBounds } from './art/lighting/BiomeLighting';
 import { createBiomeEnvTexture, BIOME_ENV_INTENSITY } from './art/lighting/BiomeEnv';
@@ -122,15 +128,16 @@ const GradeShader = {
     }`,
 };
 
+// 标题页后处理：收紧 Bloom 阈值并降低曝光，只让能量槽/灯带轻微泛光，白甲与花簇不再过曝
 const MENU_GRADE: GradePreset = {
   saturation: 1.07, contrast: 1.0,
-  shadowTint: [0.97, 0.985, 1.03], highlightTint: [1.03, 1.0, 0.97],
+  shadowTint: [0.97, 0.985, 1.03], highlightTint: [1.02, 1.0, 0.98],
   vignette: 0.34, grain: 0.02, scanline: 0.022, aberration: 0.0042,
-  bloomStrength: 0.42, bloomRadius: 0.5, bloomThreshold: 0.85, exposure: 1.0,
+  bloomStrength: 0.26, bloomRadius: 0.42, bloomThreshold: 0.92, exposure: 0.96,
 };
 const MENU_POST: BiomePostConfig = {
-  exposure: 1.0,
-  bloom: { threshold: 0.85, strength: 0.42, radius: 0.5 },
+  exposure: 0.96,
+  bloom: { threshold: 0.92, strength: 0.26, radius: 0.42 },
   grade: MENU_GRADE,
 };
 let curGrade: GradePreset = MENU_GRADE;
@@ -168,6 +175,11 @@ let composer: EffectComposer | null = null;
 let renderPass: RenderPass | null = null;
 let bloomPass: UnrealBloomPass | null = null;
 let gradePass: ShaderPass | null = null;
+let impactPass: ShaderPass | null = null;
+const impactDir = new ImpactDirector();
+const hitSparks = new HitSparkFx();
+const impactHud = new ImpactHud();
+impactDir.setAspect(window.innerWidth / Math.max(1, window.innerHeight));
 let activeScene: THREE.Scene;
 let activeCamera: THREE.Camera;
 
@@ -187,6 +199,7 @@ function buildPost(q: Quality): void {
   setArtQuality(q);
   menu?.setQuality(q);
   battle?.setFxQuality(q);
+  hitSparks.setQuality(q);
 
   if (battleKey) {
     const size = q === 'low' ? 512 : q === 'mid' ? 1024 : 2048;
@@ -201,7 +214,7 @@ function buildPost(q: Quality): void {
   }
 
   if (composer) { composer.dispose(); composer = null; }
-  renderPass = null; bloomPass = null; gradePass = null;
+  renderPass = null; bloomPass = null; gradePass = null; impactPass = null;
   if (q === 'low') { refreshPostParams(); return; }
   const w = window.innerWidth, h = window.innerHeight;
   composer = new EffectComposer(renderer);
@@ -213,6 +226,9 @@ function buildPost(q: Quality): void {
   composer.addPass(bloomPass);
   gradePass = new ShaderPass(GradeShader);
   composer.addPass(gradePass);
+  impactPass = new ShaderPass(ImpactShader);
+  impactPass.enabled = false;
+  composer.addPass(impactPass);
   composer.addPass(new OutputPass());
   refreshPostParams();
 }
@@ -220,6 +236,8 @@ function buildPost(q: Quality): void {
 // ============================================================
 // Title 3D hangar stage（M1 首页：TitleStageDirector 替代旧 MenuBackdrop）
 // ============================================================
+// 新机甲 GLB 先于机库舞台与对战创建完成加载；失败时 MechRig 自动回退到程序化模型。
+await preloadMechAssets();
 const menu = new TitleStageDirector({
   aspect: window.innerWidth / window.innerHeight,
   width: window.innerWidth,
@@ -237,6 +255,8 @@ scene.background = new THREE.Color(0x05070c);
 const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 240);
 camera.position.set(0, 14, 12);
 camera.lookAt(0, 0.5, 0);
+scene.add(hitSparks.group);
+hitSparks.setCamera(camera);
 activeScene = menu.scene;
 activeCamera = menu.camera;
 await bootPaint();
@@ -449,6 +469,38 @@ const input = new InputManager(canvas);
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 
+// ============================================================
+// First-person combat controller (?fp=1, or press V during battle)
+// ============================================================
+function fpEligible(): boolean {
+  return fpCtrl.enabled && !!battle && !!battleCfg && battleCfg.mode !== 'guest' && battleCfg.mode !== 'replay';
+}
+function fpActive(): boolean {
+  return (state === 'battle' || state === 'paused') && fpEligible();
+}
+const fpCtrl = new FirstPersonController({
+  canvas,
+  scene,
+  camera,
+  input,
+  getQuality: () => quality,
+  isActive: () => fpActive(),
+  isBattleState: () => state === 'battle',
+  onPointerUnlockInBattle: () => {
+    if (!battleCfg || !battle || battle.frozen) return;
+    if (battleCfg.mode === 'single' || battleCfg.mode === 'pve' || battleCfg.mode === 'ugc') {
+      pauseBattle();
+    }
+  },
+  onToast: (msg) => ui.toast(msg),
+});
+
+function buildFpInput(idx: number): InputState {
+  const f = battle?.fighters[idx];
+  if (!f) return emptyInput();
+  return fpCtrl.buildInput(f, battle?.fighters[1 - idx]);
+}
+
 function aimPlanePoint(ndcX: number, ndcY: number, planeY: number): [number, number] | null {
   ndc.set(ndcX, ndcY);
   raycaster.setFromCamera(ndc, camera);
@@ -460,6 +512,7 @@ function aimPlanePoint(ndcX: number, ndcY: number, planeY: number): [number, num
 }
 
 function buildMouseInput(idx: number): InputState {
+  if (idx === 0 && fpActive()) return buildFpInput(idx);
   const inp = emptyInput();
   const mv = input.p1Move();
   inp.mx = mv.x; inp.mz = mv.z;
@@ -480,7 +533,7 @@ function buildMouseInput(idx: number): InputState {
     const cy = -((sy / window.innerHeight) * 2 - 1);
     const near = Math.hypot(cx - input.mouseNdcX, cy - input.mouseNdcY) < 0.34;
     if (b.lockTarget || near) {
-      const lead = f.mech === 'cannon' ? 0.16 : 0.06;
+      const lead = (f.mech === 'cannon' || f.mech === 'falcon') ? 0.16 : 0.06;
       inp.aimX = foe.x + foe.vx * lead;
       inp.aimZ = foe.z + foe.vz * lead;
       inp.aimY = foe.y + BODY_CENTER;
@@ -513,8 +566,16 @@ function buildMouseInput(idx: number): InputState {
 // ============================================================
 function updateBattleCamera(dt: number): void {
   if (!battle) return;
+  if (fpActive()) {
+    camRig.trauma = fpCtrl.updateCamera(dt, clockTime, battle.fighters[0], battle.fighters[1], camRig.trauma);
+    return;
+  }
   const a = battle.fighters[0], b = battle.fighters[1];
   camRig.update(dt, a, b, battle.arena.platforms);
+}
+
+function syncFpView(): void {
+  fpCtrl.syncView(battle?.fighters[0], battle?.fighters[1]);
 }
 
 const projV = new THREE.Vector3();
@@ -718,6 +779,9 @@ const ui = new UI({
   onNetGenAnswer: () => { void onNetGenAnswer(); },
   onNetCreateRoom: () => { void onNetCreateRoom(); },
   onNetJoinRoom: () => { void onNetJoinRoom(); },
+  onNetSignalSave: (url) => { onNetSignalSave(url); },
+  onNetSignalTest: (url) => { void onNetSignalTest(url); },
+  onNetSignalReset: () => { onNetSignalReset(); },
   onFullscreenToggle: (on) => {
     if (on) {
       document.documentElement.requestFullscreen?.().catch(() => { ui.setFullscreenUi(false); });
@@ -815,6 +879,8 @@ function applySettings(s: AppSettings): void {
   audio.setVolumes(s.master, s.music, s.sfx);
   input.setKeymap(s.keymap);
   camRig.setRoll(s.camRot);
+  impactDir.allowFlash = s.flash;
+  impactDir.allowMotion = s.shake;
   document.body.classList.toggle('cb-friendly', s.colorblind);
   document.body.classList.remove('dmg-sm', 'dmg-md', 'dmg-lg');
   document.body.classList.add(`dmg-${s.dmgSize}`);
@@ -867,8 +933,13 @@ function openOnlineModal(): void {
   closeNet();
   abortSignalFlow();
   ui.resetOnlineFields();
-  // 房间链接 `?join=CODE`：直接切到加入页并填好码（不自动提交，避免房主尚未建房时的误报）
-  const joinCode = normalizeRoomCode(new URLSearchParams(window.location.search).get('join') ?? '');
+  const qsSignal = normalizeSignalBaseUrl(new URLSearchParams(window.location.search).get('signal') ?? '');
+  if (qsSignal) setSignalUrlOverride(qsSignal);
+  ui.setSignalConfigUrl(getSignalUrlOverride());
+  ui.setSignalConfigHint(`当前信令服务：${signalBaseUrl()}`, null);
+  // 房间链接 `?join=CODE`（或 `?room=CODE`）：直接切到加入页并填好码
+  const qs = new URLSearchParams(window.location.search);
+  const joinCode = normalizeRoomCode(qs.get('join') ?? qs.get('room') ?? '');
   if (joinCode.length === ROOM_CODE_LENGTH) {
     ui.setNetTab('join');
     ui.setNetRoomCodeInput(joinCode);
@@ -883,16 +954,47 @@ function openOnlineModal(): void {
   ui.showModal('online');
 }
 
-/** 房间链接：当前页面 URL + `?join=CODE`（方便微信 / QQ 直接分享）。 */
+/** 房间链接：当前页面 URL + `?join=CODE`（如已配置自定义公网信令则一并附带 `&signal=...`）。 */
 function roomJoinUrl(code: string): string {
   try {
     const u = new URL(window.location.href);
+    u.searchParams.delete('room');
     u.searchParams.set('join', code);
+    const sig = getSignalUrlOverride();
+    if (sig) u.searchParams.set('signal', sig);
+    else u.searchParams.delete('signal');
     u.hash = '';
     return u.toString();
   } catch {
     return code;
   }
+}
+
+function onNetSignalSave(rawUrl: string): void {
+  const clean = setSignalUrlOverride(rawUrl);
+  ui.setSignalConfigUrl(clean);
+  if (clean) {
+    ui.setSignalConfigHint(`已保存自定义信令服务：${clean}`, 'ok');
+    ui.toast('已保存信令服务地址');
+  } else {
+    ui.setSignalConfigHint(`已恢复默认信令服务：${signalBaseUrl()}`, null);
+    ui.toast('已恢复默认信令服务');
+  }
+}
+
+async function onNetSignalTest(rawUrl: string): Promise<void> {
+  const candidate = normalizeSignalBaseUrl(rawUrl) || signalBaseUrl();
+  ui.setSignalConfigHint(`正在探测 ${candidate} …`, null);
+  const res = await pingSignalServer({ baseUrl: candidate });
+  ui.setSignalConfigHint(res.message, res.ok ? 'ok' : 'err');
+  ui.toast(res.ok ? `信令连接正常 (${res.latencyMs}ms)` : '信令服务不可达');
+}
+
+function onNetSignalReset(): void {
+  setSignalUrlOverride('');
+  ui.setSignalConfigUrl('');
+  ui.setSignalConfigHint(`已重置为默认信令服务：${signalBaseUrl()}`, null);
+  ui.toast('已重置为默认信令服务');
 }
 
 function signalFailureMessage(e: unknown): string {
@@ -1264,6 +1366,13 @@ function roundSideName(idx: number): string {
 
 /** Round opening banner ("ROUND n" + stakes sub-line) followed by the 3-2-1 countdown. */
 function startRoundIntro(info: RoundStartInfo): void {
+  impactDir.reset();
+  hitSparks.reset();
+  impactHud.resetCombo();
+  if (fpActive() && battle) {
+    fpCtrl.faceTarget(battle.fighters[0], battle.fighters[1]);
+    fpCtrl.resetKicks();
+  }
   countdown = 3.0 + ROUND_INTRO_T;
   lastAnn = 0;
   input.clearTransient();
@@ -1287,6 +1396,50 @@ function announceRoundEnd(info: RoundInfo): void {
     ui.announcer('赛点！', 'mp', `${wName} 拿下第 ${info.round} 回合 · 再胜一回合夺冠`, ROUND_END_HOLD);
   } else {
     ui.announcer(`第 ${info.round} 回合`, 'round', `${wName} 获胜 · 大比分 ${info.wins[0]} : ${info.wins[1]}`, ROUND_END_HOLD);
+  }
+}
+
+function handleImpact(ev: ImpactEvent, isReplay: boolean): void {
+  const vw = Math.max(1, window.innerWidth), vh = Math.max(1, window.innerHeight);
+  const [px, py] = projectToScreen(ev.x, ev.y, ev.z);
+  const u = px / vw, v = 1 - py / vh;
+  let screenAngle = 0;
+  if (ev.dirX !== 0 || ev.dirZ !== 0) {
+    const [qx, qy] = projectToScreen(ev.x + ev.dirX, ev.y, ev.z + ev.dirZ);
+    screenAngle = Math.atan2(py - qy, qx - px);
+  }
+  if (ev.kind === 'ko') {
+    hitSparks.burst(ev.x, ev.y, ev.z, ev.accent, 1.25);
+    impactDir.ko(u, v, ev.color);
+  } else if (ev.kind === 'ult') {
+    hitSparks.burst(ev.x, ev.y, ev.z, ev.color, 0.9);
+    impactDir.ultimate(u, v, ev.color);
+    if (battle && ev.skill && (!isReplay || !replayClean)) {
+      const f = battle.fighters[ev.attackerIdx];
+      if (f) impactHud.cutIn(ev.attackerIdx === 0 ? 0 : 1, f.mech, f.def.name, ev.skill, ev.color, ev.accent);
+    }
+  } else if (ev.kind === 'surge') {
+    hitSparks.burst(ev.x, ev.y, ev.z, ev.accent, 0.75);
+    impactDir.surge(u, v, ev.accent);
+  } else if (ev.kind === 'parry') {
+    hitSparks.hit(ev.x, ev.y, ev.z, {
+      color: 0x9ff4ff, power: 1.4, heavy: true, crit: false, blocked: false,
+      screenAngle, edged: false, dirX: -ev.dirX, dirZ: -ev.dirZ,
+    });
+    impactDir.parry(u, v);
+  } else {
+    hitSparks.hit(ev.x, ev.y, ev.z, {
+      color: ev.accent, power: ev.power, heavy: ev.heavy, crit: ev.crit,
+      blocked: ev.kind === 'block', screenAngle, edged: ev.edged, dirX: ev.dirX, dirZ: ev.dirZ,
+    });
+    impactDir.hit(u, v, {
+      power: ev.power, heavy: ev.heavy, crit: ev.crit,
+      blocked: ev.kind === 'block', ult: ev.ult, color: ev.accent,
+    });
+    if (!isReplay && ev.kind === 'hit' && battleCfg) {
+      const ownIdx = battleCfg.mode === 'guest' ? 1 : 0;
+      if (ev.attackerIdx === ownIdx) impactHud.comboHit(ev.combo, ev.dmg, ev.accent);
+    }
   }
 }
 
@@ -1317,6 +1470,11 @@ const hooks: BattleHooks = {
     if (targetIdx !== ownIdx) return;
     const tg = battle.fighters[targetIdx];
     if (!tg) return;
+    if (fpActive() && ownIdx === 0) {
+      fpCtrl.triggerHurt(dirX, dirZ, blocked, heavy);
+      ui.hitDir(fpCtrl.hitEdgeAngle(dirX, dirZ), blocked, heavy);
+      return;
+    }
     const [sx, sy] = projectToScreen(tg.x, tg.y + 1.0, tg.z);
     const [ax, ay] = projectToScreen(tg.x - dirX * 2, tg.y + 1.0, tg.z - dirZ * 2);
     const ang = Math.atan2(ay - sy, ax - sx);
@@ -1331,6 +1489,7 @@ const hooks: BattleHooks = {
     else if (kind === 'ko') { camRig.punchIn(0.12, 0.5); camRig.biasFocus(x, z, 0.8, 1.2); }
     else if (kind === 'explode') { camRig.punchIn(Math.min(0.09, 0.045 * power), 0.3); if (power > 0.9) camRig.pushDown(0.35 * power, 0.32); }
   },
+  impact: (ev) => handleImpact(ev, false),
   onEnd: (r) => onBattleEnd(r),
   onRoundDecided: ({ reason }) => {
     if (reason === 'ko') ui.announcer('K.O.', 'ko', undefined, 1300);
@@ -1361,6 +1520,12 @@ const hooks: BattleHooks = {
   onAnalytic: (type, data) => {
     const mode = battleCfg?.mode;
     if (!mode || mode === 'replay') return;
+    // FP feedback: own hits / blocked hits / perfect parries flash the crosshair hit-marker + camera kick
+    if (fpActive() && (type === 'hit' || type === 'block' || type === 'perfect_block') && Number(data?.by) === 0) {
+      if (type === 'hit') fpCtrl.triggerHit('hit', Number(data?.dmg ?? 0));
+      else if (type === 'block') fpCtrl.triggerHit('block', Number(data?.dmg ?? 0));
+      else fpCtrl.triggerHit('parry', 0);
+    }
     if (mode === 'training') {
       if (type === 'buffer_consumed' || type === 'buffer_expired' || type === 'buffer_rejected') {
         noteTrainingBufferEvent(type, data);
@@ -1394,11 +1559,16 @@ const replayHooks: BattleHooks = {
   damageNumber: () => {},
   flash: () => {},
   cam: () => {},
+  impact: (ev) => handleImpact(ev, true),
 };
 
 function destroyBattle(): void {
   prewarmSeq++;
   pendingEnterBattle = false;
+  fpCtrl.exitLock();
+  fpCtrl.disposeViewmodel();
+  fpCtrl.resetKicks();
+  document.body.classList.remove('fp-mode');
   showArenaLoading(false);
   document.body.classList.remove('training-mode', 'replay-mode', 'replay-clean');
   replayEndHandled = false;
@@ -1417,6 +1587,9 @@ function destroyBattle(): void {
   menus.closeShare();
   ui.updateFieldHud(null, null, null);
   ui.setHint(null);
+  impactDir.reset();
+  hitSparks.reset();
+  impactHud.setVisible(false);
   if (battle) {
     artDirector.detachEnvironment();
     battle.dispose();
@@ -1592,6 +1765,7 @@ function resumeBattle(): void {
   ui.showModal(null);
   audio.play('uiClick');
   input.clearTransient();
+  if (fpActive()) fpCtrl.requestLock();
 }
 
 function againCfg(): BattleCfg {
@@ -2258,6 +2432,14 @@ window.addEventListener('keydown', (e) => {
       menus.openSignalWheel();
       return;
     }
+    if (e.code === 'KeyV' && battleCfg && battleCfg.mode !== 'guest' && battleCfg.mode !== 'replay') {
+      fpCtrl.toggle(battle?.fighters[0], battle?.fighters[1]);
+      return;
+    }
+    if (fpActive() && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
+      fpCtrl.adjustSens(e.code === 'BracketRight' ? 1 : -1);
+      return;
+    }
     return;
   }
   if (state === 'select') {
@@ -2271,7 +2453,41 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-window.addEventListener('pointerdown', () => { if (state === 'vs') skipVs(); });
+let stageDragId: number | null = null;
+let stageDragX = 0;
+function isStageInteractiveTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el || typeof el.closest !== 'function') return false;
+  return !!el.closest('button, a, input, select, textarea, .title-left, .mech-cards, .diff-cards, .mech-detail, .panel-head, .panel-foot, .modal-card, .modal-box, .title-topbar, .title-onboard');
+}
+window.addEventListener('pointerdown', (e) => {
+  if (state === 'vs') { skipVs(); return; }
+  if ((state !== 'title' && state !== 'select') || e.button !== 0) return;
+  if (menus.anyOpen() || ui.anyModalOpen() || isStageInteractiveTarget(e.target)) return;
+  stageDragId = e.pointerId;
+  stageDragX = e.clientX;
+  menu.dragStart();
+  document.body.classList.add('stage-dragging');
+});
+window.addEventListener('pointermove', (e) => {
+  if (stageDragId === null || e.pointerId !== stageDragId) return;
+  const dx = e.clientX - stageDragX;
+  stageDragX = e.clientX;
+  menu.dragMove(dx);
+});
+function endStageDrag(e: PointerEvent): void {
+  if (stageDragId === null || e.pointerId !== stageDragId) return;
+  stageDragId = null;
+  menu.dragEnd();
+  document.body.classList.remove('stage-dragging');
+}
+window.addEventListener('pointerup', endStageDrag);
+window.addEventListener('pointercancel', endStageDrag);
+window.addEventListener('dblclick', (e) => {
+  if (state !== 'title' && state !== 'select') return;
+  if (menus.anyOpen() || ui.anyModalOpen() || isStageInteractiveTarget(e.target)) return;
+  menu.resetOrbit();
+});
 document.addEventListener('fullscreenchange', () => ui.setFullscreenUi(!!document.fullscreenElement));
 
 // ============================================================
@@ -2282,6 +2498,7 @@ function onResize(): void {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   camRig.setAspect(w / h);
+  impactDir.setAspect(w / h);
   menu.resize(w / h, w, h);
   renderer.setSize(w, h, false);
   if (composer) {
@@ -2306,6 +2523,11 @@ function renderActive(): void {
     gradePass.uniforms.uTime.value = clockTime;
     gradePass.uniforms.uAberr.value = curGrade.aberration + aberrPulse;
   }
+  if (impactPass) {
+    const on = activeScene === scene && impactDir.active;
+    impactPass.enabled = on;
+    if (on) impactDir.apply(impactPass.uniforms as typeof ImpactShader.uniforms, renderer.domElement.width, renderer.domElement.height);
+  }
   composer.render();
 }
 
@@ -2313,6 +2535,8 @@ const initSettings = ui.getSettings();
 audio.setVolumes(initSettings.master, initSettings.music, initSettings.sfx);
 input.setKeymap(initSettings.keymap);
 camRig.setRoll(initSettings.camRot);
+impactDir.allowFlash = initSettings.flash;
+impactDir.allowMotion = initSettings.shake;
 document.body.classList.toggle('cb-friendly', initSettings.colorblind);
 document.body.classList.add(`dmg-${initSettings.dmgSize}`);
 document.body.classList.toggle('hud-no-dmg', !initSettings.showDmg);
@@ -2334,6 +2558,8 @@ if (import.meta.env.DEV) {
     getUi: () => ui,
     getInput: () => input,
     getCamRig: () => camRig,
+    getFp: () => fpCtrl.getDebugState(),
+    fpHit: (kind: 'hit' | 'crit' | 'block' | 'parry', dmg = 10) => fpCtrl.triggerHit(kind, dmg),
     getMenus: () => menus,
     getMeta: () => meta,
     getAudio: () => audio,
@@ -2425,6 +2651,10 @@ function frame(now: number): void {
     artDirector.setView(renderer.domElement.height, camP.fov);
   }
   artDirector.update(dt);
+  impactDir.update(dt);
+  hitSparks.update(dt);
+  impactHud.setVisible(state === 'battle' || state === 'result');
+  impactHud.update(impactDir.fallbackLines, impactDir.fallbackInk, quality === 'low' || !composer);
 
   if (pendingEnterBattle) {
     menu.update(dt);
@@ -2513,8 +2743,13 @@ function frame(now: number): void {
     activeScene = menu.scene;
     activeCamera = menu.camera;
   }
+  syncFpView();
   renderActive();
   if (replayShotPending && battle && battleCfg?.mode === 'replay') saveReplayShot();
 }
 requestAnimationFrame(frame);
-void bootReveal(fontReady);
+void bootReveal(fontReady).then(() => {
+  const qs = new URLSearchParams(window.location.search);
+  const joinCode = normalizeRoomCode(qs.get('join') ?? qs.get('room') ?? '');
+  if (joinCode.length === ROOM_CODE_LENGTH) openOnlineModal();
+});

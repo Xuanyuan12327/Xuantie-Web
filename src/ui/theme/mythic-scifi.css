@@ -1,0 +1,796 @@
+/* ==========================================================================
+   VANTA 玄铁 · 赛博神话（Mythic Sci-Fi）全局前端视觉重装层
+   核心碰撞：东方神话器物（玄黑青铜 / 鎏金铭文 / 朱砂赤印 / 星轨云雷暗纹）
+           × 硬核科幻机甲（切角装甲面板 / 太虚青光全息导轨 / 拉丝金属折射）
+   ========================================================================== */
+
+/* ---------- 全局玄铁材质基底与星轨暗纹 ---------- */
+body {
+  background-color: #04060b;
+  letter-spacing: .015em;
+}
+
+/* 所有全屏子界面叠加极细微的玄铁云雷星轨纹理 + 顶部青金双色天光 */
+.screen {
+  background:
+    radial-gradient(90% 65% at 50% -10%, rgba(61, 232, 255, .11) 0%, transparent 55%),
+    radial-gradient(60% 55% at 85% 105%, rgba(234, 181, 84, .1) 0%, transparent 60%),
+    linear-gradient(180deg, rgba(6, 9, 17, .82) 0%, rgba(4, 6, 11, .92) 100%);
+}
+.screen::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: .26;
+  background-image:
+    radial-gradient(circle at 50% 50%, rgba(234, 181, 84, .18) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(61, 232, 255, .04) 1px, transparent 1px);
+  background-size: 48px 48px, 96px 96px;
+  -webkit-mask-image: radial-gradient(85% 75% at 50% 45%, #000 10%, transparent 90%);
+  mask-image: radial-gradient(85% 75% at 50% 45%, #000 10%, transparent 90%);
+}
+.screen > * { position: relative; z-index: 1; }
+
+/* 选机 / 选图保留 3D 舞台透视：强化左右对比与底部鎏金微光 */
+#screen-select,
+#screen-map {
+  background:
+    linear-gradient(90deg, rgba(4, 6, 11, .92) 0%, rgba(6, 9, 17, .74) 36%, rgba(4, 6, 11, .08) 64%, rgba(4, 6, 11, .42) 100%),
+    linear-gradient(180deg, rgba(4, 6, 11, .66) 0%, rgba(4, 6, 11, .05) 26%, rgba(4, 6, 11, .78) 100%);
+}
+#screen-select::before,
+#screen-map::before { opacity: .12; }
+
+/* ================================================================
+   1. 通用装甲切角按钮 / 面板 / 弹窗 / 页签 / 键帽
+   ================================================================ */
+.btn {
+  position: relative;
+  overflow: hidden;
+  border-radius: 2px;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  background: linear-gradient(180deg, rgba(22, 28, 44, .92) 0%, rgba(10, 13, 22, .96) 100%);
+  border: 1px solid rgba(218, 178, 102, .28);
+  box-shadow: inset 0 1px 0 rgba(255, 232, 180, .14), 0 6px 20px rgba(0, 0, 0, .42);
+  font-weight: 700;
+  letter-spacing: .08em;
+  transition: transform 140ms var(--ease-out), border-color 160ms ease, box-shadow 180ms ease, background 180ms ease;
+}
+.btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 22%, rgba(255, 227, 163, .16) 48%, rgba(61, 232, 255, .14) 54%, transparent 78%);
+  transform: translateX(-130%);
+  transition: transform 420ms var(--ease-out);
+  pointer-events: none;
+}
+.btn:hover:not(:disabled)::after { transform: translateX(130%); }
+.btn:hover:not(:disabled) {
+  border-color: rgba(255, 227, 163, .62);
+  box-shadow: inset 0 1px 0 rgba(255, 238, 195, .28), 0 0 22px rgba(234, 181, 84, .22), 0 10px 24px rgba(0, 0, 0, .5);
+}
+
+/* 主 CTA：鎏金锻造 + 朱砂微焰底边 + 全息青边折射 */
+.btn-primary,
+.btn.primary {
+  background:
+    linear-gradient(135deg, #f3ca76 0%, #d99b38 46%, #b6681c 100%);
+  color: #120c05;
+  border: 1px solid rgba(255, 240, 200, .82);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 238, .65),
+    inset 0 -2px 0 rgba(120, 42, 8, .55),
+    0 0 26px rgba(234, 181, 84, .34),
+    0 10px 26px rgba(0, 0, 0, .48);
+  text-shadow: 0 1px 0 rgba(255, 244, 210, .45);
+}
+.btn-primary:hover:not(:disabled),
+.btn.primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #ffe09a 0%, #eab554 48%, #c97722 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 245, .82),
+    0 0 36px rgba(234, 181, 84, .5),
+    0 0 16px rgba(61, 232, 255, .25);
+  transform: translateY(-1px);
+}
+
+/* 次级按钮：玄铁青光科技感 */
+.btn-ghost,
+.btn.ghost {
+  background: linear-gradient(180deg, rgba(12, 18, 32, .84), rgba(7, 10, 19, .9));
+  border-color: rgba(61, 232, 255, .26);
+  color: var(--text);
+}
+.btn-ghost:hover:not(:disabled),
+.btn.ghost:hover:not(:disabled) {
+  border-color: rgba(61, 232, 255, .64);
+  box-shadow: inset 0 1px 0 rgba(168, 247, 255, .22), 0 0 22px rgba(61, 232, 255, .22);
+}
+
+/* 弹窗卡片：玄铁磨砂 + 顶部青金能量条 + 鎏金描边 */
+.modal-card,
+.modal-box {
+  position: relative;
+  border-radius: 3px;
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(61, 232, 255, .09) 0%, transparent 55%),
+    linear-gradient(180deg, rgba(13, 17, 29, .96) 0%, rgba(6, 8, 15, .98) 100%);
+  border: 1px solid rgba(218, 178, 102, .36);
+  box-shadow:
+    0 28px 80px rgba(0, 0, 0, .75),
+    0 0 0 1px rgba(61, 232, 255, .1) inset,
+    0 0 42px rgba(234, 181, 84, .1);
+}
+.modal-card::before,
+.modal-box::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--vanta-cyan) 22%, var(--vanta-amber-2) 50%, var(--vanta-vermilion) 78%, transparent);
+  pointer-events: none;
+}
+
+.modal-head h2,
+.modal-head h3,
+.panel-head h2,
+.scr-title {
+  font-family: var(--font-myth);
+  letter-spacing: .12em;
+  color: #fff6e3;
+  text-shadow: 0 2px 14px rgba(234, 181, 84, .22);
+}
+
+/* 键帽：青铜拉丝微边框 */
+kbd, .keycap {
+  font-family: var(--font-tech);
+  font-weight: 700;
+  background: linear-gradient(180deg, rgba(24, 30, 46, .95), rgba(10, 14, 24, .98));
+  border: 1px solid rgba(218, 178, 102, .38);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 235, 190, .18);
+  color: var(--vanta-amber-2);
+}
+
+/* ================================================================
+   2. 主标题页（#screen-title）：玄铁碑铭 × 赛博全息机库
+   ================================================================ */
+#screen-title {
+  background:
+    radial-gradient(54% 64% at 10% 18%, rgba(234, 181, 84, .18) 0%, transparent 60%),
+    radial-gradient(48% 58% at 16% 86%, rgba(61, 232, 255, .16) 0%, transparent 60%),
+    radial-gradient(52% 62% at 72% 45%, rgba(61, 232, 255, .12) 0%, transparent 65%),
+    linear-gradient(122deg, rgba(61, 232, 255, .07) 0%, transparent 32%, rgba(234, 181, 84, .05) 54%, transparent 74%),
+    repeating-linear-gradient(-45deg, rgba(218, 178, 102, .024) 0 1px, transparent 1px 18px),
+    linear-gradient(90deg, rgba(8, 12, 22, .78) 0%, rgba(10, 15, 28, .5) 28%, rgba(6, 10, 18, .1) 52%, transparent 68%),
+    linear-gradient(180deg, rgba(7, 11, 20, .7) 0%, rgba(6, 10, 18, .05) 14%, transparent 76%, rgba(6, 10, 18, .66) 100%);
+}
+#screen-title::before { opacity: .24; }
+#screen-title::after {
+  content: "";
+  position: absolute;
+  left: -170px;
+  top: 50%;
+  width: 780px;
+  height: 780px;
+  margin-top: -390px;
+  pointer-events: none;
+  z-index: 0;
+  opacity: .28;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, transparent 36%, rgba(234, 181, 84, .42) 36.4%, transparent 37%),
+    radial-gradient(circle, transparent 48%, rgba(61, 232, 255, .42) 48.4%, transparent 49%),
+    radial-gradient(circle, transparent 61%, rgba(234, 181, 84, .28) 61.4%, transparent 62%),
+    repeating-conic-gradient(from 0deg, rgba(61, 232, 255, .22) 0 1deg, transparent 1deg 12deg);
+  -webkit-mask-image: radial-gradient(circle, transparent 22%, #000 35%, #000 68%, transparent 74%);
+  mask-image: radial-gradient(circle, transparent 22%, #000 35%, #000 68%, transparent 74%);
+  animation: titleWheelSpin 64s linear infinite;
+}
+@keyframes titleWheelSpin { to { transform: rotate(360deg); } }
+
+.title-shell {
+  position: relative;
+}
+.title-shell::before {
+  content: "玄 鐵 紀 元 · 天 樞 重 工";
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  writing-mode: vertical-rl;
+  font-family: var(--font-myth);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .55em;
+  color: transparent;
+  -webkit-text-stroke: 1px rgba(234, 181, 84, .22);
+  pointer-events: none;
+  user-select: none;
+}
+@media (max-width: 1120px) {
+  .title-shell::before { display: none; }
+}
+.title-shell::after {
+  content: "天枢遥测 · 玄铁灵枢在线 · 壹号机库";
+  position: absolute;
+  left: var(--title-pad-x, 40px);
+  right: var(--title-pad-x, 40px);
+  bottom: 10px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(218, 178, 102, .16);
+  background: linear-gradient(90deg, rgba(61, 232, 255, .16), transparent 40%);
+  background-size: 100% 1px;
+  background-repeat: no-repeat;
+  font-family: var(--font-tech);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: .24em;
+  color: rgba(234, 181, 84, .52);
+  pointer-events: none;
+}
+
+.title-left {
+  position: relative;
+  padding-left: 16px;
+}
+.title-left::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 16px;
+  bottom: 16px;
+  width: 2px;
+  background: linear-gradient(180deg, var(--vanta-cyan) 0%, var(--vanta-amber) 45%, rgba(61, 232, 255, .75) 85%, transparent 100%);
+  box-shadow: 0 0 14px rgba(61, 232, 255, .36);
+  pointer-events: none;
+}
+.title-left::after {
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: 15px;
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  background: var(--vanta-vermilion);
+  border: 1px solid var(--vanta-amber-2);
+  box-shadow: 0 0 10px rgba(217, 48, 44, .75);
+  pointer-events: none;
+}
+
+.title-topbar {
+  border-bottom: 1px solid rgba(218, 178, 102, .26);
+  box-shadow: 0 1px 0 rgba(61, 232, 255, .08);
+}
+.tb-name {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-myth);
+  font-weight: 900;
+  letter-spacing: .12em;
+  color: #f4ebd8;
+  text-shadow: 0 0 14px rgba(61, 232, 255, .24);
+}
+.tb-name em {
+  margin-left: 9px;
+  padding-left: 9px;
+  border-left: 1px solid rgba(61, 232, 255, .45);
+  font-family: var(--font-cn);
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .16em;
+  color: rgba(168, 247, 255, .82);
+}
+.tb-season-code {
+  font-family: var(--font-myth);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--vanta-cyan);
+  text-shadow: 0 0 10px rgba(61, 232, 255, .45);
+}
+.title-topbar .title-profile .tp-av {
+  border: 1px solid rgba(234, 181, 84, .65);
+  background:
+    radial-gradient(circle at 35% 30%, rgba(234, 181, 84, .34), rgba(14, 16, 26, .95) 72%);
+  box-shadow: 0 0 14px rgba(234, 181, 84, .22), inset 0 0 8px rgba(61, 232, 255, .18);
+  font-family: var(--font-myth);
+}
+.title-topbar .title-profile .tp-lv,
+.title-topbar .title-profile .tp-coin,
+.title-topbar .title-profile .tp-season {
+  font-family: var(--font-tech);
+  font-weight: 700;
+  background: rgba(8, 12, 22, .78);
+  border-color: rgba(218, 178, 102, .26);
+}
+
+/* 主标题：统一「玄铁」锻铸金属主体 + 冷青背光气场 + 精密青金建筑准线 */
+.title-kicker {
+  font-family: var(--font-myth);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: .24em;
+  color: var(--vanta-cyan);
+  text-shadow: 0 0 12px rgba(61, 232, 255, .38);
+}
+.title-kicker::before {
+  background: linear-gradient(90deg, var(--vanta-cyan), var(--vanta-amber));
+  box-shadow: 0 0 10px rgba(61, 232, 255, .52);
+}
+.title-logo {
+  position: relative;
+  display: inline-block;
+  padding: 6px 0 14px;
+  font-family: var(--font-myth);
+  font-size: clamp(70px, 8.8vw, 136px);
+  font-weight: 900;
+  line-height: .94;
+  letter-spacing: .1em;
+  background-image: linear-gradient(180deg, #fffdf7 0%, #f3dfb4 34%, #b5955c 64%, #5d6574 84%, #caa462 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter:
+    drop-shadow(0 5px 0 rgba(6, 10, 18, .94))
+    drop-shadow(0 0 26px rgba(61, 232, 255, .24))
+    drop-shadow(0 0 10px rgba(234, 181, 84, .18));
+}
+.title-logo::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 0;
+  width: 14px;
+  height: 14px;
+  border-top: 1.5px solid rgba(61, 232, 255, .58);
+  border-left: 1.5px solid rgba(61, 232, 255, .58);
+  pointer-events: none;
+}
+.title-logo::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 2px;
+  width: 100%;
+  height: 2px;
+  background: linear-gradient(90deg, #3de8ff 0%, rgba(61, 232, 255, .78) 26%, #eab554 64%, transparent 100%);
+  box-shadow: 0 0 10px rgba(61, 232, 255, .36);
+  pointer-events: none;
+}
+.title-sub {
+  position: relative;
+  display: inline-block;
+  margin-top: 8px;
+  padding-bottom: 10px;
+  font-family: var(--font-myth);
+  font-size: clamp(18px, 1.65vw, 24px);
+  font-weight: 700;
+  letter-spacing: .24em;
+  background: linear-gradient(180deg, #fffdf6 0%, #f0d9a8 75%, #c79a4b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 14px rgba(61, 232, 255, .22)) drop-shadow(0 2px 6px rgba(0, 0, 0, .72));
+}
+.title-sub::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 240px;
+  height: 1.5px;
+  background: linear-gradient(90deg, rgba(61, 232, 255, .75) 0%, rgba(234, 181, 84, .8) 48%, transparent 100%);
+  box-shadow: 0 0 10px rgba(61, 232, 255, .28);
+}
+.title-sub i {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 12px;
+  vertical-align: 3px;
+  transform: rotate(45deg);
+  background: linear-gradient(135deg, var(--vanta-cyan), var(--vanta-amber));
+  box-shadow: 0 0 10px rgba(61, 232, 255, .8), 0 0 8px rgba(234, 181, 84, .7);
+  font-size: 0;
+}
+
+/* 首页机甲铭牌卡片：青铜镶边 + L 形战术角标 + 全息底 */
+.title-mech {
+  border-radius: 2px;
+  border: 1px solid rgba(218, 178, 102, .36);
+  background:
+    radial-gradient(80% 70% at 100% 0%, rgba(61, 232, 255, .1), transparent 60%),
+    linear-gradient(135deg, rgba(15, 20, 34, .92) 0%, rgba(7, 10, 18, .9) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 180, .18),
+    0 0 28px rgba(61, 232, 255, .07),
+    0 16px 38px rgba(0, 0, 0, .55);
+}
+.title-mech::before {
+  background: linear-gradient(90deg, var(--vanta-vermilion), var(--mc, var(--vanta-amber)) 55%, var(--vanta-cyan));
+  box-shadow: 0 0 14px color-mix(in srgb, var(--mc, #eab554) 65%, transparent);
+}
+.title-mech::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 14px;
+  height: 14px;
+  border-right: 2px solid var(--vanta-amber);
+  border-bottom: 2px solid var(--vanta-amber);
+  pointer-events: none;
+}
+.title-mech .tmech-name {
+  font-family: var(--font-myth);
+  letter-spacing: .08em;
+  color: #fff8ea;
+}
+.title-mech .tmech-en,
+.title-mech .tmech-idx {
+  font-family: var(--font-tech);
+  font-weight: 700;
+}
+.roster-item {
+  border-radius: 2px;
+  border-color: rgba(218, 178, 102, .2);
+  background: rgba(8, 11, 20, .74);
+}
+.roster-item .ri-name { font-family: var(--font-myth); }
+.roster-item .ri-idx { font-family: var(--font-tech); font-weight: 700; }
+.roster-item.is-active {
+  border-color: color-mix(in srgb, var(--mc, #eab554) 85%, #ffe3a3 15%);
+  box-shadow: 0 0 22px -6px color-mix(in srgb, var(--mc, #eab554) 68%, transparent), inset 0 1px 0 rgba(255, 238, 195, .24);
+}
+
+/* 首页主 CTA + 次级按钮 + 快捷微卡片（重塑 .t-act / .t-quick） */
+.t-act {
+  overflow: hidden;
+  border-radius: 2px;
+  clip-path: polygon(11px 0, 100% 0, 100% calc(100% - 11px), calc(100% - 11px) 100%, 0 100%, 0 11px);
+}
+.t-act.t-primary {
+  background: linear-gradient(128deg, #f7d589 0%, #dfa13d 48%, #b66518 100%);
+  border: 1px solid rgba(255, 240, 200, .86);
+  color: #120b04;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 238, .7),
+    inset 0 -3px 0 rgba(135, 34, 12, .55),
+    0 0 28px rgba(234, 181, 84, .34),
+    0 12px 28px rgba(0, 0, 0, .52);
+}
+.t-act.t-primary::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 22%, rgba(255, 255, 255, .42) 48%, rgba(168, 247, 255, .3) 54%, transparent 78%);
+  transform: translateX(-130%);
+  animation: ctaSheen 4.8s ease-in-out 1.2s infinite;
+  transition: transform 440ms var(--ease-out);
+  pointer-events: none;
+}
+@keyframes ctaSheen {
+  0%, 62% { transform: translateX(-130%); }
+  88%, 100% { transform: translateX(130%); }
+}
+.t-act.t-primary:hover::before { transform: translateX(130%); }
+.t-act.t-primary:hover {
+  background: linear-gradient(128deg, #ffe5a6 0%, #eab554 50%, #c97520 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 248, .85),
+    0 0 38px rgba(234, 181, 84, .52),
+    0 0 18px rgba(61, 232, 255, .25);
+}
+.t-act.t-primary .t-act-ico {
+  border: 1px solid rgba(234, 181, 84, .5);
+  background: linear-gradient(180deg, #121725, #080b12);
+  color: var(--vanta-amber-2);
+}
+.t-act.t-primary .t-act-label {
+  font-family: var(--font-myth);
+  letter-spacing: .16em;
+  color: #160c03;
+}
+.t-act.t-primary .t-act-sub {
+  font-family: var(--font-tech);
+  font-weight: 800;
+  letter-spacing: .2em;
+  color: rgba(24, 12, 4, .78);
+}
+
+.t-act.t-secondary {
+  border: 1px solid rgba(61, 232, 255, .26);
+  background: linear-gradient(180deg, rgba(14, 19, 32, .88) 0%, rgba(7, 10, 19, .94) 100%);
+  box-shadow: inset 3px 0 0 rgba(61, 232, 255, .55), inset 0 1px 0 rgba(255, 235, 190, .08), 0 8px 20px rgba(0, 0, 0, .4);
+}
+.t-act.t-secondary .t-act-label {
+  font-family: var(--font-myth);
+  letter-spacing: .12em;
+}
+.t-act.t-secondary:hover {
+  border-color: rgba(61, 232, 255, .68);
+  background: linear-gradient(180deg, rgba(19, 28, 46, .94) 0%, rgba(9, 13, 24, .96) 100%);
+  box-shadow: inset 3px 0 0 var(--vanta-amber), 0 0 22px rgba(61, 232, 255, .22), 0 10px 24px rgba(0, 0, 0, .48);
+}
+
+.t-quick {
+  border-radius: 2px;
+  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+  border: 1px solid rgba(218, 178, 102, .18);
+  background: linear-gradient(180deg, rgba(12, 16, 28, .72), rgba(6, 9, 16, .84));
+}
+.t-quick .tq-label {
+  font-family: var(--font-myth);
+  letter-spacing: .08em;
+}
+.t-quick:hover {
+  border-color: rgba(234, 181, 84, .56);
+  background: linear-gradient(180deg, rgba(20, 26, 44, .88), rgba(9, 12, 22, .94));
+  box-shadow: 0 0 18px color-mix(in srgb, var(--qc, #eab554) 24%, transparent), inset 0 1px 0 rgba(255, 235, 190, .14);
+}
+
+.title-stage {
+  position: relative;
+  cursor: grab;
+  pointer-events: auto;
+}
+body.stage-dragging,
+body.stage-dragging * {
+  cursor: grabbing !important;
+}
+
+/* ================================================================
+   3. 选机屏 & 选图屏：玄铁器物卡片 × 青金全息选中光晕
+   ================================================================ */
+.mech-card {
+  border-radius: 2px;
+  border: 1px solid rgba(218, 178, 102, .18);
+  background: linear-gradient(95deg, rgba(14, 18, 30, .86) 0%, rgba(7, 10, 18, .78) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 235, 190, .06);
+}
+.mech-card:hover {
+  border-color: rgba(234, 181, 84, .5);
+  background: linear-gradient(95deg, rgba(22, 28, 44, .94) 0%, rgba(10, 14, 24, .84) 100%);
+}
+.mech-card.sel {
+  border-color: color-mix(in srgb, var(--mc, #eab554) 85%, #fff 15%);
+  background:
+    linear-gradient(95deg, color-mix(in srgb, var(--mc, #eab554) 22%, rgba(16, 20, 34, .95)) 0%, rgba(8, 11, 20, .92) 100%);
+  box-shadow:
+    inset 3px 0 0 var(--mc, var(--vanta-amber)),
+    0 0 22px color-mix(in srgb, var(--mc, #eab554) 28%, transparent);
+}
+.mech-card .mc-name,
+.md-name {
+  font-family: var(--font-myth);
+  letter-spacing: .08em;
+}
+.mech-card .mc-en,
+.md-role,
+.md-sec-title em,
+.md-vital em {
+  font-family: var(--font-tech);
+  font-weight: 700;
+}
+.md-portrait {
+  border: 1px solid rgba(234, 181, 84, .45);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--mc, #eab554) 26%, transparent), inset 0 0 16px rgba(61, 232, 255, .14);
+}
+.md-skill {
+  border-radius: 2px;
+  border-color: rgba(218, 178, 102, .16);
+  background: linear-gradient(180deg, rgba(14, 18, 30, .72), rgba(7, 10, 18, .82));
+}
+.md-sk-key {
+  font-family: var(--font-tech);
+  font-weight: 800;
+}
+
+.map-card {
+  border-radius: 3px;
+  border: 1px solid rgba(218, 178, 102, .22);
+  background: linear-gradient(180deg, rgba(13, 17, 29, .9), rgba(6, 9, 16, .95));
+}
+.map-card.sel {
+  border-color: var(--vanta-amber);
+  box-shadow: 0 0 0 1px rgba(255, 227, 163, .45), 0 0 28px rgba(234, 181, 84, .28), 0 18px 40px rgba(0, 0, 0, .6);
+}
+.map-preview .map-idx {
+  font-family: var(--font-tech);
+  font-weight: 800;
+  border: 1px solid rgba(234, 181, 84, .45);
+  background: rgba(5, 8, 14, .82);
+  color: var(--vanta-amber-2);
+}
+
+/* ================================================================
+   4. 战斗 HUD：斜切玄铁装甲血条 × 天枢八角计时盘 × 灵枢技能坞
+   ================================================================ */
+.fighter-panel {
+  border-radius: 2px;
+  border: 1px solid rgba(218, 178, 102, .28);
+  background:
+    linear-gradient(180deg, rgba(13, 18, 31, .86) 0%, rgba(6, 9, 17, .92) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 180, .14),
+    0 12px 30px rgba(0, 0, 0, .48);
+}
+.fighter-panel.left {
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  border-left: 3px solid var(--vanta-cyan);
+}
+.fighter-panel.right {
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 14px 100%);
+  border-right: 3px solid var(--vanta-vermilion);
+}
+.fighter-panel .fp-name {
+  font-family: var(--font-myth);
+  letter-spacing: .08em;
+  color: #fff7e6;
+}
+.fighter-panel .fp-hp-text,
+.fighter-panel .fp-tag,
+.meter-lab {
+  font-family: var(--font-tech);
+  font-weight: 700;
+}
+.bar.hp {
+  border-radius: 2px;
+  border: 1px solid rgba(255, 227, 163, .22);
+  background: rgba(4, 6, 12, .85);
+}
+.bar.hp .bar-fill {
+  background: linear-gradient(90deg, #d9302c 0%, #f05d42 52%, #f4c15d 100%);
+  box-shadow: 0 0 14px rgba(240, 93, 66, .48);
+}
+.bar.en .bar-fill {
+  background: linear-gradient(90deg, #0ea5c6 0%, #3de8ff 65%, #c4fbff 100%);
+  box-shadow: 0 0 10px rgba(61, 232, 255, .45);
+}
+.bar.od .bar-fill {
+  background: linear-gradient(90deg, #b66210 0%, #eab554 55%, #fff2c2 100%);
+}
+
+/* 中央计时器：玄铁八角天枢表盘 */
+.timer-col {
+  border-radius: 2px;
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
+  border: 1px solid rgba(234, 181, 84, .42);
+  background:
+    radial-gradient(circle at 50% 25%, rgba(61, 232, 255, .14), rgba(7, 10, 18, .94) 70%);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 235, 190, .2);
+}
+.timer-label {
+  font-family: var(--font-tech);
+  font-weight: 700;
+  color: var(--vanta-cyan);
+  letter-spacing: .22em;
+}
+.timer {
+  font-family: var(--font-tech);
+  font-weight: 900;
+  background: linear-gradient(180deg, #ffffff 0%, #ffe3a3 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 12px rgba(234, 181, 84, .32));
+}
+
+/* 底部技能坞：玄铁切角灵枢槽 */
+.skill-bar {
+  border-radius: 3px;
+  border: 1px solid rgba(218, 178, 102, .28);
+  background:
+    linear-gradient(180deg, rgba(10, 14, 24, .88) 0%, rgba(5, 7, 13, .95) 100%);
+  box-shadow:
+    0 16px 40px rgba(0, 0, 0, .62),
+    inset 0 1px 0 rgba(255, 232, 180, .14);
+}
+.skill-bar::before {
+  background: linear-gradient(90deg, transparent, var(--vanta-cyan) 20%, var(--vanta-amber) 50%, var(--vanta-cyan) 80%, transparent);
+}
+.skill-slot {
+  border-radius: 2px;
+  border: 1px solid rgba(218, 178, 102, .26);
+  background:
+    radial-gradient(circle at 50% 20%, rgba(61, 232, 255, .09), rgba(8, 11, 20, .94) 72%);
+}
+.skill-slot.ready {
+  border-color: rgba(234, 181, 84, .64);
+  box-shadow: 0 0 16px rgba(234, 181, 84, .2), inset 0 1px 0 rgba(255, 238, 195, .22);
+}
+.skill-slot[data-slot="r"].ready {
+  border-color: var(--vanta-amber-2);
+  box-shadow: 0 0 22px rgba(234, 181, 84, .42), 0 0 8px rgba(217, 48, 44, .45);
+}
+.skill-slot .sk-key,
+.skill-slot .sk-cd-t {
+  font-family: var(--font-tech);
+  font-weight: 800;
+}
+
+/* 战斗大通报（ROUND / GO / K.O.）：碑铭书法大字 */
+#announcer .ann-main {
+  font-family: var(--font-myth);
+  letter-spacing: .12em;
+}
+#announcer .ann-sub {
+  font-family: var(--font-cn);
+  letter-spacing: .18em;
+}
+
+/* ================================================================
+   5. 结算屏（#screen-result）：鎏金华光 × 朱砂印章评级
+   ================================================================ */
+.result-box {
+  border-radius: 3px;
+  border: 1px solid rgba(218, 178, 102, .34);
+  background:
+    radial-gradient(90% 50% at 50% 0%, rgba(234, 181, 84, .12) 0%, transparent 60%),
+    linear-gradient(180deg, rgba(12, 16, 28, .95), rgba(5, 8, 15, .98));
+  box-shadow: 0 30px 90px rgba(0, 0, 0, .75);
+}
+.result-kicker {
+  font-family: var(--font-tech);
+  font-weight: 700;
+  letter-spacing: .28em;
+  color: var(--vanta-cyan);
+}
+.result-title {
+  font-family: var(--font-myth);
+  letter-spacing: .14em;
+}
+.result-grade b {
+  font-family: var(--font-tech);
+  font-weight: 900;
+}
+
+/* ================================================================
+   6. 竞技场进场加载遮罩（#arena-loading）：玄铁灵枢星轨阵
+   ================================================================ */
+#arena-loading {
+  background:
+    radial-gradient(55% 55% at 50% 48%, rgba(61, 232, 255, .12) 0%, rgba(234, 181, 84, .06) 36%, rgba(4, 6, 11, .96) 76%),
+    #04060b;
+}
+#arena-loading .al-spinner {
+  position: relative;
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  border: 2px solid rgba(234, 181, 84, .22);
+  border-top-color: var(--vanta-amber-2);
+  border-right-color: var(--vanta-cyan);
+  box-shadow: 0 0 28px rgba(61, 232, 255, .28), inset 0 0 18px rgba(234, 181, 84, .18);
+}
+#arena-loading .al-spinner::before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(61, 232, 255, .62);
+  animation: alInnerSpin 3.2s linear infinite reverse;
+}
+#arena-loading .al-spinner::after {
+  content: "";
+  position: absolute;
+  inset: 22px;
+  transform: rotate(45deg);
+  border: 1.5px solid var(--vanta-amber);
+  background: rgba(217, 48, 44, .28);
+  box-shadow: 0 0 12px rgba(234, 181, 84, .55);
+}
+@keyframes alInnerSpin { to { transform: rotate(360deg); } }
+#arena-loading .al-label {
+  font-family: var(--font-myth);
+  font-size: 16px;
+  letter-spacing: .24em;
+  color: #ffe8b8;
+  text-shadow: 0 0 16px rgba(234, 181, 84, .45);
+}

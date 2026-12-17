@@ -26,10 +26,22 @@ const PLAT_H = H * 0.135; // 展台厚度 0.1H–0.16H
 const TOP_Y = H * 0.006; // 展台内盘台面
 const TRANSITION = 0.36; // 切换收束时长（260–420ms）
 const IDLE_PERIOD = 6.4; // 待机呼吸循环（4–8s）
-const FOV_DESKTOP = 34;
-const FOV_COMPACT = 36;
-const BG_COLOR = 0x060a14;
-const RIM_BASE = 0x67e8f9;
+const FOV_DESKTOP = 42;
+const FOV_COMPACT = 42;
+const BG_COLOR = 0x050811;
+const RIM_BASE = 0x3de8ff;
+// 电影级战争机器布光：侧前主光 + 柔和轮廓光，消除头顶死白反光
+const KEY_INTENSITY = 1.65;
+const RIM_INTENSITY = 1.75;
+const FILL_INTENSITY = 0.45;
+const ACCENT_INTENSITY = 4.2;
+const UNDER_INTENSITY = 2.6;
+const STAGE_ENV_INTENSITY = 0.24;
+const STAGE_ENV_INTENSITY_LOW = 0.18;
+// 收敛 Fresnel 轮廓光强度，保留金属锐利边缘但不泛塑料油光
+const STAGE_RIM_SCALE = 0.78;
+// 展示场景把偏白的热发光色往主发光色回拉（疾影羽刃等发光条不再死白）
+const STAGE_HOT_GLOW_BLEND = 0.75;
 
 export interface TitleStageOptions {
   aspect: number;
@@ -67,11 +79,30 @@ export class TitleStageDirector {
   private rim!: THREE.DirectionalLight;
   private fill!: THREE.DirectionalLight;
   private accent!: THREE.PointLight;
+  private underLight!: THREE.PointLight;
 
   private stripsMat!: THREE.MeshBasicMaterial;
   private seamMat!: THREE.MeshBasicMaterial;
   private pulseMat!: THREE.MeshBasicMaterial;
   private pulseRing!: THREE.Mesh;
+  private beamMatOuter!: THREE.MeshBasicMaterial;
+  private beamMatInner!: THREE.MeshBasicMaterial;
+  private beamGroup!: THREE.Group;
+  private runeRingOuter!: THREE.Mesh;
+  private runeRingOuterMat!: THREE.MeshBasicMaterial;
+  private runeRingInner!: THREE.Mesh;
+  private runeRingInnerMat!: THREE.MeshBasicMaterial;
+  private haloGroup!: THREE.Group;
+  private haloOuter!: THREE.Mesh;
+  private haloOuterMat!: THREE.MeshBasicMaterial;
+  private haloInner!: THREE.Mesh;
+  private haloInnerMat!: THREE.MeshBasicMaterial;
+  private haloEmblem!: THREE.Mesh;
+  private haloEmblemMat!: THREE.MeshBasicMaterial;
+  private armillaryOuter!: THREE.Group;
+  private armillaryInner!: THREE.Group;
+  private godRaysGroup!: THREE.Group;
+  private readonly emblemTexCache = new Map<string, THREE.CanvasTexture | null>();
 
   private details = new THREE.Group();
   private disposables: { dispose(): void }[] = [];
@@ -81,6 +112,10 @@ export class TitleStageDirector {
   private quality: Quality = 'high';
   private t = 0;
   private pulse = 0;
+  private userYaw = 0;
+  private userYawVel = 0;
+  private dragging = false;
+  private resettingOrbit = false;
 
   private displayIdx = 0;
   private rosterIdx = 0;
@@ -108,7 +143,7 @@ export class TitleStageDirector {
     s.background = new THREE.Color(BG_COLOR);
     s.fog = new THREE.FogExp2(BG_COLOR, 0.026);
     s.environment = opts.env ?? null;
-    s.environmentIntensity = 0.55;
+    s.environmentIntensity = STAGE_ENV_INTENSITY;
 
     this.camera = new THREE.PerspectiveCamera(FOV_DESKTOP, opts.aspect || this.w / this.h, 0.1, 240);
     this.camera.position.set(0, H * 0.46, 6.44);
@@ -155,6 +190,29 @@ export class TitleStageDirector {
     return titleMechAt(this.shownIndex).id;
   }
 
+  dragStart(): void {
+    this.dragging = true;
+    this.resettingOrbit = false;
+    this.userYawVel = 0;
+  }
+
+  dragMove(deltaPx: number): void {
+    if (!this.dragging) return;
+    const d = deltaPx * 0.0085;
+    this.userYaw += d;
+    this.userYawVel = THREE.MathUtils.clamp(d * 48, -10, 10);
+  }
+
+  dragEnd(): void {
+    this.dragging = false;
+  }
+
+  resetOrbit(): void {
+    this.dragging = false;
+    this.userYawVel = 0;
+    this.resettingOrbit = true;
+  }
+
   setQuality(q: Quality): void {
     this.quality = q;
     for (const rig of this.rigs) rig.setDetail(q);
@@ -171,7 +229,12 @@ export class TitleStageDirector {
     this.key.castShadow = shadowOn;
     this.fill.visible = shadowOn;
     this.details.visible = shadowOn;
-    this.scene.environmentIntensity = q === 'low' ? 0.38 : 0.55;
+    if (this.beamGroup) this.beamGroup.visible = shadowOn;
+    if (this.haloOuter) this.haloOuter.visible = shadowOn;
+    if (this.haloInner) this.haloInner.visible = shadowOn;
+    if (this.haloEmblem) this.haloEmblem.visible = shadowOn;
+    if (this.godRaysGroup) this.godRaysGroup.visible = shadowOn;
+    this.scene.environmentIntensity = q === 'low' ? STAGE_ENV_INTENSITY_LOW : STAGE_ENV_INTENSITY;
     this.ambient.setQuality(q);
     if (shadowChanged) {
       // 运行时切换 renderer.shadowMap.enabled 后需要重新编译材质才能生效
@@ -204,25 +267,69 @@ export class TitleStageDirector {
     const content = titleMechAt(this.displayIdx);
     const rig = this.rigs[this.displayIdx];
 
+    if (!this.dragging) {
+      if (this.resettingOrbit) {
+        const kReset = 1 - Math.exp(-dt * 9);
+        this.userYaw += (0 - this.userYaw) * kReset;
+        if (Math.abs(this.userYaw) < 0.002) {
+          this.userYaw = 0;
+          this.resettingOrbit = false;
+        }
+      } else if (Math.abs(this.userYawVel) > 0.002) {
+        this.userYaw += this.userYawVel * dt;
+        this.userYawVel *= Math.exp(-dt * 6);
+      } else {
+        this.userYawVel = 0;
+      }
+    }
+
     if (rig) {
       rig.update(dt, IDLE_CLIP());
+      rig.group.rotation.y = -THREE.MathUtils.degToRad(content.pose.yawDeg) + this.userYaw;
       const breathe = 0.5 + 0.5 * Math.sin(this.t * 1.45);
       rig.setEnergyBoost(Math.min(1, content.pose.energy + 0.06 * breathe + 0.26 * p));
     }
 
-    // 轮廓光 / 语义色点光 / 地面能量缝：切换时增亮，随后回落；平时低频呼吸
+    // 轮廓光 / 语义色点光 / 地面能量缝 / 体积光束 / 星轨符阵：切换时增亮，随后回落
     const k = 1 - Math.exp(-dt * 7);
     this.rim.color.lerp(this.rimTarget, k);
     this.accent.color.lerp(this.accentTarget, k);
+    this.underLight.color.lerp(this.accentTarget, k);
     this.seamMat.color.lerp(this.accentTarget, k);
     this.pulseMat.color.lerp(this.accentTarget, k);
-    this.rim.intensity = 2.2 * (1 + 0.85 * p) * (1 + 0.04 * Math.sin(this.t * 0.9));
-    this.accent.intensity = (9 + 9 * p) * (0.92 + 0.08 * Math.sin(this.t * 1.3));
-    this.stripsMat.opacity = 0.46 + 0.07 * Math.sin(this.t * 0.85) + 0.22 * p;
-    this.seamMat.opacity = 0.26 + 0.07 * Math.sin(this.t * 1.4) + 0.3 * p;
-    this.pulseMat.opacity = 0.4 * p;
+    this.beamMatInner.color.lerp(this.accentTarget, k);
+    this.haloInnerMat.color.lerp(this.accentTarget, k);
+    this.haloEmblemMat.color.lerp(this.accentTarget, k);
+    this.rim.intensity = RIM_INTENSITY * (1 + 0.7 * p) * (1 + 0.04 * Math.sin(this.t * 0.9));
+    this.accent.intensity = ACCENT_INTENSITY * (1 + 0.85 * p) * (0.92 + 0.08 * Math.sin(this.t * 1.3));
+    this.underLight.intensity = UNDER_INTENSITY * (1 + 0.75 * p) * (0.9 + 0.1 * Math.sin(this.t * 1.6));
+    this.stripsMat.opacity = 0.5 + 0.08 * Math.sin(this.t * 0.85) + 0.24 * p;
+    this.seamMat.opacity = 0.3 + 0.08 * Math.sin(this.t * 1.4) + 0.32 * p;
+    this.pulseMat.opacity = 0.45 * p;
     this.pulseRing.scale.setScalar(1 + 0.08 * (1 - p));
-    this.fill.intensity = 0.5 * (0.94 + 0.06 * Math.sin(this.t * 0.7));
+    this.fill.intensity = FILL_INTENSITY * (0.94 + 0.06 * Math.sin(this.t * 0.7));
+    this.beamMatOuter.opacity = 0.055 + 0.01 * Math.sin(this.t * 0.8) + 0.035 * p;
+    this.beamMatInner.opacity = 0.065 + 0.012 * Math.sin(this.t * 1.1) + 0.045 * p;
+    if (!reduced) {
+      this.runeRingOuter.rotation.z += dt * (0.14 + 0.55 * p);
+      this.runeRingInner.rotation.z -= dt * (0.22 + 0.8 * p);
+      this.haloOuter.rotation.z += dt * (0.09 + 0.35 * p);
+      this.haloInner.rotation.z -= dt * (0.15 + 0.5 * p);
+      if (this.armillaryOuter) {
+        this.armillaryOuter.rotation.z += dt * (0.045 + 0.22 * p);
+        this.armillaryOuter.rotation.y = -0.24 + Math.sin(this.t * 0.25) * 0.04;
+      }
+      if (this.armillaryInner) {
+        this.armillaryInner.rotation.z -= dt * (0.075 + 0.34 * p);
+        this.armillaryInner.rotation.y = 0.35 + Math.cos(this.t * 0.31) * 0.05;
+      }
+    }
+    this.runeRingOuterMat.opacity = 0.38 + 0.08 * Math.sin(this.t * 1.2) + 0.32 * p;
+    this.runeRingInnerMat.opacity = 0.42 + 0.08 * Math.cos(this.t * 1.5) + 0.34 * p;
+    this.haloOuterMat.opacity = 0.26 + 0.05 * Math.sin(this.t * 1.1) + 0.22 * p;
+    this.haloInnerMat.opacity = 0.22 + 0.05 * Math.cos(this.t * 1.4) + 0.24 * p;
+    this.haloEmblemMat.opacity = 0.28 + 0.06 * Math.sin(this.t * 1.4) + 0.32 * p;
+    this.haloEmblem.scale.setScalar(1 + 0.025 * Math.sin(this.t * 1.4) + 0.1 * p);
 
     // 镜头：4–8s 呼吸式微推拉 + 切换时的轻微收束（不进行大幅运镜）
     const L = this.layout;
@@ -270,6 +377,10 @@ export class TitleStageDirector {
     if (prev) prev.group.visible = false;
     if (next) next.group.visible = true;
     this.displayIdx = idx;
+    this.userYaw = 0;
+    this.userYawVel = 0;
+    this.dragging = false;
+    this.resettingOrbit = false;
     const content = titleMechAt(idx);
     const reduced = this.prefersReduced();
     this.pulse = reduced ? 0 : 1;
@@ -284,12 +395,21 @@ export class TitleStageDirector {
   private applyAccent(idx: number, instant: boolean): void {
     const c = titleMechAt(idx);
     this.accentTarget.setHex(c.accentHex);
-    this.rimTarget.copy(this.rimBase).lerp(this.accentTarget, 0.32);
+    this.rimTarget.copy(this.rimBase).lerp(this.accentTarget, 0.42);
+    const tex = this.getEmblemTexture(c.id);
+    if (this.haloEmblemMat && this.haloEmblemMat.map !== tex) {
+      this.haloEmblemMat.map = tex;
+      this.haloEmblemMat.needsUpdate = true;
+    }
     if (instant) {
       this.rim.color.copy(this.rimTarget);
       this.accent.color.copy(this.accentTarget);
+      this.underLight.color.copy(this.accentTarget);
       this.seamMat.color.copy(this.accentTarget);
       this.pulseMat.color.copy(this.accentTarget);
+      this.beamMatInner.color.copy(this.accentTarget);
+      this.haloInnerMat.color.copy(this.accentTarget);
+      this.haloEmblemMat.color.copy(this.accentTarget);
     }
   }
 
@@ -310,14 +430,15 @@ export class TitleStageDirector {
       f = mechPx / h;
       const yc = (barH + stageH * 0.5) / h;
       targetX = 0.63;
-      targetY = yc + 0.08 * f;
+      // lookAt 点位于机甲腰高（0.5H）并投影在 targetY；让机甲中心略低于舞台中心（保持原构图）
+      targetY = yc + 0.16 * f;
     } else {
-      // 桌面：左 0.86fr 文案 / 右 1.14fr 舞台；机甲高度 60–66vh，脚底距底约 11.5%
+      // 桌面：英雄仰拍比例 69–74vh，兼顾巨物压迫感与重装头盔完整露出
       const sm = THREE.MathUtils.smoothstep(aspect, 1.25, 1.72);
-      f = 0.6 + 0.06 * sm;
-      const yc = 0.885 - f * 0.5;
+      f = 0.69 + 0.05 * sm;
+      const yc = 0.89 - f * 0.5;
       targetX = aspect < 1.5 ? 0.66 : 0.67;
-      targetY = yc + 0.08 * f;
+      targetY = yc;
     }
     const dist = H / (2 * f * Math.tan(THREE.MathUtils.degToRad(fov) * 0.5));
     // 雾只衰减远景机库，同时限制主体在窄屏远机位下的雾化比例
@@ -329,8 +450,8 @@ export class TitleStageDirector {
       targetY,
       fov,
       camDist: dist,
-      camY: H * 0.46,
-      lookY: H * 0.58,
+      camY: compact ? H * 0.42 : H * 0.34,
+      lookY: H * 0.53,
       fog,
     };
     this.camera.fov = fov;
@@ -343,14 +464,14 @@ export class TitleStageDirector {
   // ---------------- 光照 ----------------
   private buildLights(): void {
     const s = this.scene;
-    // 蓝灰天空 / 地面半球光：阴影不死黑、不偏橙
-    this.hemi = new THREE.HemisphereLight(0x93a9d6, 0x161b26, 0.55);
+    // 压暗环境底光：把暗部留给金属切面反差
+    this.hemi = new THREE.HemisphereLight(0x7c98cc, 0x101420, 0.26);
     s.add(this.hemi);
 
-    // 主光：左前上方冷白（≈5600K），投射阴影（≥2048，按画质降级）
-    const key = new THREE.DirectionalLight(0xeaf1ff, 2.6);
-    key.position.set(-5.5, 8.6, 7.2);
-    key.target.position.set(0, 1.25, 0);
+    // 主光：移至侧前方低角度，避免头顶正上方形成廉价塑料高光
+    const key = new THREE.DirectionalLight(0xf0f6ff, KEY_INTENSITY);
+    key.position.set(-7.2, 5.2, 6.0);
+    key.target.position.set(0, 1.35, 0);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     const sc = key.shadow.camera;
@@ -365,25 +486,36 @@ export class TitleStageDirector {
     s.add(key, key.target);
     this.key = key;
 
-    // 轮廓光：右后上方冷青（#67E8F9–#38BDF8），随机甲语义色轻微偏移
-    const rim = new THREE.DirectionalLight(RIM_BASE, 2.2);
-    rim.position.set(5.8, 4.8, -6.4);
-    rim.target.position.set(0, 1.4, 0);
+    // 轮廓光：右后上方刀刻强逆光，随机甲语义色偏移
+    const rim = new THREE.DirectionalLight(RIM_BASE, RIM_INTENSITY);
+    rim.position.set(5.4, 5.2, -6.2);
+    rim.target.position.set(0, 1.45, 0);
     s.add(rim, rim.target);
     this.rim = rim;
 
-    // 暖补光：左前下方低强度（#F59E0B–#FB923C）
-    const fill = new THREE.DirectionalLight(0xf59e0b, 0.5);
-    fill.position.set(-5.2, 0.9, 4.6);
-    fill.target.position.set(0, 1.0, 0);
+    // 鎏金暖补光：左前下方勾勒下甲厚度
+    const fill = new THREE.DirectionalLight(0xeab554, FILL_INTENSITY);
+    fill.position.set(-5.0, 0.75, 4.8);
+    fill.target.position.set(0, 1.1, 0);
     s.add(fill, fill.target);
     this.fill = fill;
 
-    // 机甲语义色点光：轻勾展台右下与腿甲
-    const accent = new THREE.PointLight(0xff9ade, 9, 9, 2);
-    accent.position.set(1.9, 1.15, 1.5);
+    // 机甲语义色侧点光
+    const accent = new THREE.PointLight(0xff9ade, ACCENT_INTENSITY, 10, 2);
+    accent.position.set(2.0, 1.25, 1.6);
     s.add(accent);
     this.accent = accent;
+
+    // 地台前方仰打补光：照亮重甲下颌、胸甲底面与巨足，放大压迫感
+    const under = new THREE.PointLight(0x3de8ff, UNDER_INTENSITY, 7.5, 2);
+    under.position.set(0, 0.35, 1.6);
+    s.add(under);
+    this.underLight = under;
+
+    // 左侧机库建筑氛围补光：让左半边背景透过半透明面板呈现冷青建筑纵深，告别死黑
+    const leftHangarLight = new THREE.PointLight(0x1f6b8a, 1.8, 12, 2);
+    leftHangarLight.position.set(-3.8, 2.6, -1.8);
+    s.add(leftHangarLight);
   }
 
   // ---------------- 展台（切角金属圆台 + 边界灯 + 能量缝 + 接触阴影） ----------------
@@ -488,12 +620,96 @@ export class TitleStageDirector {
     g.add(this.pulseRing);
 
     // 接触阴影 / AO 贴花：让脚底与台面贴合不漂浮
-    const aoMat = this.reg(new THREE.MeshBasicMaterial({ map: shadowTex(), transparent: true, opacity: 0.72, depthWrite: false }));
+    const aoMat = this.reg(new THREE.MeshBasicMaterial({ map: shadowTex(), transparent: true, opacity: 0.78, depthWrite: false }));
     const ao = new THREE.Mesh(this.reg(new THREE.PlaneGeometry(H * 1.5, H * 1.22)), aoMat);
     ao.rotation.x = -Math.PI / 2;
     ao.position.y = TOP_Y + 0.004;
     ao.renderOrder = 1;
     g.add(ao);
+
+    // 赛博神话旋转星轨符阵双环（鎏金外环 + 太虚青内环）
+    const runeOuterTex = this.makeRuneRingTexture(false);
+    const runeInnerTex = this.makeRuneRingTexture(true);
+    if (runeOuterTex) this.reg(runeOuterTex);
+    if (runeInnerTex) this.reg(runeInnerTex);
+    this.runeRingOuterMat = this.reg(new THREE.MeshBasicMaterial({
+      color: 0xeab554, map: runeOuterTex, transparent: true, opacity: 0.42,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    this.runeRingOuter = new THREE.Mesh(this.reg(new THREE.PlaneGeometry(PLAT_R * 2.08, PLAT_R * 2.08)), this.runeRingOuterMat);
+    this.runeRingOuter.rotation.x = -Math.PI / 2;
+    this.runeRingOuter.position.y = TOP_Y + 0.008;
+    this.runeRingOuter.renderOrder = 3;
+    g.add(this.runeRingOuter);
+
+    this.runeRingInnerMat = this.reg(new THREE.MeshBasicMaterial({
+      color: 0x3de8ff, map: runeInnerTex, transparent: true, opacity: 0.46,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    this.runeRingInner = new THREE.Mesh(this.reg(new THREE.PlaneGeometry(PLAT_R * 1.66, PLAT_R * 1.66)), this.runeRingInnerMat);
+    this.runeRingInner.rotation.x = -Math.PI / 2;
+    this.runeRingInner.position.y = TOP_Y + 0.009;
+    this.runeRingInner.renderOrder = 3;
+    g.add(this.runeRingInner);
+
+    // 双层高空体积聚光锥（置于机甲后方远端作大气背光，避免头顶罩出白斑）
+    const beamTex = this.makeBeamTexture();
+    if (beamTex) this.reg(beamTex);
+    this.beamGroup = new THREE.Group();
+    this.beamMatOuter = this.reg(new THREE.MeshBasicMaterial({
+      color: 0x3de8ff, map: beamTex, transparent: true, opacity: 0.055,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    this.beamMatInner = this.reg(new THREE.MeshBasicMaterial({
+      color: 0xeab554, map: beamTex, transparent: true, opacity: 0.065,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    const beamH = H * 3.1;
+    const outerCone = new THREE.Mesh(this.reg(new THREE.CylinderGeometry(PLAT_R * 0.36, PLAT_R * 0.92, beamH, 24, 1, true)), this.beamMatOuter);
+    outerCone.position.y = TOP_Y + beamH * 0.5;
+    outerCone.renderOrder = 4;
+    const innerCone = new THREE.Mesh(this.reg(new THREE.CylinderGeometry(PLAT_R * 0.2, PLAT_R * 0.58, beamH * 0.95, 24, 1, true)), this.beamMatInner);
+    innerCone.position.y = TOP_Y + beamH * 0.475;
+    innerCone.renderOrder = 4;
+    this.beamGroup.add(outerCone, innerCone);
+    this.beamGroup.position.set(0, 0, -3.4);
+    this.beamGroup.rotation.x = 0.14;
+    this.beamGroup.visible = this.quality !== 'low';
+    g.add(this.beamGroup);
+
+    // 机甲背后大型「天枢玄铁神环」构图锚点（玄铁厚重金属圆环 + 反向旋转星轨光环）
+    this.haloGroup = new THREE.Group();
+    this.haloGroup.position.set(0, TOP_Y + H * 0.58, -2.55);
+    const haloFrameMat = this.reg(new THREE.MeshStandardMaterial({
+      color: 0x141a26, metalness: 0.88, roughness: 0.38,
+    }));
+    const haloFrame = new THREE.Mesh(this.reg(new THREE.TorusGeometry(H * 0.86, 0.065, 10, 48)), haloFrameMat);
+    this.haloOuterMat = this.reg(new THREE.MeshBasicMaterial({
+      color: 0xeab554, map: runeOuterTex, transparent: true, opacity: 0.28,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    this.haloOuter = new THREE.Mesh(this.reg(new THREE.PlaneGeometry(H * 1.62, H * 1.62)), this.haloOuterMat);
+    this.haloOuter.position.z = 0.04;
+    this.haloOuter.renderOrder = 2;
+    this.haloInnerMat = this.reg(new THREE.MeshBasicMaterial({
+      color: 0x3de8ff, map: runeInnerTex, transparent: true, opacity: 0.22,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    this.haloInner = new THREE.Mesh(this.reg(new THREE.PlaneGeometry(H * 1.32, H * 1.32)), this.haloInnerMat);
+    this.haloInner.position.z = 0.06;
+    this.haloInner.renderOrder = 2;
+    this.haloEmblemMat = this.reg(new THREE.MeshBasicMaterial({
+      color: 0xeab554, map: this.getEmblemTexture(titleMechAt(0).id), transparent: true, opacity: 0.34,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    this.haloEmblem = new THREE.Mesh(this.reg(new THREE.PlaneGeometry(H * 0.96, H * 0.96)), this.haloEmblemMat);
+    this.haloEmblem.position.z = 0.08;
+    this.haloEmblem.renderOrder = 2;
+    this.haloOuter.visible = this.quality !== 'low';
+    this.haloInner.visible = this.quality !== 'low';
+    this.haloEmblem.visible = this.quality !== 'low';
+    this.haloGroup.add(haloFrame, this.haloOuter, this.haloInner, this.haloEmblem);
+    g.add(this.haloGroup);
   }
 
   // ---------------- 机库场景（远层 6H–12H + 中层 1.5H–4H） ----------------
@@ -548,6 +764,9 @@ export class TitleStageDirector {
     // 竖向灯缝
     this.boxMesh(detail, 0.07 * H, 2.6 * H, 0.04 * H, slitMat, -5.5 * H, 2.4 * H, -10.52 * H);
     this.boxMesh(detail, 0.07 * H, 2.6 * H, 0.04 * H, slitMat, -6.8 * H, 2.4 * H, -10.52 * H);
+    // 左翼纵深建筑光带（冷青与鎏金竖柱灯，让主页左半边透出机库景深）
+    this.boxMesh(detail, 0.09 * H, 4.4 * H, 0.06 * H, cyanGlow, -3.4 * H, 2.2 * H, -8.8 * H);
+    this.boxMesh(detail, 0.08 * H, 3.8 * H, 0.06 * H, amberGlow, -5.0 * H, 1.9 * H, -7.2 * H);
 
     // 后墙横向管线 + 垂直落管
     const pipeMat = darkMat;
@@ -618,6 +837,94 @@ export class TitleStageDirector {
     // 龙门爬梯
     this.boxMesh(detail, 0.04 * H, 2.6 * H, 0.04 * H, darkMat, 1.68 * H, 1.4 * H, -3.82 * H);
     this.boxMesh(detail, 0.04 * H, 2.6 * H, 0.04 * H, darkMat, 1.84 * H, 1.4 * H, -3.82 * H);
+
+    // ===== 天枢巨构：双轴旋转星穹浑仪巨环 =====
+    const armillaryHub = new THREE.Group();
+    armillaryHub.position.set(0.2 * H, 1.85 * H, -5.8 * H);
+    far.add(armillaryHub);
+
+    const bronzeRimMat = this.reg(new THREE.MeshStandardMaterial({ color: 0x6f5327, metalness: 0.86, roughness: 0.34 }));
+    const darkTitaniumMat = this.reg(new THREE.MeshStandardMaterial({ color: 0x161f2e, metalness: 0.88, roughness: 0.36 }));
+
+    this.armillaryOuter = new THREE.Group();
+    this.armillaryOuter.rotation.set(0.32, -0.24, 0);
+    const outerBand = new THREE.Mesh(this.reg(new THREE.TorusGeometry(3.4 * H, 0.085 * H, 10, 64)), darkTitaniumMat);
+    const outerGoldTrim = new THREE.Mesh(this.reg(new THREE.TorusGeometry(3.22 * H, 0.024 * H, 8, 64)), bronzeRimMat);
+    this.armillaryOuter.add(outerBand, outerGoldTrim);
+    const nodeGeo = this.reg(new THREE.BoxGeometry(0.11 * H, 0.24 * H, 0.14 * H));
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const beacon = new THREE.Mesh(nodeGeo, i % 2 === 0 ? cyanGlow : amberGlow);
+      beacon.position.set(Math.cos(a) * 3.4 * H, Math.sin(a) * 3.4 * H, 0);
+      beacon.rotation.z = a;
+      this.armillaryOuter.add(beacon);
+    }
+    armillaryHub.add(this.armillaryOuter);
+
+    this.armillaryInner = new THREE.Group();
+    this.armillaryInner.rotation.set(-0.48, 0.35, 0);
+    const innerBand = new THREE.Mesh(this.reg(new THREE.TorusGeometry(2.55 * H, 0.055 * H, 8, 56)), bronzeRimMat);
+    this.armillaryInner.add(innerBand);
+    const spireGeo = this.reg(new THREE.ConeGeometry(0.06 * H, 0.42 * H, 4));
+    const beadGeo = this.reg(new THREE.OctahedronGeometry(0.075 * H, 0));
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const spire = new THREE.Mesh(spireGeo, bronzeRimMat);
+      spire.position.set(Math.cos(a) * 2.34 * H, Math.sin(a) * 2.34 * H, 0);
+      spire.rotation.z = a + Math.PI / 2;
+      const bead = new THREE.Mesh(beadGeo, cyanGlow);
+      bead.position.set(Math.cos(a) * 2.55 * H, Math.sin(a) * 2.55 * H, 0.06 * H);
+      this.armillaryInner.add(spire, bead);
+    }
+    armillaryHub.add(this.armillaryInner);
+
+    // ===== 机库穹顶桁架拱肋（3 跨纵深大尺度空间架构） =====
+    for (const az of [-3.8 * H, -6.4 * H, -9.0 * H]) {
+      // 左右斜撑重型钢柱
+      const colL = this.boxMesh(far, 0.38 * H, 6.4 * H, 0.42 * H, frameMat, -5.8 * H, 2.7 * H, az);
+      colL.rotation.z = -0.14;
+      const colR = this.boxMesh(far, 0.38 * H, 6.4 * H, 0.42 * H, frameMat, 6.2 * H, 2.7 * H, az);
+      colR.rotation.z = 0.14;
+      // 顶部横跨主桁架梁 + 青金轮廓指示条
+      this.boxMesh(far, 11.4 * H, 0.36 * H, 0.48 * H, steelMat, 0.2 * H, 5.0 * H, az);
+      this.boxMesh(detail, 8.8 * H, 0.04 * H, 0.05 * H, cyanGlow, 0.2 * H, 4.78 * H, az + 0.24 * H);
+      this.boxMesh(detail, 0.05 * H, 3.2 * H, 0.05 * H, amberGlow, -5.42 * H, 2.8 * H, az + 0.22 * H);
+      this.boxMesh(detail, 0.05 * H, 3.2 * H, 0.05 * H, amberGlow, 5.82 * H, 2.8 * H, az + 0.22 * H);
+    }
+
+    // ===== 整备台双侧重型液压固定龙门柱（置于转盘后方安全边距，绝不挡旋转） =====
+    for (const side of [-1, 1]) {
+      const gx = side * 1.68 * H;
+      const gz = -1.65 * H;
+      this.boxMesh(far, 0.26 * H, 2.9 * H, 0.32 * H, steelMat, gx, 1.15 * H, gz);
+      const arm = this.boxMesh(far, 0.46 * H, 0.16 * H, 0.2 * H, darkTitaniumMat, gx - side * 0.22 * H, 2.0 * H, gz + 0.12 * H);
+      arm.rotation.z = side * 0.36;
+      this.boxMesh(detail, 0.06 * H, 0.14 * H, 0.06 * H, amberGlow, gx - side * 0.12 * H, 2.55 * H, gz + 0.16 * H);
+      this.boxMesh(detail, 0.04 * H, 1.5 * H, 0.04 * H, cyanGlow, gx - side * 0.12 * H, 1.1 * H, gz + 0.17 * H);
+    }
+
+    // ===== 高空斜射天窗体积光柱（左侧背景大纵深丁达尔光束） =====
+    this.godRaysGroup = new THREE.Group();
+    const rayTex = this.makeBeamTexture();
+    if (rayTex) this.reg(rayTex);
+    const rayCyanMat = this.reg(new THREE.MeshBasicMaterial({
+      color: 0x3de8ff, map: rayTex, transparent: true, opacity: 0.045,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    const rayAmberMat = this.reg(new THREE.MeshBasicMaterial({
+      color: 0xeab554, map: rayTex, transparent: true, opacity: 0.036,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    const rayGeo = this.reg(new THREE.PlaneGeometry(2.4 * H, 7.6 * H));
+    const ray1 = new THREE.Mesh(rayGeo, rayCyanMat);
+    ray1.position.set(-2.8 * H, 2.8 * H, -5.2 * H);
+    ray1.rotation.z = -0.34;
+    const ray2 = new THREE.Mesh(rayGeo, rayAmberMat);
+    ray2.position.set(-0.9 * H, 2.9 * H, -5.6 * H);
+    ray2.rotation.z = -0.34;
+    this.godRaysGroup.add(ray1, ray2);
+    this.godRaysGroup.visible = this.quality !== 'low';
+    far.add(this.godRaysGroup);
   }
 
   private buildSilhouette(parent: THREE.Object3D, x: number, z: number, scale: number, mat: THREE.Material, eyeMat: THREE.Material, detail: THREE.Object3D): void {
@@ -654,12 +961,256 @@ export class TitleStageDirector {
     return tex;
   }
 
+  private makeBeamTexture(): THREE.CanvasTexture | null {
+    if (typeof document === 'undefined') return null;
+    const c = document.createElement('canvas');
+    c.width = 16;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    const g = ctx.createLinearGradient(0, 0, 0, 128);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+    g.addColorStop(0.75, 'rgba(255,255,255,0.85)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 16, 128);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private makeRuneRingTexture(inner: boolean): THREE.CanvasTexture | null {
+    if (typeof document === 'undefined') return null;
+    const sz = 512;
+    const cx = sz / 2;
+    const c = document.createElement('canvas');
+    c.width = sz;
+    c.height = sz;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    ctx.strokeStyle = '#ffffff';
+    ctx.fillStyle = '#ffffff';
+    if (!inner) {
+      // 12 节度星轨外环 + 刻度短齿 + 四向菱形阵标
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(cx, cx, 232, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(cx, cx, 212, 0, Math.PI * 2); ctx.stroke();
+      for (let i = 0; i < 48; i++) {
+        const a = (i / 48) * Math.PI * 2;
+        const r0 = i % 4 === 0 ? 202 : 220;
+        const r1 = 232;
+        ctx.lineWidth = i % 4 === 0 ? 3.5 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * r0, cx + Math.sin(a) * r0);
+        ctx.lineTo(cx + Math.cos(a) * r1, cx + Math.sin(a) * r1);
+        ctx.stroke();
+      }
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2;
+        ctx.save();
+        ctx.translate(cx + Math.cos(a) * 222, cx + Math.sin(a) * 222);
+        ctx.rotate(a + Math.PI / 4);
+        ctx.fillRect(-7, -7, 14, 14);
+        ctx.restore();
+      }
+    } else {
+      // 八卦八段断续光环 + 内切八角星轨
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 8; i++) {
+        const a0 = (i / 8) * Math.PI * 2 + 0.08;
+        const a1 = ((i + 1) / 8) * Math.PI * 2 - 0.08;
+        ctx.beginPath(); ctx.arc(cx, cx, 224, a0, a1); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cx, 198, a0 + 0.05, a1 - 0.05); ctx.stroke();
+      }
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let i = 0; i <= 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const px = cx + Math.cos(a) * 210;
+        const py = cx + Math.sin(a) * 210;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private getEmblemTexture(mechId: string): THREE.CanvasTexture | null {
+    if (this.emblemTexCache.has(mechId)) return this.emblemTexCache.get(mechId) ?? null;
+    const tex = this.makeMechEmblemTexture(mechId);
+    if (tex) this.reg(tex);
+    this.emblemTexCache.set(mechId, tex);
+    return tex;
+  }
+
+  private makeMechEmblemTexture(mechId: string): THREE.CanvasTexture | null {
+    if (typeof document === 'undefined') return null;
+    const sz = 512;
+    const cx = sz / 2;
+    const c = document.createElement('canvas');
+    c.width = sz;
+    c.height = sz;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    ctx.strokeStyle = '#ffffff';
+    ctx.fillStyle = '#ffffff';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const drawPoly = (pts: [number, number][], close = true, fill = false) => {
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => { if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+      if (close) ctx.closePath();
+      if (fill) ctx.fill(); else ctx.stroke();
+    };
+
+    switch (mechId) {
+      case 'blade': {
+        // 赤刃：双交叉斩月弧刃 + 中心剑脊与菱形火印
+        ctx.lineWidth = 10;
+        for (const s of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(cx + s * 135, cx - 140);
+          ctx.quadraticCurveTo(cx + s * 18, cx - 10, cx - s * 125, cx + 145);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(cx + s * 135, cx - 140);
+          ctx.quadraticCurveTo(cx + s * 62, cx - 22, cx - s * 88, cx + 120);
+          ctx.stroke();
+        }
+        ctx.lineWidth = 7;
+        drawPoly([[cx, cx - 170], [cx + 22, cx - 50], [cx, cx + 170], [cx - 22, cx - 50]]);
+        drawPoly([[cx, cx - 32], [cx + 28, cx], [cx, cx + 32], [cx - 28, cx]], true, true);
+        break;
+      }
+      case 'cannon': {
+        // 雷炮：六边形电磁聚能核心 + 三向雷电锯齿 + 瞄准外弧
+        ctx.lineWidth = 8;
+        const hex: [number, number][] = [];
+        for (let i = 0; i < 6; i++) {
+          const a = (i * Math.PI) / 3 - Math.PI / 6;
+          hex.push([cx + Math.cos(a) * 116, cx + Math.sin(a) * 116]);
+        }
+        drawPoly(hex);
+        ctx.lineWidth = 5;
+        for (let i = 0; i < 3; i++) {
+          const a = (i * Math.PI * 2) / 3 - Math.PI / 2;
+          ctx.save();
+          ctx.translate(cx, cx);
+          ctx.rotate(a);
+          drawPoly([[0, -42], [18, -88], [-12, -104], [14, -158]], false);
+          ctx.restore();
+          ctx.beginPath();
+          ctx.arc(cx, cx, 162, a - 0.36, a + 0.36);
+          ctx.stroke();
+        }
+        ctx.beginPath(); ctx.arc(cx, cx, 32, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'tank': {
+        // 铁壁：八角重盾徽章 + 回字城垣壁垒纹
+        ctx.lineWidth = 10;
+        drawPoly([
+          [cx - 118, cx - 132], [cx + 118, cx - 132],
+          [cx + 148, cx - 64], [cx + 132, cx + 68],
+          [cx, cx + 170], [cx - 132, cx + 68], [cx - 148, cx - 64],
+        ]);
+        ctx.lineWidth = 6;
+        drawPoly([
+          [cx - 78, cx - 92], [cx + 78, cx - 92],
+          [cx + 96, cx - 44], [cx + 84, cx + 44],
+          [cx, cx + 116], [cx - 84, cx + 44], [cx - 96, cx - 44],
+        ]);
+        ctx.strokeRect(cx - 38, cx - 46, 76, 76);
+        ctx.fillRect(cx - 14, cx - 22, 28, 28);
+        break;
+      }
+      case 'dash': {
+        // 疾影：三段对称疾风羽翼 + 中央破空闪电棱
+        ctx.lineWidth = 8;
+        for (const s of [-1, 1]) {
+          for (let i = 0; i < 3; i++) {
+            const y = cx - 80 + i * 54;
+            const len = 158 - i * 26;
+            drawPoly([[cx + s * 28, y + 18], [cx + s * len, y - 46], [cx + s * (len - 34), y + 4]]);
+          }
+        }
+        drawPoly([[cx + 18, cx - 155], [cx - 32, cx - 8], [cx + 12, cx - 8], [cx - 22, cx + 155], [cx + 36, cx + 8], [cx - 8, cx + 8]], true, true);
+        break;
+      }
+      case 'falcon': {
+        // 猎隼：展翅锐角猎鹰双翼 + 中心精密十字鹰眼准星
+        ctx.lineWidth = 8;
+        for (const s of [-1, 1]) {
+          drawPoly([[cx + s * 26, cx + 14], [cx + s * 172, cx - 108], [cx + s * 126, cx + 18], [cx + s * 150, cx + 68], [cx + s * 54, cx + 42]]);
+        }
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.arc(cx, cx, 78, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cx, 26, 0, Math.PI * 2); ctx.stroke();
+        for (let i = 0; i < 4; i++) {
+          const a = (i * Math.PI) / 2;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a) * 38, cx + Math.sin(a) * 38);
+          ctx.lineTo(cx + Math.cos(a) * 120, cx + Math.sin(a) * 120);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'anvil': {
+        // 炽砧：战锤交叉铁砧剪影 + 底部放射烈焰纹
+        ctx.lineWidth = 9;
+        drawPoly([[cx - 110, cx - 122], [cx + 110, cx - 122], [cx + 126, cx - 58], [cx - 126, cx - 58]], true, true);
+        ctx.fillRect(cx - 18, cx - 58, 36, 150);
+        drawPoly([[cx - 134, cx + 40], [cx + 134, cx + 40], [cx + 92, cx + 112], [cx - 92, cx + 112]]);
+        ctx.lineWidth = 6;
+        for (let i = -2; i <= 2; i++) {
+          drawPoly([[cx + i * 38, cx + 132], [cx + i * 48, cx + 168]], false);
+        }
+        break;
+      }
+      case 'wolf':
+      default: {
+        // 荒狼：弯月狩猎环 + 三道斜切利爪裂痕
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.arc(cx - 10, cx, 140, 0.45, Math.PI * 1.55);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx + 22, cx, 114, 0.55, Math.PI * 1.45);
+        ctx.stroke();
+        for (let i = -1; i <= 1; i++) {
+          const ox = i * 46;
+          const oy = i * 24;
+          drawPoly([
+            [cx - 110 + ox, cx - 120 + oy],
+            [cx + 118 + ox, cx + 102 + oy],
+            [cx + 100 + ox, cx + 118 + oy],
+            [cx - 128 + ox, cx - 102 + oy],
+          ], true, true);
+        }
+        break;
+      }
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   // ---------------- 机甲：四台只保留一台可见，按包围盒高度归一化并落位展台 ----------------
   private buildRigs(): void {
     for (let i = 0; i < this.contents.length; i++) {
       const c = this.contents[i];
       const rig = new MechRig(MECHS[c.id], true);
       rig.setTeam(0);
+      // 标题页展示不画阵营描边（白青色粗边），同时压低 Fresnel 轮廓光避免白甲过曝
+      rig.setOutlineVisible(false);
+      rig.setRimScale(STAGE_RIM_SCALE);
+      rig.setHotGlowBlend(STAGE_HOT_GLOW_BLEND);
       rig.setEnergyBoost(c.pose.energy);
       rig.group.updateMatrixWorld(true);
       const hull = rig.group.getObjectByName('mech') ?? rig.group;

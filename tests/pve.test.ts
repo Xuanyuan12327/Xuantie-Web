@@ -8,7 +8,7 @@ describe('PvE data & determinism', () => {
     expect(PVE_RISKS.length).toBe(3);
     expect(PVE_RISKS[2].reward).toBeGreaterThan(PVE_RISKS[0].reward);
     expect(PVE_RISKS[2].dmgMul).toBeGreaterThan(PVE_RISKS[1].dmgMul);
-    expect(PVE_MECH_POOL).toEqual(['blade', 'cannon', 'tank', 'dash']);
+    expect(PVE_MECH_POOL).toEqual(['blade', 'cannon', 'tank', 'dash', 'falcon', 'anvil', 'wolf']);
   });
 
   it('wave composition is deterministic per (seed, wave, risk)', () => {

@@ -25,6 +25,9 @@ const POSES = {
   cannon: {},
   tank: {},
   dash: {},
+  falcon: {},
+  anvil: {},
+  wolf: {},
 };
 
 function findChrome() {
@@ -72,7 +75,7 @@ async function main() {
     await send('Page.enable');
     await send('Page.navigate', { url: BASE + 'art-export.html' });
     for (let i = 0; i < 200; i++) { await sleep(150); try { if (await evalJs('!!window.__artReady')) break; } catch { /* loading */ } }
-    for (const mech of ['blade', 'cannon', 'tank', 'dash']) {
+    for (const mech of ['blade', 'cannon', 'tank', 'dash', 'falcon', 'anvil', 'wolf']) {
       const b64 = await evalJs(`window.__artExport(${JSON.stringify(mech)}, ${JSON.stringify(POSES[mech])})`);
       const file = join(OUT, `mech_${mech}.glb`);
       writeFileSync(file, Buffer.from(b64, 'base64'));

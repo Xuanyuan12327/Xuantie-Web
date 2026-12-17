@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { type MapDef } from '../../config';
 import { canvasTexture, noiseDots, disposeArenaGroup, addBox, addCyl, emissiveMat } from '../shared/ArenaBuilder';
 import { hazardCycle, type ArenaBase, type Obstacle, type HazardDef } from '../shared/ArenaTypes';
+import { softColumnTexture, tacticalRingTexture } from '../shared/HazardArt';
 import { ArenaEnvironmentImpl } from '../../art/vegetation/VegetationRegistry';
 import { DecalLibrary } from '../../art/materials/DecalLibrary';
 
@@ -427,41 +428,79 @@ export function buildDeepsea(def: MapDef): ArenaBase {
   for (const sw of seaWeeds) env.addSwayable(sw.m, { axis: 'z', amp: sw.amp, freq: 1.5, phase: sw.ph, gust: 1.0 });
 
   // ---- hazards ----
-  // bubble thrusters = jump pads (nozzle base + dim energy ring + direction chevrons)
+  const deepRingTex = tacticalRingTexture('deepsea');
+  const deepColTex = softColumnTexture();
+  // hydro turbine jump pads = recessed industrial fan well + angled steel blast deflector
   const mkPad = (x: number, z: number, dx: number, dz: number): void => {
     const h: HazardDef & { dirX?: number; dirZ?: number } = { id: id++, kind: 'pad', x, z, r: 1.5, hw: 0, hd: 0, period: 0, offset: 0, label: '气泡推进器' };
     h.dirX = dx; h.dirZ = dz;
     const r = 1.5;
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.06, r + 0.14, 0.14, 36), new THREE.MeshStandardMaterial({ color: 0x102c3e, metalness: 0.78, roughness: 0.36 }));
-    base.position.set(x, 0.07, z); base.receiveShadow = true; group.add(base);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 0.1, 20), new THREE.MeshStandardMaterial({ color: 0x2a566e, metalness: 0.82, roughness: 0.32 }));
-    hub.position.set(x, 0.15, z); group.add(hub);
-    const padMat = new THREE.MeshBasicMaterial({ color: 0x49c4e4, transparent: true, opacity: 0.32, side: THREE.DoubleSide });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(r * 0.7, r * 0.92, 36), padMat);
-    ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.15, z); group.add(ring);
-    const innerMat = new THREE.MeshBasicMaterial({ color: 0x8fe0f5, transparent: true, opacity: 0.26, side: THREE.DoubleSide });
-    const inner = new THREE.Mesh(new THREE.RingGeometry(r * 0.34, r * 0.48, 28), innerMat);
-    inner.rotation.x = -Math.PI / 2; inner.position.set(x, 0.16, z); group.add(inner);
-    // nozzle vents around the rim
-    const nozzleMat = new THREE.MeshStandardMaterial({ color: 0x1d4257, metalness: 0.84, roughness: 0.34 });
+    // heavy bolted housing collar + dark recessed turbine shaft well
+    const rimMetal = new THREE.MeshStandardMaterial({ color: 0x132b3b, metalness: 0.84, roughness: 0.38 });
+    const darkWell = new THREE.MeshStandardMaterial({ color: 0x051018, metalness: 0.6, roughness: 0.68 });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.08, r + 0.16, 0.12, 32), rimMetal);
+    base.position.set(x, 0.06, z); base.receiveShadow = true; group.add(base);
+    const bezel = new THREE.Mesh(new THREE.TorusGeometry(r - 0.05, 0.085, 8, 32), rimMetal);
+    bezel.rotation.x = Math.PI / 2; bezel.position.set(x, 0.13, z); bezel.castShadow = true; group.add(bezel);
+    const pit = new THREE.Mesh(new THREE.CircleGeometry(r - 0.14, 28), darkWell);
+    pit.rotation.x = -Math.PI / 2; pit.position.set(x, 0.122, z); group.add(pit);
+
+    // subtle internal turbine backlight inside the pit (low opacity, not a surface sticker)
+    const padMat = new THREE.MeshBasicMaterial({ color: 0x3ba8cc, map: deepRingTex, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.PlaneGeometry(r * 1.75, r * 1.75), padMat);
+    ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.128, z); group.add(ring);
+    const innerMat = new THREE.MeshBasicMaterial({ color: 0x7fd8f0, map: deepRingTex, transparent: true, opacity: 0.06, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const inner = new THREE.Mesh(new THREE.PlaneGeometry(r * 0.95, r * 0.95), innerMat);
+    inner.rotation.x = -Math.PI / 2; inner.position.set(x, 0.132, z); group.add(inner);
+
+    // physical 6-blade steel turbine rotor (stored on h.v.arrow for seamless update compatibility)
+    const rotor = new THREE.Group();
+    const hubMat = new THREE.MeshStandardMaterial({ color: 0x2a5166, metalness: 0.86, roughness: 0.28 });
+    const bladeMat = new THREE.MeshStandardMaterial({ color: 0x3d6d85, metalness: 0.82, roughness: 0.32 });
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.08, 16), hubMat);
+    rotor.add(hub);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const arm = new THREE.Group();
+      arm.rotation.y = a;
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.025, 0.26), bladeMat);
+      blade.position.set(0.68, 0, 0);
+      blade.rotation.x = 0.48;
+      arm.add(blade);
+      rotor.add(arm);
+    }
+    rotor.position.set(x, 0.11, z);
+    group.add(rotor);
+
+    // crossed protective steel safety grille above the spinning blades
+    const grillMat = new THREE.MeshStandardMaterial({ color: 0x183446, metalness: 0.84, roughness: 0.36 });
+    for (let i = 0; i < 2; i++) {
+      const bar = addBox(group, (r - 0.1) * 1.9, 0.035, 0.075, grillMat, x, 0.16, z, false);
+      bar.rotation.y = Math.PI / 4 + (i * Math.PI) / 2;
+    }
+
+    // bolted rim lugs + directional angled blast deflector hood indicating launch vector
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + 0.26;
-      addCyl(group, 0.09, 0.13, 0.16, 8, nozzleMat, x + Math.cos(a) * (r - 0.26), 0.17, z + Math.sin(a) * (r - 0.26), 0, 0, 0);
+      addCyl(group, 0.06, 0.075, 0.08, 6, grillMat, x + Math.cos(a) * (r - 0.04), 0.16, z + Math.sin(a) * (r - 0.04), 0, 0, 0, false);
     }
-    const arrow = new THREE.Group();
-    const arMat = new THREE.MeshBasicMaterial({ color: 0xbfe8f5, transparent: true, opacity: 0.62, side: THREE.DoubleSide });
-    for (let i = 0; i < 2; i++) {
-      const tri = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.5, 3), arMat);
-      tri.rotation.set(Math.PI / 2, 0, 0);
-      tri.scale.set(1, 1, 0.08);
-      tri.position.set(0, 0.02, -0.3 + i * 0.6);
-      arrow.add(tri);
-    }
-    arrow.position.set(x, 0.18, z);
-    arrow.rotation.y = Math.atan2(dx, dz);
-    group.add(arrow);
-    const light = new THREE.PointLight(0x49c4e4, 1.6, 5.5, 2); light.position.set(x, 0.9, z); group.add(light);
-    h.v = { padMat, arrow, light, innerMat };
+    const cowlGroup = new THREE.Group();
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.22, 0.14), hubMat);
+    hood.position.set(0, 0.21, -r + 0.14);
+    hood.rotation.x = 0.42;
+    cowlGroup.add(hood);
+    const vaneLeft = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.18, 0.45), grillMat);
+    vaneLeft.position.set(-0.5, 0.17, -r + 0.34);
+    cowlGroup.add(vaneLeft);
+    const vaneRight = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.18, 0.45), grillMat);
+    vaneRight.position.set(0.5, 0.17, -r + 0.34);
+    cowlGroup.add(vaneRight);
+    cowlGroup.position.set(x, 0, z);
+    cowlGroup.rotation.y = Math.atan2(dx, dz);
+    group.add(cowlGroup);
+
+    const light = new THREE.PointLight(0x49c4e4, 0.9, 4.5, 2); light.position.set(x, 0.75, z); group.add(light);
+    h.v = { padMat, arrow: rotor, light, innerMat };
     hazards.push(h);
   };
   mkPad(-7.0, 3.2, 0.9095, -0.4158);
@@ -482,7 +521,7 @@ export function buildDeepsea(def: MapDef): ArenaBase {
       ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 4;
       ctx.strokeRect(4, 4, 248, 120);
     });
-    const mat = new THREE.MeshBasicMaterial({ map: leakTex, transparent: true, opacity: 0.62, color: 0x9cc4d6, depthWrite: false });
+    const mat = new THREE.MeshBasicMaterial({ map: leakTex, transparent: true, opacity: 0.36, color: 0x7ba5b8, depthWrite: false });
     const m = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 1.7), mat);
     m.rotation.x = -Math.PI / 2; m.position.set(5.375, 0.03, -2.0); group.add(m);
     const edge = new THREE.Mesh(new THREE.PlaneGeometry(4.3, 2.0), new THREE.MeshBasicMaterial({ color: 0x04121c }));
@@ -517,20 +556,20 @@ export function buildDeepsea(def: MapDef): ArenaBase {
     for (let i = -2; i <= 2; i++) {
       addBox(group, (r - 0.2) * 1.24 - Math.abs(i) * 0.3, 0.05, 0.16, slitMat, x, 0.17, z + i * 0.38, false);
     }
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0x3f9cbb, transparent: true, opacity: 0.22, side: THREE.DoubleSide });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.16, r - 0.03, 44), ringMat);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x3f9cbb, map: deepRingTex, transparent: true, opacity: 0.03, depthWrite: false, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.PlaneGeometry(r * 2.08, r * 2.08), ringMat);
     ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.18, z); group.add(ring);
-    const wm = new THREE.MeshBasicMaterial({ color: 0x6fd0ec, transparent: true, opacity: 0.0, side: THREE.DoubleSide });
-    const warnRing = new THREE.Mesh(new THREE.RingGeometry(r * 0.58, r - 0.16, 40), wm);
+    const wm = new THREE.MeshBasicMaterial({ color: 0x6fd0ec, map: deepRingTex, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const warnRing = new THREE.Mesh(new THREE.PlaneGeometry(r * 2.12, r * 2.12), wm);
     warnRing.rotation.x = -Math.PI / 2; warnRing.position.set(x, 0.185, z); group.add(warnRing);
     // rising pressure-puff ring (warn steam ring)
-    const puffMat = new THREE.MeshBasicMaterial({ color: 0x8fd8f0, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
-    const puff = new THREE.Mesh(new THREE.RingGeometry(r * 0.5, r * 0.62, 36), puffMat);
+    const puffMat = new THREE.MeshBasicMaterial({ color: 0x8fd8f0, map: deepRingTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false });
+    const puff = new THREE.Mesh(new THREE.PlaneGeometry(r * 1.4, r * 1.4), puffMat);
     puff.rotation.x = -Math.PI / 2; puff.position.set(x, 0.3, z); group.add(puff);
-    const colMat = new THREE.MeshBasicMaterial({ color: 0x5fc4ec, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const colMat = new THREE.MeshBasicMaterial({ color: 0x5fc4ec, map: deepColTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     const col = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.4, r * 0.54, 5.6, 20, 1, true), colMat);
     col.position.set(x, 2.8, z); group.add(col);
-    const coreMat = new THREE.MeshBasicMaterial({ color: 0xb8ecff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0xb8ecff, map: deepColTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     const core = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.15, r * 0.24, 5.6, 12, 1, true), coreMat);
     core.position.set(x, 2.8, z); group.add(core);
     const light = new THREE.PointLight(0x5fc8e8, 0, 11, 2); light.position.set(x, 1.4, z); group.add(light);
@@ -665,28 +704,31 @@ export function buildDeepsea(def: MapDef): ArenaBase {
       for (let i = 0; i < leakRings.length; i++) {
         const lr = leakRings[i];
         const s = (((time / 3.6 + lr.ph) % 1) + 1) % 1;
-        const sc = 0.3 + s * 1.72;
+        const sc = 0.3 + s * 1.65;
         lr.mesh.scale.set(sc, sc * 0.44, 1);
-        lr.mat.opacity = 0.24 * Math.sin(s * Math.PI);
+        lr.mat.opacity = 0.12 * Math.sin(s * Math.PI);
       }
       leakBurstAcc += dt;
-      if (leakBurstAcc > 0.5) {
+      if (leakBurstAcc > 0.45) {
         leakBurstAcc = 0;
         for (const h of hazards) {
-          if (h.kind !== 'leak') continue;
-          if (Math.random() < 0.6) env.bubbles?.bubbleBurst(h.x + (Math.random() - 0.5) * h.hw * 1.5, 0.08, h.z + (Math.random() - 0.5) * h.hd * 1.2, 1, 0.5);
+          if (h.kind === 'leak') {
+            if (Math.random() < 0.6) env.bubbles?.bubbleBurst(h.x + (Math.random() - 0.5) * h.hw * 1.5, 0.08, h.z + (Math.random() - 0.5) * h.hd * 1.2, 1, 0.5);
+          } else if (h.kind === 'pad') {
+            env.bubbles?.bubbleBurst(h.x + (Math.random() - 0.5) * 0.9, 0.18, h.z + (Math.random() - 0.5) * 0.9, 1, 1.4);
+          }
         }
       }
       for (const h of hazards) {
         if (h.kind === 'pad' && h.v) {
           const mat = h.v.padMat as THREE.MeshBasicMaterial;
-          mat.opacity = 0.26 + 0.08 * Math.sin(time * 3.2 + h.x);
-          (h.v.innerMat as THREE.MeshBasicMaterial).opacity = 0.2 + 0.1 * Math.sin(time * 3.2 + h.x + 1.2);
-          (h.v.arrow as THREE.Object3D).position.y = 0.18 + Math.sin(time * 2.6 + h.z) * 0.025;
-          (h.v.light as THREE.PointLight).intensity = 1.4 + 0.4 * Math.sin(time * 3.2 + h.x);
+          mat.opacity = 0.09 + 0.04 * Math.sin(time * 3.0 + h.x);
+          (h.v.innerMat as THREE.MeshBasicMaterial).opacity = 0.05 + 0.03 * Math.sin(time * 3.0 + h.x + 1.2);
+          (h.v.arrow as THREE.Object3D).rotation.y += dt * 7.5;
+          (h.v.light as THREE.PointLight).intensity = 0.8 + 0.25 * Math.sin(time * 3.0 + h.x);
         } else if (h.kind === 'leak' && h.v) {
           const mat = h.v.mat as THREE.MeshBasicMaterial;
-          mat.opacity = 0.56 + 0.08 * Math.sin(time * 1.9);
+          mat.opacity = 0.34 + 0.05 * Math.sin(time * 1.9);
         }
       }
       // vents: four-state visuals
@@ -745,7 +787,7 @@ export function buildDeepsea(def: MapDef): ArenaBase {
             env.bubbles?.bubbleBurst(fx.h.x + (Math.random() - 0.5) * 1.0, 0.25, fx.h.z + (Math.random() - 0.5) * 1.0, 1, 1.4);
           }
         } else {
-          fx.ringMat.opacity = 0.22;
+          fx.ringMat.opacity = 0.03;
           fx.ring.scale.setScalar(1);
           fx.warnRing.visible = false; fx.wm.opacity = 0;
           fx.puff.visible = false; fx.puffMat.opacity = 0;

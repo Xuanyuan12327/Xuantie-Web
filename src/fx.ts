@@ -125,11 +125,11 @@ const SLASH_FRAG = /* glsl */`
       head = 0.32 * smoothstep(0.72, 0.95, rr);
       streak = (sin(rr * 21.0 + a * 5.0) * 0.5 + 0.5) * trail * 0.55;
     }
-    float alpha = (trail * ang * 0.34 + outer * ang * 0.62 + core * ang * 0.5
-      + head * 0.85 + core * head * 0.55 + streak * 0.26) * uOpacity;
-    alpha = min(alpha, 0.96);
+    float alpha = (trail * ang * 0.28 + outer * ang * 0.46 + core * ang * 0.34
+      + head * 0.55 + core * head * 0.35 + streak * 0.22) * uOpacity;
+    alpha = min(alpha, 0.78);
     if (alpha < 0.004) discard;
-    vec3 col = mix(uColor, vec3(1.0), clamp(core * (0.25 + head * 0.75) + head * 0.55, 0.0, 1.0));
+    vec3 col = mix(uColor, vec3(1.0, 0.94, 0.86), clamp(core * (0.16 + head * 0.4) + head * 0.3, 0.0, 0.55));
     gl_FragColor = vec4(col, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -392,7 +392,7 @@ export class FxSystem {
   constructor() {
     // ---- sparks (additive instanced billboards) ----
     const geo = new THREE.BoxGeometry(1, 1, 1);
-    const mat = new THREE.MeshBasicMaterial({ map: sparkTexture(), color: 0xffffff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+    const mat = new THREE.MeshBasicMaterial({ map: sparkTexture(), color: 0xffffff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
     this.pMesh = new THREE.InstancedMesh(geo, mat, MAX_PARTICLES);
     this.pMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.pMesh.frustumCulled = false;
@@ -582,7 +582,7 @@ export class FxSystem {
     if (!slot) slot = this.rings[0];
     slot.active = true; slot.life = life; slot.max = life; slot.r0 = r0; slot.r1 = r1; slot.y = y;
     slot.mat.color.setHex(color);
-    slot.mat.opacity = 0.72;
+    slot.mat.opacity = 0.5;
     slot.mesh.position.set(x, y, z);
     slot.mesh.scale.setScalar(Math.max(0.01, r0));
     slot.mesh.rotation.set(-Math.PI / 2, 0, Math.random() * Math.PI);
@@ -621,10 +621,14 @@ export class FxSystem {
     slot.mat.uniforms.uArc.value = sg.full ? 0 : sg.arc;
   }
 
-  /** Camera-facing flash sprite (hot core + star flare). Extra white core when core > 0. */
+  /** Camera-facing flash sprite (hot core + star flare). Extra core is tinted toward the flash colour and kept small. */
   flash(x: number, y: number, z: number, color: number, size: number, life = 0.13, core = 0): void {
     this.spawnFlash(x, y, z, color, size, life);
-    if (core > 0) this.spawnFlash(x, y, z, 0xffffff, size * core, life * 0.65);
+    if (core > 0) {
+      // 不再叠加纯白色大光斑：核心向原色偏移并缩小，避免加色混合 + Bloom 烧成白块
+      _col2.setHex(color).lerp(_col.setHex(0xfff1dc), 0.35);
+      this.spawnFlash(x, y, z, _col2.getHex(), size * core * 0.62, life * 0.65);
+    }
   }
 
   private spawnFlash(x: number, y: number, z: number, color: number, size: number, life: number): void {
@@ -637,7 +641,7 @@ export class FxSystem {
     this.fCursor = (this.fCursor + 1) % MAX_FLASHES;
     slot.active = true; slot.life = life; slot.max = life; slot.size = size;
     slot.mat.color.setHex(color);
-    slot.mat.opacity = 0.92;
+    slot.mat.opacity = 0.55;
     slot.mat.rotation = Math.random() * Math.PI;
     slot.sprite.position.set(x, y, z);
     slot.sprite.scale.setScalar(size * 0.6);
@@ -816,7 +820,7 @@ export class FxSystem {
       s.life -= step;
       if (s.life <= 0) { s.active = false; s.holder.visible = false; continue; }
       const k = 1 - s.life / s.max;
-      s.mat.uniforms.uOpacity.value = Math.pow(1 - k, 1.3) * 1.12;
+      s.mat.uniforms.uOpacity.value = Math.pow(1 - k, 1.3) * 0.88;
       s.holder.scale.setScalar(s.range * (1 + k * 0.09));
     }
 
@@ -827,7 +831,7 @@ export class FxSystem {
       if (f.life <= 0) { f.active = false; f.sprite.visible = false; continue; }
       const k = 1 - f.life / f.max;
       f.sprite.scale.setScalar(f.size * (0.55 + 0.8 * k));
-      f.mat.opacity = Math.pow(1 - k, 1.6) * 0.92;
+      f.mat.opacity = Math.pow(1 - k, 1.6) * 0.55;
     }
 
     // ---- smoke ----

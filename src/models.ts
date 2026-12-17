@@ -10,6 +10,7 @@ import { buildBlade } from './art/mechs/builders/Blade';
 import { buildCannon } from './art/mechs/builders/Cannon';
 import { buildTank } from './art/mechs/builders/Tank';
 import { buildDash } from './art/mechs/builders/Dash';
+import { assembleGlbMech } from './art/mechs/GlbMech';
 
 export type RigClip =
   | 'idle' | 'attack' | 'skill' | 'dash' | 'guard' | 'hurt' | 'dead'
@@ -106,15 +107,24 @@ export type DetailQuality = 'low' | 'mid' | 'high';
 
 const BUILDERS: Record<MechKey, (k: MechKit) => void> = {
   blade: buildBlade, cannon: buildCannon, tank: buildTank, dash: buildDash,
+  // New roster members are GLB-first (public/art/mechs/mech_<id>.glb); when the asset is
+  // missing these reuse the closest procedural archetype as the fallback silhouette.
+  falcon: buildCannon, anvil: buildTank, wolf: buildDash,
 };
 
 interface PoseDef { armR: [number, number, number]; armL: [number, number, number]; elbowR: number; elbowL: number; }
+/** Rigid rest pose for GLB mechs: the redesigned models are authored in their own idle stance. */
+const NEUTRAL_POSE: PoseDef = { armR: [0, 0, 0], armL: [0, 0, 0], elbowR: 0, elbowL: 0 };
+/** Base arm/elbow offsets for the procedural builders (which model limbs hanging straight). */
 const POSES: Record<MechKey, PoseDef> = {
   blade: { armR: [-0.7, 0, -0.16], armL: [-0.62, 0, 0.16], elbowR: -0.55, elbowL: -0.5 },
   cannon: { armR: [-0.45, 0, 0], armL: [-0.3, 0, 0], elbowR: 0.32, elbowL: -0.75 },
   // tank right arm is raised slightly so the long war hammer hangs clear of the ground
   tank: { armR: [-0.55, 0, 0.14], armL: [-0.5, 0.28, 0], elbowR: -0.35, elbowL: -1.05 },
   dash: { armR: [-0.42, 0, -0.1], armL: [-0.32, 0, 0.14], elbowR: -0.15, elbowL: -0.55 },
+  falcon: { armR: [-0.45, 0, 0], armL: [-0.3, 0, 0], elbowR: 0.32, elbowL: -0.75 },
+  anvil: { armR: [-0.55, 0, 0.14], armL: [-0.5, 0.28, 0], elbowR: -0.35, elbowL: -1.05 },
+  wolf: { armR: [-0.42, 0, -0.1], armL: [-0.32, 0, 0.14], elbowR: -0.15, elbowL: -0.55 },
 };
 
 /** Mount anchors every rig must expose for VFX / weapon systems. */
@@ -154,6 +164,8 @@ export class MechRig {
   private dyn: MechDyn;
   private pose: PoseDef;
   private bulk = 1;
+  /** Rest position of the torso group (0 for procedural rigs, the waist pivot for GLB rigs). */
+  private readonly torsoBase = new THREE.Vector3();
 
   // per-rig materials & fx objects (disposed in dispose())
   private ownMats: THREE.Material[] = [];
@@ -182,6 +194,10 @@ export class MechRig {
   private energyBoost = 0;
   private overdrive = false;
   private detail: DetailQuality = 'high';
+  /** 展示场景（标题页）可缩放 Fresnel 轮廓光；默认为 1，不影响对战可读性。 */
+  private rimScale = 1;
+  /** 发光槽位倍率：对战里略压低，避免攻击/技能瞬间的高亮把武器与核心打成白色。 */
+  private glowScale = 1;
   // smoothed dynamical values
   private energySm = 0.12;
   private wingFold = 0.2;
@@ -189,23 +205,28 @@ export class MechRig {
   private rippleT = 99;
 
   constructor(public def: MechDef, isP1: boolean) {
-    const id: MechKey = def.id === 'cannon' || def.id === 'tank' || def.id === 'dash' ? def.id : 'blade';
+    const id: MechKey = def.id;
     this.id = id;
     this.team = isP1 ? 0 : 1;
-    this.pose = POSES[id];
-    this.baseWeaponX = this.pose.armR[0];
-    this.leftArmBaseX = this.pose.armL[0];
-    this.bulk = id === 'tank' ? 1.26 : id === 'cannon' ? 1.06 : id === 'dash' ? 0.9 : 0.96;
+    this.bulk = id === 'tank' ? 1.26 : id === 'anvil' ? 1.22 : id === 'cannon' ? 1.06 : id === 'falcon' ? 1.0 : id === 'dash' ? 0.9 : id === 'wolf' ? 0.9 : 0.96;
     const P = PALETTES[id];
 
     // ---- per-rig materials (textures/geometry/shader programs are shared) ----
     this.fireMat = new THREE.MeshBasicMaterial({
-      color: P.glowHot, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false,
+      // 推进火光用主发光色而非偏白 glowHot：加色混合下才不会把喷口烧成一团白
+      color: P.glow, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false,
     });
     this.mats = createMechMatSet(id, this.team);
     this.dyn = emptyDyn();
     this.kit = new MechKit(this.mats, this.mounts, this.dyn, this.fireMat);
-    BUILDERS[id](this.kit);
+    // New redesigned mechs (GLB exported from the Blender .blend sources) replace the
+    // procedural builders; the builders stay as the fallback when the asset is absent.
+    const fromGlb = assembleGlbMech(this.kit, id);
+    if (!fromGlb) BUILDERS[id](this.kit);
+    this.pose = fromGlb ? NEUTRAL_POSE : POSES[id];
+    this.baseWeaponX = this.pose.armR[0];
+    this.leftArmBaseX = this.pose.armL[0];
+    this.torsoBase.copy(this.kit.torso.position);
 
     // ---- common mount anchors (weapon / nozzle / foot / shield / hammer mounts come from the builder) ----
     this.kit.mount('impact_center', this.kit.group, 0, 1.0, 0);
@@ -283,6 +304,37 @@ export class MechRig {
    */
   setEnergyBoost(k: number): void {
     this.energyBoost = Math.max(0, Math.min(1, k));
+  }
+
+  /**
+   * 标题页等展示场景用：隐藏反壳描边（对战里用于阵营辨色的亮边），
+   * 避免机甲周身出现一圈生硬白光。
+   */
+  setOutlineVisible(visible: boolean): void {
+    for (const m of this.kit.outlines) m.visible = visible;
+  }
+
+  /** 缩放 Fresnel 轮廓光强度（展示场景压低高光，防止白色装甲过曝）。 */
+  setRimScale(scale: number): void {
+    this.rimScale = Math.max(0, scale);
+    this.mats.rim.uRimStrength.value = RIM_STRENGTH * this.rimScale;
+  }
+
+  /**
+   * 展示场景专用：把偏白的“热发光”颜色往主发光色回拉（0 = 调色板原色，1 = 完全用主发光色），
+   * 避免疾影羽刃、铁壁护盾核心等大面积发光条在标题页被打成一片死白；对战保持原色。
+   */
+  setHotGlowBlend(mix: number): void {
+    const k = Math.max(0, Math.min(1, mix));
+    const P = PALETTES[this.id];
+    const c = new THREE.Color(P.glowHot);
+    if (k > 0) c.lerp(new THREE.Color(P.glow), k);
+    this.mats.energyCore.emissive.copy(c);
+  }
+
+  /** 缩放所有能量槽位（核心/眼睛/刃缝）的发光强度；用于对战里压制攻击/技能瞬间的过曝。 */
+  setEnergyGlowScale(scale: number): void {
+    this.glowScale = Math.max(0.3, Math.min(1.2, scale));
   }
 
   /** Convenience wrapper: overdrive = sustained 0.85 energy boost on top of any setEnergyBoost. */
@@ -468,7 +520,7 @@ export class MechRig {
     const p = this.pose;
     const k = this.kit;
     k.torso.rotation.set(0, 0, 0);
-    k.torso.position.set(0, 0, 0);
+    k.torso.position.copy(this.torsoBase);
     k.head.rotation.set(0, 0, 0);
     k.armR.rotation.set(p.armR[0], p.armR[1], p.armR[2]);
     k.armL.rotation.set(p.armL[0], p.armL[1], p.armL[2]);
@@ -532,7 +584,7 @@ export class MechRig {
         armR.rotation.x = -2.1 + 2.9 * k;
         armR.rotation.z = -0.25;
         elbowR.rotation.x = -0.25;
-        if (id === 'blade' || id === 'dash') {
+        if (id === 'blade' || id === 'dash' || id === 'wolf') {
           armL.rotation.x = -1.3 + 1.1 * k;
           elbowL.rotation.x = -0.4;
         }
@@ -562,7 +614,7 @@ export class MechRig {
         armR.rotation.x = this.baseWeaponX;
         armL.rotation.x = -1.0;
         elbowR.rotation.x = 0.9;
-      } else if (id === 'tank' && sid === 0) {
+      } else if ((id === 'tank' || id === 'anvil') && sid === 0) {
         // ground slam: raise both arms then slam
         const raise = st < 0.28 ? st / 0.28 : 1;
         const slam = st >= 0.28 ? Math.min(1, (st - 0.28) / 0.1) : 0;
@@ -571,7 +623,14 @@ export class MechRig {
         armL.rotation.x = -2.0 * raise + 2.2 * slam;
         torso.rotation.x = -0.16 * raise + 0.3 * slam;
         torso.position.y = -0.12 * slam;
-      } else if (id === 'dash') {
+      } else if (id === 'anvil' && sid === 2) {
+        // 定音落锤: both fists raised overhead for the leaping hammer slam
+        const raise = Math.min(1, st / 0.3);
+        armR.rotation.x = -2.6 * raise;
+        armL.rotation.x = -2.3 * raise;
+        torso.rotation.x = -0.2 * raise;
+        torso.position.y += 0.12 * raise;
+      } else if (id === 'dash' || id === 'wolf') {
         torso.rotation.x = 0.3;
         armL.rotation.x = -1.3;
         armR.rotation.x = -1.3;
@@ -595,8 +654,9 @@ export class MechRig {
       body.position.z = 0.2;
       torso.position.y = -0.1;
       armL.rotation.x = 1.0;
-      armR.rotation.x = id === 'tank' ? -0.5 : -0.2;
-      if (id === 'tank') elbowR.rotation.x = -0.55;
+      const heavyDash = id === 'tank' || id === 'anvil';
+      armR.rotation.x = heavyDash ? -0.5 : -0.2;
+      if (heavyDash) elbowR.rotation.x = -0.55;
       legL.rotation.x = 0.55;
       legR.rotation.x = -0.5;
     } else if (clip === 'hurt') {
@@ -619,7 +679,7 @@ export class MechRig {
       }
     } else if (clip === 'dead') {
       const k = Math.min(1, st / 0.55);
-      body.rotation.z = (id === 'tank' ? 0.6 : 1.35) * k;
+      body.rotation.z = (id === 'tank' || id === 'anvil' ? 0.6 : 1.35) * k;
       body.position.y = -0.35 * k;
       torso.rotation.x = 0.2 * k;
       armL.rotation.x = 0.6 * k;
@@ -820,12 +880,12 @@ export class MechRig {
         const sc = 0.8 + q * 2.4;
         sh.wave.visible = true;
         sh.wave.scale.set(sc, sc, 1);
-        wm.opacity = (1 - q) * 0.85;
+        wm.opacity = (1 - q) * 0.52;
       } else if (gs > 0.05) {
         sh.wave.visible = true;
         const sc = 0.92 + 0.06 * Math.sin(t * 6) + gs * 0.1;
         sh.wave.scale.set(sc, sc, 1);
-        wm.opacity = gs * (0.16 + 0.07 * Math.sin(t * 7));
+        wm.opacity = gs * (0.1 + 0.04 * Math.sin(t * 7));
       } else {
         sh.wave.visible = false;
         wm.opacity = 0;
@@ -852,7 +912,7 @@ export class MechRig {
       const wsc = fl.w * (0.42 + 0.58 * pe);
       fl.obj.scale.set(wsc, wsc, fl.w * pe * flick);
     }
-    this.fireMat.opacity = Math.min(0.95, 0.5 + 0.3 * pe + 0.08 * Math.sin(t * 30));
+    this.fireMat.opacity = Math.min(0.72, 0.4 + 0.22 * pe + 0.05 * Math.sin(t * 30));
 
     // ---------------- energy emissive dynamics ----------------
     const clipBoost = clip === 'skill'
@@ -872,7 +932,7 @@ export class MechRig {
     const energies = mats.energies;
     for (let i = 0; i < energies.length; i++) {
       const e = energies[i];
-      e.mat.emissiveIntensity = Math.min(4.0, (e.idle + (e.hot - e.idle) * es) * pulse);
+      e.mat.emissiveIntensity = Math.min(4.0, (e.idle + (e.hot - e.idle) * es) * pulse * this.glowScale);
     }
 
     // ---------------- hit flash (v2.3.0: warm heat tint capped below full white so armor hue and silhouette stay readable) ----------------
@@ -883,7 +943,7 @@ export class MechRig {
     for (let i = 0; i < flashMats.length; i++) {
       flashMats[i].emissive.setRGB(1.0 * flashW, 0.72 * flashW, 0.5 * flashW);
     }
-    mats.rim.uRimStrength.value = RIM_STRENGTH + hiS * 0.2;
+    mats.rim.uRimStrength.value = RIM_STRENGTH * this.rimScale + hiS * 0.2;
 
     // ---------------- team ring + height-aware contact shadow ----------------
     this.ringMat.opacity = 0.22 + 0.07 * Math.sin(t * 3) + Math.min(0.16, f * 0.22);

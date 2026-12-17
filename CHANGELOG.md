@@ -2,6 +2,41 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，标签格式 `vMAJOR.MINOR.PATCH`。
 
+## 未发布 — 新增三台机甲角色（猎隼 / 炽砧 / 荒狼）
+
+在原有四台机甲基础上新增三台可选角色，各自拥有独立被动、Q/E/R 技能、GLB 模型、头像、AI、PvE 波次与强化卡、训练场试炼与帧数据。`MECH_ORDER` 扩为七台，联机 / 回放协议按 `MECH_ORDER.includes` 校验，无需改动协议版本。
+
+- **猎隼 FALCON**（远距狙击 / 侦察，HP 98 · 移速 7.2 · 悬停机动）
+  - 被动「隼眼标记」：持续瞄准同一目标 0.55 秒叠 1 层弱点（最多 3 层），每层使猎隼对其后续伤害 +6%，脱锁 1.1 秒后清空。
+  - Q「长轨钉射」：蓄力后射出高速穿透钉，命中轻型目标后以 75% 伤害继续贯穿，遇重型（铁壁 / 炽砧）停止。
+  - E「羽披折跃」：短距折跃并获得 2.4 秒射速加成（普攻冷却 ×0.55），附带一次小型冲击伤害。
+  - R「天穹贯穿」：锁定射线并在延迟后射出贯穿光束，对路径上所有目标造成高额伤害。
+- **炽砧 ANVIL**（近战重装 / 击退，HP 152 · 移速 6.0 · 蓄力高跳，模型源 `mech_brawler.blend`）
+  - 被动「熔炉加压」：命中积累热量（0–100，4 秒后自然冷却），热量越高伤害最高 +30%，同时自身受到的伤害最高 +15%（重型目标抗性：减速 / 击退 / 硬直减免同铁壁）。
+  - Q「八边崩击」：150° 扇形重拳击退并直接击碎防御（满额伤害 + 强制破防）。
+  - E「液压突进」：向前液压冲撞，把敌人顶到场地边界时追加「撞墙」暴击伤害。
+  - R「定音落锤」：跃起后砸地造成大范围震荡与短暂眩晕，并留下持续 4 秒的熔炉灼烧区（每 0.5 秒 DOT）。
+- **荒狼 DIREWOLF**（游斗刺客 / 追击，HP 104 · 移速 9.0）
+  - 被动「猎杀印记」：攻击生命低于 60% 的目标叠加印记，满 3 层触发一次额外「猎杀」爪击。
+  - Q「狼爪裂袭」：三段快速爪击，第三击向前突进并击退。
+  - E「尾脊横扫」：360° 装甲尾横扫，减速命中的敌人。
+  - R「月下围猎」：6 秒内移速 ×1.45、普攻攻速 ×0.55，期间击杀刷新冲刺并缩短 Q/E 冷却。
+- 数据与美术：`config.ts` 新增三台定义与 `MECH_ORDER`；`MechMaterials` 新增调色板（军绿琥珀 / 朱红电黄 / 沙金酸绿）；`scripts/blender-mech-export.py` 新增三个导出规格（`anvil` 复用 `mech_brawler.blend`）→ `public/art/mechs/mech_{falcon,anvil,wolf}.glb`，`GlbMech` 材质槽映射补齐 `feather_red / belt_cream / claw_gold` 与 `D_swing_tail` 尾部摆动；三张头像经 `blender-keyart.py` 重新渲染（`ui_portrait_{falcon,anvil,wolf}.png`）。
+- 战斗与 AI：`battle.ts` 新增隼眼标记 / 熔炉热量 / 猎杀印记状态、穿透钉（`pierceDecay` / `pierceHeavyStop`）、破防判定（`guardCrush`）、灼烧区（`burnZones` + DOT tick）、空格内快照与哈希同步；`ai.ts` 三台机甲各自的距离偏好、悬停与技能释放条件；`moves/` 新增 `falcon.ts / anvil.ts / wolf.ts` 帧数据。
+- 系统配套：`ui/icons.ts` 新增 12 个技能图标；`titleContent` 标题页预设、`PlayerHud` 配色、`Store` 头像、`BalanceReport` 汇总、`Pve` 波次池与每台 4 张专属强化卡（`f_* / a_* / w_*`）、`Training` 新增 9 条试炼、`VerticalMovement` / `CombatTuning` / `locomotion` 三张移动与重击 / 砸地 / 瞄准辅助表补全。
+- 测试：新增 `tests/new-mechs.test.ts`（12 项：三台被动与 Q/E/R 行为）；`move-frame-data` 扩展七台并补新机甲身份断言；`pve` / `training-lab` / `glb-mech` / `art-assets` 适配七台规模。全量 31 文件 330 项通过、ESLint 通过、`npm run build` 通过（asset-audit 30 项 ✓）；端到端冒烟 34/34 通过（无 HMR 干扰的 dev 服务）；浏览器实机分别以 猎隼 vs 炽砧 / 荒狼 vs 猎隼 / 炽砧 vs 荒狼 进入对战并施放普攻与 Q/E/R，GLB 装配三角面数与导出文件一致（36676 / 38144 / 27312），控制台 0 报错。
+
+## 未发布 — 新机甲建模替换（Blender .blend → GLB）
+
+用 `mech-redesign/blend` 里重新设计的四台机甲（赤刃 / 雷炮 / 铁壁 / 疾影）替换原有程序化机甲外观；程序化构建器保留为 GLB 缺失时的兜底路径。不改战斗数值、碰撞半径、动画状态机与联机 / 回放协议。
+
+- 新增导出脚本 `scripts/blender-mech-export.py`：读取 `mech_<id>.blend`，把每台机甲按设计比例烘焙缩放，将部件归类到关节组（`J_Hip / J_Torso / J_Head / J_ArmL / J_ArmR / J_ElbowL / J_ElbowR / J_LegL / J_LegR / J_ShinL / J_ShinR`，镜像件按 X 轴拆左右）、动态组（`D_swing_*` 裙甲摆动、`D_wing_*` 六片折翼、`D_shield*` 塔盾 / 环 / 核心、`D_gun` + `D_barrel` 转轮炮）、挂点标记（`M_*`）与喷口火焰锚点（`F_*`），导出 `public/art/mechs/mech_<id>.glb`（每台 0.85–1.35 MB，3.5–5.5 万三角面）。
+- 新增运行时装配 `src/art/mechs/GlbMech.ts`：`preloadMechAssets()` 并行加载四台 GLB（失败仅告警并回退程序化模型）；模板按（组 × 材质槽 × LOD 档）合并几何并在所有机甲实例间共享；材质名（`armor_primary`、`armor_secondary`、`armor_dark`、`mechanical_joint`、`edge_wear`、`weapon_metal`、`horn_paint` / `fin_cyan`、`hazard_stripe`、`energy_core`、`energy_core_hot`）一一映射到 `MechMatSet` 槽位，沿用队伍描边 / 菲涅尔边缘光 / 受击闪白 / 能量过载发光；箱式投影 UV + 按部件尺寸划分 tier1 / tier2 细节档位，装甲槽位加反向外壳轮廓。
+- `src/models.ts`：`MechRig` 构造时优先 `assembleGlbMech`，失败才调用旧 `builders/*`；GLB 机甲使用中性基础姿态（新模型自带站姿），躯干枢轴落在腰部（`resetPose` 复位到基座）使躯干俯仰 / 倒地动画更自然。
+- `src/main.ts` 在机库舞台创建前、`src/dev/artExport.ts` 在 artReady 前等待 `preloadMechAssets()`。
+- 选机 / HUD / 启动页头像重新经 `scripts/art-export-mechs.mjs` + `scripts/blender-keyart.py` 从新模型渲染（`public/art/ui/mechs/ui_portrait_*.png`），key-art 取景参数随新模型比例调整。
+- 测试：新增 `tests/glb-mech.test.ts`（GLB 解析、模板含关节 / 动态组 / 挂点 / 喷口、装配后规范节点与插槽齐全、动态组件归属、全动画状态无 NaN、未加载 GLB 时回退旧模型）。
+
 ## 未发布 — 联机房间码与 GitHub Pages 发布
 
 联机便捷化（房间码信令 + 手动信令码兜底）与 GitHub Pages 主入口发布落地，对应 [ONLINE_PLAY_DEPLOY_PLAN.md](ONLINE_PLAY_DEPLOY_PLAN.md)。**不改模拟 / 联机 / 回放协议版本号**（`SIM_VERSION` 仍为 3、`NET_PROTOCOL_VERSION` 仍为 3），`VSO2.` / `VSA2.` 手动信令码格式与握手、快照校验逻辑不变。

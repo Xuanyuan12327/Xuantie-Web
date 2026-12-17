@@ -46,7 +46,7 @@ function validMeta(overrides: Partial<GlbAssetMeta> = {}): GlbAssetMeta {
 }
 
 describe('MechRig nodes, sockets & animation states (§10.1/§10.3)', () => {
-  it('all four mechs expose MechRoot and every §10.1 named node', () => {
+  it('all seven mechs expose MechRoot and every §10.1 named node', () => {
     for (const id of MECH_ORDER) {
       const rig = makeRig(id);
       expect(rig.group.name).toBe('MechRoot');
@@ -60,7 +60,7 @@ describe('MechRig nodes, sockets & animation states (§10.1/§10.3)', () => {
       expect(rig.getNode('Missing.Node')).toBeNull();
       rig.dispose();
     }
-  });
+  }, 20000);
 
   it('named node hierarchy chains match the rig structure', () => {
     const rig = makeRig('blade');

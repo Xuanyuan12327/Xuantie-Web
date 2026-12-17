@@ -9,12 +9,15 @@ import { $, setStyle, setText, toggleCls } from '../core/dom';
 import { adPipsView, comboView, odView, panelView, pipStates, pipsView, timerView } from './HudViewModel';
 import type { HudData } from '../../ui';
 
-/** 统一 UI 调色：赤刃紫粉 / 雷炮橙白 / 铁壁蓝黄 / 疾影品红青 */
+/** 统一 UI 调色：赤刃紫粉 / 雷炮橙白 / 铁壁蓝黄 / 疾影品红青 / 猎隼军绿琥珀 / 炽砧朱红电黄 / 荒狼沙金酸绿 */
 export const MECH_COLORS: Record<MechId, [string, string]> = {
   blade: ['#a46bff', '#ff9ade'],
   cannon: ['#ff9a3d', '#fff1d6'],
   tank: ['#49a0ff', '#ffd84d'],
   dash: ['#e055c0', '#7df3ff'],
+  falcon: ['#6fbfa6', '#ffc46b'],
+  anvil: ['#f2633a', '#ffe066'],
+  wolf: ['#d98a4a', '#c8ff5a'],
 };
 
 interface SideEls {

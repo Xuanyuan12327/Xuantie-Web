@@ -14,6 +14,12 @@ export type IconName =
   | 'tank-basic' | 'tank-q' | 'tank-e' | 'tank-r'
   // 疾影 DASH
   | 'dash-basic' | 'dash-q' | 'dash-e' | 'dash-r'
+  // 猎隼 FALCON
+  | 'falcon-basic' | 'falcon-q' | 'falcon-e' | 'falcon-r'
+  // 炽砧 ANVIL
+  | 'anvil-basic' | 'anvil-q' | 'anvil-e' | 'anvil-r'
+  // 荒狼 DIREWOLF
+  | 'wolf-basic' | 'wolf-q' | 'wolf-e' | 'wolf-r'
   // 战斗系统
   | 'overdrive' | 'dash' | 'jump' | 'energy' | 'lock' | 'guard' | 'parry'
   | 'core' | 'console' | 'signal' | 'timer' | 'skull'
@@ -80,6 +86,48 @@ const ICONS: Record<IconName, string> = {
   // 千影乱舞：虚线圈 + 乱刃
   'dash-r':
     '<circle cx="12" cy="12" r="8.5" stroke-dasharray="2.5 3.5"/><path d="M7 7l10 10M17 7L7 17"/><path d="M12 5.5v13"/>',
+
+  // ============ 猎隼 FALCON：军绿琥珀 · 远距狙击 ============
+  // 隼击：准星锁定
+  'falcon-basic':
+    '<circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/>',
+  // 长轨钉射：贯穿钉 + 穿透双轨
+  'falcon-q':
+    '<path d="M3 12h15M14 8l4 4-4 4"/><path d="M8 7v10M16 7v10" opacity=".55"/><circle cx="4" cy="12" r="1.1"/>',
+  // 羽披折跃：羽翼 + 折跃
+  'falcon-e':
+    '<path d="M20 4c-8 1-13 6-15 15 7-1 12-5 14-11"/><path d="M14 8l2-2M10 11l2-2M7 15l2-2"/><path d="M15 18l3 3 3-3"/>',
+  // 天穹贯穿：斜贯长射线
+  'falcon-r':
+    '<path d="M3 20L21 4"/><path d="M15 4h6v6"/><path d="M5 12l3-3M9 16l3-3" opacity=".55"/>',
+
+  // ============ 炽砧 ANVIL：朱红电黄 · 熔炉重装 ============
+  // 熔炉重拳：铁拳
+  'anvil-basic':
+    '<path d="M5 10.5h14v5a4.5 4.5 0 01-4.5 4.5h-5A4.5 4.5 0 015 15.5z"/><path d="M8 10.5V7.5a1.5 1.5 0 013 0v3M11 10.5V6.5a1.5 1.5 0 013 0v4M14 10.5V7.5a1.5 1.5 0 013 0v3"/>',
+  // 八边崩击：八边形冲击
+  'anvil-q':
+    '<path d="M8.5 3.5h7L20.5 8.5v7L15.5 20.5h-7L3.5 15.5v-7z"/><circle cx="12" cy="12" r="2.2"/><path d="M12 6.5v1.8M12 15.7v1.8M6.5 12h1.8M15.7 12h1.8" opacity=".6"/>',
+  // 液压突进：液压活塞前冲
+  'anvil-e':
+    '<path d="M3 12h12M11 8l4 4-4 4"/><path d="M18 7v10M21 9v6"/><path d="M3 8.5v7" opacity=".6"/>',
+  // 定音落锤：落锤砸地 + 震荡
+  'anvil-r':
+    '<rect x="8.5" y="3" width="7" height="4.5" rx="1"/><path d="M12 7.5V12"/><path d="M4 17.5c2.5 2 5.2 3 8 3s5.5-1 8-3"/><path d="M5.5 13l-1.5 1M18.5 13l1.5 1" opacity=".7"/>',
+
+  // ============ 荒狼 DIREWOLF：沙金酸绿 · 游斗刺客 ============
+  // 狼爪：三道爪痕
+  'wolf-basic':
+    '<path d="M5 4c4 4 7 8 9 15"/><path d="M9.5 3c4 4 7 8 9 14"/><path d="M14.5 3.5c3 3.5 5 7 6.5 11"/>',
+  // 狼爪裂袭：三段爪击 + 前冲
+  'wolf-q':
+    '<path d="M5 5c3 2 5 5 6 9"/><path d="M9 4c3 2 5 5 6 9"/><path d="M13 4c2.5 2 4 4 5 7"/><path d="M13 19l5-5-5-5" opacity=".7"/>',
+  // 尾脊横扫：弧形尾扫
+  'wolf-e':
+    '<path d="M5 19c6 1 12-2 15-8"/><path d="M20 11l-1 5-5-1"/><path d="M4 15c3 3 7 4 11 3" opacity=".55"/>',
+  // 月下围猎：残月 + 猎爪
+  'wolf-r':
+    '<path d="M16 4a8 8 0 108 10 6.5 6.5 0 01-8-10z"/><path d="M6 12l2 1.5-1 2.2-2.2-1z" opacity=".7"/>',
 
   // ============ 战斗系统 ============
   'overdrive': '<path d="M13 2.5L5.5 13H11l-1 8.5L18.5 11H13z"/>',
@@ -172,7 +220,8 @@ export function icon(name: IconName, size = 24, opts?: IconOpts | string): strin
 
 /** 某机甲某技能槽对应的图标名。 */
 export function mechSkillIcon(mech: string, slot: 'basic' | 'q' | 'e' | 'r'): IconName {
-  const id = (mech === 'blade' || mech === 'cannon' || mech === 'tank' || mech === 'dash') ? mech : 'blade';
+  const id = (mech === 'blade' || mech === 'cannon' || mech === 'tank' || mech === 'dash'
+    || mech === 'falcon' || mech === 'anvil' || mech === 'wolf') ? mech : 'blade';
   return `${id}-${slot}` as IconName;
 }
 

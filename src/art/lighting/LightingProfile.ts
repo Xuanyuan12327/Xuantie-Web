@@ -6,12 +6,13 @@ import type { GradePreset } from '../types';
  * Global lighting / post budget spec (master plan §5.1 + §3.1 brightness budget).
  *
  * Intensities are calibrated for three.js physically-correct lighting (r155+): the
- * diffuse contribution of a directional light is intensity / π, so the plan's
- * "key 1.7–2.2 / hemi 0.34–0.52" targets (authored against the legacy π-multiplied
- * pipeline) map to key 5–7 / hemi 1.1–1.5 here. Dark-albedo arenas (lava basalt,
- * cyber metal) need the upper end to hit the groundValueRange targets; bright maps
- * (dojo wood / deepsea caustics) stay near 2 / 0.55 and never over-expose.
- *   exposure 1.00–1.05 · bloom threshold 0.78–0.92 · strength 0.30–0.60 · radius 0.40–0.75
+ * diffuse contribution of a directional light is intensity / π. Directional key is
+ * kept at 1.85–5.0 / hemi 0.6–1.6 so white armor (cannon/tank) and bright metals keep
+ * their colour bands instead of clipping to white. Bright maps (dojo wood / deepsea
+ * caustics) stay near 1.85–2.6 / 0.6–0.8.
+ * 对战过曝修正：Bloom 阈值抬高到 0.94–0.95、强度收到 0.17–0.24，只让真正的能量核心
+ * 与灯带轻微泛光，白甲与武器不再过曝。
+ *   exposure 0.98–1.00 · bloom threshold 0.94–0.95 · strength 0.17–0.24 · radius 0.36–0.42
  *   grade: uScan ≤ 0.015 (here 0) · uGrain ≤ 0.02 · uVig 0.10–0.22 · uAberr 0 (pulse-only)
  */
 export interface BloomConfig {
@@ -111,11 +112,11 @@ export const LIGHTING_PROFILES: Record<MapId, LightingProfile> = {
   // ---------------------------------------------------------------- lava: black-red / orange, cool fill, cyan-white rim
   lava: {
     id: 'lava',
-    exposure: 1.05,
-    hemiIntensity: 1.85,
-    keyIntensity: 7.4,
-    fillIntensity: 1.65,
-    rimIntensity: 2.8,
+    exposure: 1.0,
+    hemiIntensity: 1.6,
+    keyIntensity: 5.0,
+    fillIntensity: 1.35,
+    rimIntensity: 1.35,
     ambientPointBudget: 3,
     hazardPointBudget: 4,
     pooledLightBudget: 6,
@@ -130,19 +131,19 @@ export const LIGHTING_PROFILES: Record<MapId, LightingProfile> = {
     keyDir: [10, 21, 12],
     fillDir: [-11, 9, -9],
     rimDir: [-7, 9, -16],
-    envIntensity: 0.85,
+    envIntensity: 0.62,
     shadow: { bias: -0.00035, normalBias: 0.035, topY: 10.5, pad: 3.0 },
-    bloom: { threshold: 0.84, strength: 0.40, radius: 0.55 },
+    bloom: { threshold: 0.94, strength: 0.24, radius: 0.42 },
     grade: {
       saturation: 1.08, contrast: 1.06,
       shadowTint: [0.66, 0.36, 0.36], highlightTint: [1.06, 0.96, 0.84],
       vignette: 0.16, grain: 0.010, scanline: 0, aberration: 0,
-      bloomStrength: 0.40, bloomRadius: 0.55, bloomThreshold: 0.84, exposure: 1.03,
+      bloomStrength: 0.24, bloomRadius: 0.42, bloomThreshold: 0.94, exposure: 0.98,
     },
     ambientPoints: [
-      { nx: -0.86, nz: -0.42, y: 2.6, color: 0xff6a26, intensity: 40, range: 30, decay: 2 },
-      { nx: 0.84, nz: 0.46, y: 2.8, color: 0xff8a3a, intensity: 34, range: 28, decay: 2 },
-      { nx: -0.2, nz: 0.9, y: 3.2, color: 0xffb050, intensity: 28, range: 26, decay: 2 },
+      { nx: -0.86, nz: -0.42, y: 2.6, color: 0xff6a26, intensity: 32, range: 30, decay: 2 },
+      { nx: 0.84, nz: 0.46, y: 2.8, color: 0xff8a3a, intensity: 28, range: 28, decay: 2 },
+      { nx: -0.2, nz: 0.9, y: 3.2, color: 0xffb050, intensity: 22, range: 26, decay: 2 },
     ],
     defaultExtent: [19.5, 19.5],
     teamRim: { ...TEAM_RIM },
@@ -151,11 +152,11 @@ export const LIGHTING_PROFILES: Record<MapId, LightingProfile> = {
   // ---------------------------------------------------------------- deepsea: blue-green / cyan caustics, crisp cool key
   deepsea: {
     id: 'deepsea',
-    exposure: 1.05,
-    hemiIntensity: 0.86,
-    keyIntensity: 3.2,
-    fillIntensity: 0.85,
-    rimIntensity: 1.55,
+    exposure: 1.0,
+    hemiIntensity: 0.8,
+    keyIntensity: 2.6,
+    fillIntensity: 0.78,
+    rimIntensity: 0.95,
     ambientPointBudget: 4,
     hazardPointBudget: 4,
     pooledLightBudget: 6,
@@ -170,20 +171,20 @@ export const LIGHTING_PROFILES: Record<MapId, LightingProfile> = {
     keyDir: [9, 20, 10],
     fillDir: [-11, 10, -9],
     rimDir: [-6, 9, -16],
-    envIntensity: 0.82,
+    envIntensity: 0.62,
     shadow: { bias: -0.00035, normalBias: 0.035, topY: 10.5, pad: 3.0 },
-    bloom: { threshold: 0.86, strength: 0.36, radius: 0.52 },
+    bloom: { threshold: 0.94, strength: 0.20, radius: 0.40 },
     grade: {
       saturation: 1.05, contrast: 1.04,
       shadowTint: [0.52, 0.70, 0.82], highlightTint: [0.90, 1.03, 1.05],
       vignette: 0.17, grain: 0.009, scanline: 0, aberration: 0,
-      bloomStrength: 0.36, bloomRadius: 0.52, bloomThreshold: 0.86, exposure: 1.04,
+      bloomStrength: 0.20, bloomRadius: 0.40, bloomThreshold: 0.94, exposure: 0.99,
     },
     ambientPoints: [
-      { nx: -0.82, nz: -0.84, y: 4.8, color: 0x58d0ff, intensity: 26, range: 28, decay: 2 },
-      { nx: 0.82, nz: 0.84, y: 4.8, color: 0x58d0ff, intensity: 26, range: 28, decay: 2 },
-      { nx: 0.0, nz: -0.92, y: 3.4, color: 0x35b8d8, intensity: 20, range: 24, decay: 2 },
-      { nx: 0.0, nz: 0.92, y: 3.4, color: 0x35b8d8, intensity: 20, range: 24, decay: 2 },
+      { nx: -0.82, nz: -0.84, y: 4.8, color: 0x58d0ff, intensity: 22, range: 28, decay: 2 },
+      { nx: 0.82, nz: 0.84, y: 4.8, color: 0x58d0ff, intensity: 22, range: 28, decay: 2 },
+      { nx: 0.0, nz: -0.92, y: 3.4, color: 0x35b8d8, intensity: 17, range: 24, decay: 2 },
+      { nx: 0.0, nz: 0.92, y: 3.4, color: 0x35b8d8, intensity: 17, range: 24, decay: 2 },
     ],
     defaultExtent: [20, 13],
     teamRim: { ...TEAM_RIM },
@@ -192,11 +193,11 @@ export const LIGHTING_PROFILES: Record<MapId, LightingProfile> = {
   // ---------------------------------------------------------------- cyber: purple-black / magenta + cyan neon (controlled bloom)
   cyber: {
     id: 'cyber',
-    exposure: 1.04,
-    hemiIntensity: 1.55,
-    keyIntensity: 5.8,
-    fillIntensity: 1.35,
-    rimIntensity: 2.3,
+    exposure: 1.0,
+    hemiIntensity: 1.35,
+    keyIntensity: 4.0,
+    fillIntensity: 1.15,
+    rimIntensity: 1.2,
     ambientPointBudget: 3,
     hazardPointBudget: 4,
     pooledLightBudget: 6,
@@ -211,19 +212,19 @@ export const LIGHTING_PROFILES: Record<MapId, LightingProfile> = {
     keyDir: [7, 21, 11],
     fillDir: [-11, 9, -8],
     rimDir: [-6, 9, -16],
-    envIntensity: 0.85,
+    envIntensity: 0.62,
     shadow: { bias: -0.00035, normalBias: 0.035, topY: 10.5, pad: 3.0 },
-    bloom: { threshold: 0.86, strength: 0.42, radius: 0.58 },
+    bloom: { threshold: 0.94, strength: 0.22, radius: 0.42 },
     grade: {
       saturation: 1.08, contrast: 1.05,
       shadowTint: [0.58, 0.46, 0.80], highlightTint: [1.05, 0.92, 1.07],
       vignette: 0.19, grain: 0.011, scanline: 0, aberration: 0,
-      bloomStrength: 0.42, bloomRadius: 0.58, bloomThreshold: 0.86, exposure: 1.02,
+      bloomStrength: 0.22, bloomRadius: 0.42, bloomThreshold: 0.94, exposure: 0.98,
     },
     ambientPoints: [
-      { nx: -0.88, nz: 0.42, y: 3.6, color: 0xff3fd0, intensity: 34, range: 28, decay: 2 },
-      { nx: 0.88, nz: -0.42, y: 3.6, color: 0x3fe6ff, intensity: 34, range: 28, decay: 2 },
-      { nx: 0.0, nz: -0.95, y: 4.2, color: 0x9a52f0, intensity: 22, range: 24, decay: 2 },
+      { nx: -0.88, nz: 0.42, y: 3.6, color: 0xff3fd0, intensity: 28, range: 28, decay: 2 },
+      { nx: 0.88, nz: -0.42, y: 3.6, color: 0x3fe6ff, intensity: 28, range: 28, decay: 2 },
+      { nx: 0.0, nz: -0.95, y: 4.2, color: 0x9a52f0, intensity: 18, range: 24, decay: 2 },
     ],
     defaultExtent: [20.5, 13],
     teamRim: { ...TEAM_RIM },
@@ -232,11 +233,11 @@ export const LIGHTING_PROFILES: Record<MapId, LightingProfile> = {
   // ---------------------------------------------------------------- dojo: warm wood + shoji off-white + sakura, soft key, high bloom threshold
   dojo: {
     id: 'dojo',
-    exposure: 1.05,
-    hemiIntensity: 0.68,
-    keyIntensity: 2.25,
-    fillIntensity: 0.65,
-    rimIntensity: 1.0,
+    exposure: 1.0,
+    hemiIntensity: 0.6,
+    keyIntensity: 1.85,
+    fillIntensity: 0.55,
+    rimIntensity: 0.72,
     ambientPointBudget: 3,
     hazardPointBudget: 3,
     pooledLightBudget: 6,
@@ -251,19 +252,19 @@ export const LIGHTING_PROFILES: Record<MapId, LightingProfile> = {
     keyDir: [9, 21, 11],
     fillDir: [-10, 10, -8],
     rimDir: [-5, 9, -16],
-    envIntensity: 0.66,
+    envIntensity: 0.5,
     shadow: { bias: -0.00035, normalBias: 0.035, topY: 10.5, pad: 3.0 },
-    bloom: { threshold: 0.90, strength: 0.30, radius: 0.45 },
+    bloom: { threshold: 0.95, strength: 0.17, radius: 0.36 },
     grade: {
       saturation: 1.04, contrast: 0.98,
       shadowTint: [0.54, 0.44, 0.50], highlightTint: [1.06, 1.00, 0.92],
       vignette: 0.14, grain: 0.008, scanline: 0, aberration: 0,
-      bloomStrength: 0.30, bloomRadius: 0.45, bloomThreshold: 0.90, exposure: 1.05,
+      bloomStrength: 0.17, bloomRadius: 0.36, bloomThreshold: 0.95, exposure: 0.98,
     },
     ambientPoints: [
-      { nx: -0.82, nz: -0.9, y: 2.4, color: 0xffb35c, intensity: 14, range: 20, decay: 2 },
-      { nx: 0.82, nz: -0.9, y: 2.4, color: 0xffb35c, intensity: 14, range: 20, decay: 2 },
-      { nx: 0.0, nz: 0.92, y: 2.4, color: 0xffa8c8, intensity: 11, range: 18, decay: 2 },
+      { nx: -0.82, nz: -0.9, y: 2.4, color: 0xffb35c, intensity: 12, range: 20, decay: 2 },
+      { nx: 0.82, nz: -0.9, y: 2.4, color: 0xffb35c, intensity: 12, range: 20, decay: 2 },
+      { nx: 0.0, nz: 0.92, y: 2.4, color: 0xffa8c8, intensity: 9, range: 18, decay: 2 },
     ],
     defaultExtent: [20, 12.5],
     teamRim: { ...TEAM_RIM },
