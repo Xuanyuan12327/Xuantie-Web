@@ -300,7 +300,7 @@ async function main() {
         localStorage.setItem('vanta3d_tutorial_done', '1');
       } catch {}`,
     });
-    await s.goto(BASE);
+    await s.goto(`${BASE}?fp=0`);
     await s.waitFor(`typeof __vanta !== 'undefined' && !!__vanta.getState()`, STEP_TIMEOUT, 'boot');
     await s.waitState('title');
     // 显式预载像素字体：font-display:swap 下 HUD 标签首次出现时可能先用回退字体，
