@@ -29,6 +29,6 @@
     "vite": "^6.0.1",
     "vitest": "^3.2.7"
   },
-  "description": "Xuantie-Web / VANTA — a stylized 3D mech arena fighter with vertical combat, local AI, training lab and WebRTC PvP.",
+  "description": "玄铁 — 东方赛博神话 3D 机甲对战游戏，支持第一人称战斗、立体空战、本地 AI、训练场与 WebRTC 联机。",
   "license": "MIT"
 }
