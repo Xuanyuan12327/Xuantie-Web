@@ -159,7 +159,17 @@ class Cdp {
     throw new Error('waitFor timeout: ' + label);
   }
   async waitState(want, ms = 15000) {
-    return this.waitFor(`typeof __vanta !== 'undefined' && __vanta.getState() === ${JSON.stringify(want)}`, ms, 'state=' + want);
+    try {
+      return await this.waitFor(`typeof __vanta !== 'undefined' && __vanta.getState() === ${JSON.stringify(want)}`, ms, 'state=' + want);
+    } catch (e) {
+      let detail = '';
+      try {
+        detail = ` actual=${await this.eval(`typeof __vanta !== 'undefined' ? __vanta.getState() : 'no-api'`)}`;
+        const veil = await this.eval(`(() => { const v = document.querySelector('#arena-loading'); return v ? v.className : 'no-veil'; })()`);
+        detail += ` veil=${JSON.stringify(veil)}`;
+      } catch { /* page gone */ }
+      throw new Error(e.message + detail);
+    }
   }
   async close() {
     try { await this.send('Browser.close'); } catch { /* ignore */ }
@@ -213,6 +223,9 @@ const LAYOUT_PROBE = `(() => {
   const roots = ['#hud', '#screen-title', '#screen-select', '#screen-map', '#screen-result', '#train-panel', '#field-hud', '.field-hud'];
   // Full-screen pointer-events:none layers and stacked bar fills are intentional overlays, not panels.
   const skip = new Set(['hit-dirs', 'p1-ghost', 'p2-ghost', 'p1-hp', 'p2-hp']);
+  // 根选择器可能嵌套（如 #field-hud 位于 #hud 内），同一元素会被多个根重复采集，
+  // 进而在重叠检测里与自己配对；按元素去重。
+  const seenEls = new Set();
   for (const r of roots) {
     const root = document.querySelector(r);
     if (!root) continue;
@@ -220,6 +233,8 @@ const LAYOUT_PROBE = `(() => {
     if (st.display === 'none' || st.visibility === 'hidden') continue;
     const ids = root.querySelectorAll('[id]');
     for (const e of ids) {
+      if (seenEls.has(e)) continue;
+      seenEls.add(e);
       if (skip.has(e.id)) continue;
       const es = getComputedStyle(e);
       if (es.display === 'none' || es.visibility === 'hidden' || +es.opacity === 0) continue;
@@ -279,6 +294,9 @@ async function main() {
     await s.goto(BASE);
     await s.waitFor(`typeof __vanta !== 'undefined' && !!__vanta.getState()`, 30000, 'boot');
     await s.waitState('title', 15000);
+    // 显式预载像素字体：font-display:swap 下 HUD 标签首次出现时可能先用回退字体，
+    // 字宽变化会带动相邻元素位移，造成布局基线跨运行抖动。
+    await s.eval(`document.fonts.load(${JSON.stringify('10px FusionPixel')}, 'P1 0123456789').then(() => document.fonts.ready).catch(() => {})`);
     await sleep(1200);
 
     // A. Audio is armed only after a real user gesture.
@@ -312,7 +330,9 @@ async function main() {
     await s.clickSel('.map-card[data-idx="0"]');
     await s.clickSel('#map-confirm');
     await s.waitFor('(() => { try { const b = __vanta.getBattle(); return !!(b && b.fighters && b.fighters.length === 2 && b.arena); } catch { return false; } })()', 15000, 'battle fields');
-    await s.waitState('vs', 4000);
+    // 冷启动（CI 软渲染 / 着色器并行编译 + HUD 预热）下进入 VS 可能耗时十几秒，
+    // prewarmBattleScene 自身就有 8s 编译兜底，这里给足 30s 而不是 4s。
+    await s.waitState('vs', 30000);
     await s.press('Enter', 'Enter', 13, 60);
     await sleep(300);
     await s.eval('(() => { const b = __vanta.getBattle(); if (b) b.frozen = false; return 1; })()');
@@ -337,6 +357,9 @@ async function main() {
     await s.shot('battle_lava');
 
     // E. HUD layout audit across resolutions.
+    // 像素字体等可能在 HUD 首次显示时才触发加载，先等字体就绪再量布局，避免标签字宽竞态导致基线抖动。
+    await s.eval('document.fonts ? document.fonts.ready : Promise.resolve()');
+    await sleep(500);
     const layouts = [];
     for (const [w, h] of RESOS) {
       await s.setViewport(w, h);
@@ -433,7 +456,9 @@ async function main() {
     writeFileSync(join(OUT, 'layout.json'), JSON.stringify(layouts, null, 2));
     // Dynamic gauges (energy / propulsion / air dash / overdrive / announcer / HP digits) change size
     // with combat state; the layout baseline only pins structural panels so it stays deterministic.
-    const BASELINE_VOLATILE = /^(p[12]-(en|prop|ad|od|hp-text)|announcer|combo|feed|.*-feed)$/;
+    // 名称 / 标签的 x 会随像素字体 swap 的字宽变化（CI 软渲染下字体加载时序不稳定），
+    // 结构几何由面板容器、血条、技能坞等节点保证，文本叶子节点不纳入基线。
+    const BASELINE_VOLATILE = /^(p[12]-(en|prop|ad|od|hp-text|name|tag)|announcer|combo|feed|.*-feed)$/;
     const baselineLayouts = layouts.map((l) => ({
       W: l.W, H: l.H,
       panels: l.panels.filter((p) => !BASELINE_VOLATILE.test(p.id)).map((p) => ({ id: p.id, x: p.x, y: p.y, w: p.w, h: p.h })),
