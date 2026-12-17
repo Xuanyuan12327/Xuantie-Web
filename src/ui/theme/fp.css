@@ -268,15 +268,15 @@ body.fp-mode #fp-crosshair { display: block; }
   position: fixed;
   left: 50%;
   top: 50%;
-  width: 156px;
-  height: 156px;
+  width: 132px;
+  height: 132px;
   z-index: 55;
   pointer-events: none;
   opacity: 0;
   border-radius: 50%;
-  border: 3px solid transparent;
-  border-top-color: rgba(255, 255, 255, 0.92);
-  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.7));
+  border: 2px solid transparent;
+  border-top-color: rgba(255, 255, 255, 0.48);
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.4));
 }
 
 /* ---------- 离屏敌方方位雷达箭头 ---------- */

@@ -483,7 +483,8 @@ export function updateAI(
 
   // ---- guard ----
   if (danger < 0.55 && self.grounded && self.energy > 22 && diff.react < 0.5) {
-    if ((foe.state === 'attack' && dist < 3.6 && Math.abs(dyF) < 2.2 && rng.next() < diff.aggression) || (lowHp && dist < 4.5 && !inp.basic && Math.abs(dyF) < 2.2)) {
+    const startGuard = self.guard ? true : rng.next() < diff.aggression * dt * 11;
+    if ((foe.state === 'attack' && dist < 3.6 && Math.abs(dyF) < 2.2 && startGuard) || (lowHp && dist < 4.5 && !inp.basic && Math.abs(dyF) < 2.2 && (self.guard || rng.next() < dt * 5))) {
       inp.guard = true;
     }
   }
@@ -536,7 +537,7 @@ export function updateAI(
       else if (canQ && dist > 2.5 && dist < 6.8 && level && rnd()) { inp.q = true; used = true; }
       else if (canE && (lowHp || dist < 4) && level && groundFoe && rnd()) { inp.e = true; used = true; }
     }
-    if (used) mem.skillCd = 0.55 / Math.max(0.4, rate);
+    if (used) mem.skillCd = 0.85 / Math.max(0.4, rate);
   }
 
   return inp;

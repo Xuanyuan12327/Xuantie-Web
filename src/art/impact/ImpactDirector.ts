@@ -54,9 +54,9 @@ export const ImpactShader = {
       float dist = length(da);
       vec3 col;
       if (uZoom > 0.0005 || uSplit > 0.0003) {
-        // radial zoom blur toward the impact point + radial chroma split
+        // radial zoom blur toward the impact point + radial chroma split (keeps central aim clear)
         vec2 nd = d / max(1e-4, length(d));
-        float fall = smoothstep(0.015, 0.55, dist);
+        float fall = smoothstep(0.20, 0.70, dist);
         vec3 acc = vec3(0.0);
         float tot = 0.0;
         for (int i = 0; i < 9; i++) {
@@ -87,10 +87,10 @@ export const ImpactShader = {
         float on = step(0.52, rnd);
         float w = 0.12 + 0.5 * hash11(id * 3.7 + tick);
         float l = on * (1.0 - smoothstep(w * 0.5 - 0.08, w * 0.5, abs(fr - 0.5)));
-        float inner = 0.16 + 0.24 * hash11(id * 9.1 + tick * 1.3);
+        float inner = 0.38 + 0.22 * hash11(id * 9.1 + tick * 1.3);
         float m = smoothstep(inner, inner + 0.22, dist);
         lineMask = l * m * uLines;
-        col = mix(col, uLineCol, lineMask * 0.9);
+        col = mix(col, uLineCol, lineMask * 0.46);
       }
 
       // impact frame: two-tone ink + edge lines (positive) / inverted silhouette (negative)
@@ -108,10 +108,10 @@ export const ImpactShader = {
         neg = mix(neg, vec3(1.0), edge * 0.85);
         vec3 ink = mix(pos, neg, uNeg);
         ink = mix(ink, uNeg > 0.5 ? inkc : vec3(1.0), lineMask);
-        col = mix(col, ink, uInk);
+        col = mix(col, ink, uInk * 0.65);
       }
 
-      col += uFlashCol * uFlash;
+      col += uFlashCol * (uFlash * 0.5);
       gl_FragColor = vec4(col, 1.0);
     }`,
 };

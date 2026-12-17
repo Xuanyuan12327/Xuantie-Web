@@ -224,9 +224,9 @@ export interface DiffDef {
 }
 
 export const DIFFS: DiffDef[] = [
-  { name: '新兵', en: 'ROOKIE', desc: '反应较慢，瞄准有偏差，偶尔会踩进机关。适合熟悉操作。', aimErr: 2.4, react: 0.55, aggression: 0.55, dodge: 0.25, skillRate: 0.5 },
-  { name: '精英', en: 'VETERAN', desc: '标准对手：会走位、会闪避范围技并合理使用技能。', aimErr: 1.2, react: 0.3, aggression: 0.78, dodge: 0.55, skillRate: 0.8 },
-  { name: '王牌', en: 'ACE', desc: '极强预判与反应，积极规避威胁并频繁压制。', aimErr: 0.5, react: 0.14, aggression: 0.95, dodge: 0.82, skillRate: 1.1 },
+  { name: '新兵', en: 'ROOKIE', desc: '反应温和，瞄准有明显偏差，适合熟悉第一人称操作。', aimErr: 2.8, react: 0.62, aggression: 0.44, dodge: 0.18, skillRate: 0.4 },
+  { name: '精英', en: 'VETERAN', desc: '标准对手：走位与技能节奏适中，会适时格挡与规避。', aimErr: 1.65, react: 0.38, aggression: 0.62, dodge: 0.4, skillRate: 0.62 },
+  { name: '王牌', en: 'ACE', desc: '敏捷反应与压制走位，更具挑战性但保留破绽窗口。', aimErr: 0.85, react: 0.2, aggression: 0.8, dodge: 0.66, skillRate: 0.88 },
 ];
 
 export const BATTLE_TIME = 99;

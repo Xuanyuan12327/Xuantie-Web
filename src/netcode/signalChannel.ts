@@ -15,12 +15,18 @@
  * 环境变量：`VITE_SIGNAL_URL`（默认同源 `/signal`，末尾斜杠自动去掉）。
  */
 
+import {
+  cloudCloseRoom, cloudCreateRoom, cloudGetRoom, cloudPing,
+  cloudSubmitAnswer, cloudWaitAnswer,
+} from './cloudSignal';
+
 export const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const ROOM_CODE_LENGTH = 4;
 /** 4 位、仅含字符集内字符（无 0/O/1/I） */
 export const ROOM_CODE_RE = /^[A-HJ-NP-Z2-9]{4}$/;
 
 export const DEFAULT_SIGNAL_BASE = '/signal';
+export const CLOUD_SIGNAL_BASE = 'cloud';
 export const SIGNAL_URL_STORAGE_KEY = 'xuantie_signal_url_v1';
 export const DEFAULT_TIMEOUT_MS = 8000;
 export const DEFAULT_POLL_INTERVAL_MS = 1000;
@@ -177,7 +183,23 @@ export function setSignalUrlOverride(url: string): string {
   return clean;
 }
 
-/** 信令服务前缀：运行时覆盖 > `VITE_SIGNAL_URL` > 同源 `/signal`；去掉末尾斜杠。 */
+export function isCloudSignalBase(base: string): boolean {
+  const clean = String(base ?? '').trim().toLowerCase();
+  return clean === CLOUD_SIGNAL_BASE || clean === 'mqtt' || clean.startsWith('wss://') || clean.startsWith('ws://');
+}
+
+function isLocalHostname(host: string): boolean {
+  const h = host.toLowerCase();
+  if (!h || h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]') return true;
+  if (h.startsWith('10.') || h.startsWith('192.168.') || h.startsWith('169.254.')) return true;
+  if (/^172\.(\d+)\./.test(h)) {
+    const n = Number(RegExp.$1);
+    if (n >= 16 && n <= 31) return true;
+  }
+  return false;
+}
+
+/** 信令服务前缀：运行时覆盖 > `VITE_SIGNAL_URL` > 公网静态站自动走云端免部署信令 `cloud` / 本地走 `/signal`。 */
 export function signalBaseUrl(env?: Record<string, string | undefined>): string {
   if (env === undefined) {
     const override = getSignalUrlOverride();
@@ -185,7 +207,11 @@ export function signalBaseUrl(env?: Record<string, string | undefined>): string 
   }
   const source = env ?? readEnv();
   const base = normalizeSignalBaseUrl(String(source.VITE_SIGNAL_URL ?? ''));
-  return base || DEFAULT_SIGNAL_BASE;
+  if (base) return base;
+  if (env === undefined && typeof window !== 'undefined' && window.location && !isLocalHostname(window.location.hostname)) {
+    return CLOUD_SIGNAL_BASE;
+  }
+  return DEFAULT_SIGNAL_BASE;
 }
 
 /** 房间码输入归一化：全角转半角、转大写、剔除字符集外字符、截断到 4 位（用于输入框实时过滤）。 */
@@ -314,8 +340,15 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+function shouldUseCloud(opts: SignalRequestOptions): boolean {
+  if (opts.fetchImpl) return false;
+  const base = normalizeSignalBaseUrl(opts.baseUrl ?? signalBaseUrl());
+  return isCloudSignalBase(base);
+}
+
 /** 房主：提交 offer，换取 4 位房间码。 */
 export async function createRoom(offer: string, opts: SignalRequestOptions = {}): Promise<RoomCreated> {
+  if (shouldUseCloud(opts)) return cloudCreateRoom(offer, opts);
   if (typeof offer !== 'string' || !offer.trim()) {
     throw new SignalError('bad_request', '邀请码为空，无法创建房间');
   }
@@ -328,6 +361,7 @@ export async function createRoom(offer: string, opts: SignalRequestOptions = {})
 
 /** 客机：按房间码查询房间并取回房主 offer。 */
 export async function getRoom(code: string, opts: SignalRequestOptions = {}): Promise<RoomInfo> {
+  if (shouldUseCloud(opts)) return cloudGetRoom(code, opts);
   const clean = assertCode(code);
   const res = await requestJson<{ state?: unknown; offer?: unknown }>('GET', `/room/${clean}`, undefined, opts);
   const state = parseState(res.state);
@@ -343,6 +377,7 @@ export async function submitAnswer(
   answer: string,
   opts: SignalRequestOptions = {},
 ): Promise<RoomState> {
+  if (shouldUseCloud(opts)) return cloudSubmitAnswer(code, answer, opts);
   const clean = assertCode(code);
   if (typeof answer !== 'string' || !answer.trim()) {
     throw new SignalError('bad_request', '应答码为空，无法提交');
@@ -361,6 +396,7 @@ export async function waitAnswer(
   code: string,
   opts: SignalWaitOptions = {},
 ): Promise<AnswerReceived> {
+  if (shouldUseCloud(opts)) return cloudWaitAnswer(code, opts);
   const clean = assertCode(code);
   const now = opts.now ?? Date.now;
   const pollIntervalMs = Math.max(0, opts.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS);
@@ -404,6 +440,7 @@ export async function waitAnswer(
  * false 表示网络失败 / 房间已不存在 / 已过期（都无需重试）。
  */
 export async function closeRoom(code: string, opts: SignalRequestOptions = {}): Promise<boolean> {
+  if (shouldUseCloud(opts)) return cloudCloseRoom(code);
   const clean = normalizeRoomCode(code);
   if (!ROOM_CODE_RE.test(clean)) return false;
   try {
@@ -423,6 +460,7 @@ export interface SignalHealthResult {
 
 /** 探测信令服务器 `/health` 连通性与延迟。 */
 export async function pingSignalServer(opts: SignalRequestOptions = {}): Promise<SignalHealthResult> {
+  if (shouldUseCloud(opts)) return cloudPing(opts);
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   try {
     const res = await requestJson<{ rooms?: unknown }>('GET', '/health', undefined, {

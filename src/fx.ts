@@ -388,6 +388,14 @@ export class FxSystem {
   private dCursor = 0;
   private quadGeo: THREE.PlaneGeometry;
   private qFactor = 1;
+  private fpCamPos: THREE.Vector3 | null = null;
+
+  /** Enable near-camera flash culling in first-person mode so point-blank bursts never white out the lens. */
+  setFpCull(camPos: THREE.Vector3 | null): void {
+    if (!camPos) { this.fpCamPos = null; return; }
+    if (!this.fpCamPos) this.fpCamPos = new THREE.Vector3();
+    this.fpCamPos.copy(camPos);
+  }
 
   constructor() {
     // ---- sparks (additive instanced billboards) ----
@@ -632,6 +640,7 @@ export class FxSystem {
   }
 
   private spawnFlash(x: number, y: number, z: number, color: number, size: number, life: number): void {
+    if (this.fpCamPos && this.fpCamPos.distanceToSquared(_col.set(x, y, z) as unknown as THREE.Vector3) < 4.4) return;
     let slot: FlashItem | null = null;
     for (let k = 0; k < MAX_FLASHES; k++) {
       const i = (this.fCursor + k) % MAX_FLASHES;
@@ -641,10 +650,10 @@ export class FxSystem {
     this.fCursor = (this.fCursor + 1) % MAX_FLASHES;
     slot.active = true; slot.life = life; slot.max = life; slot.size = size;
     slot.mat.color.setHex(color);
-    slot.mat.opacity = 0.55;
+    slot.mat.opacity = 0.34;
     slot.mat.rotation = Math.random() * Math.PI;
     slot.sprite.position.set(x, y, z);
-    slot.sprite.scale.setScalar(size * 0.6);
+    slot.sprite.scale.setScalar(size * 0.42);
     slot.sprite.visible = true;
   }
 

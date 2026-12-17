@@ -11,6 +11,7 @@ import {
   createRoom,
   getRoom,
   isAbortError,
+  isCloudSignalBase,
   isSignalError,
   normalizeRoomCode,
   signalBaseUrl,
@@ -21,6 +22,14 @@ import {
   type SignalFetchInit,
   type SignalResponseLike,
 } from '../src/netcode/signalChannel';
+import {
+  buildConnectPacket,
+  buildPublishPacket,
+  buildSubscribePacket,
+  decodeVarInt,
+  encodeVarInt,
+  parsePackets,
+} from '../src/netcode/cloudSignal';
 import { DEFAULT_STUN_URLS, buildIceServers } from '../src/net';
 import { createSignalServer } from '../scripts/signal-server.mjs';
 
@@ -412,5 +421,48 @@ describe('ICE 配置（E4：STUN 可配置 + 可选 TURN）', () => {
       expect(list.length).toBe(DEFAULT_STUN_URLS.length);
       expect(list.every((s) => s.username === undefined)).toBe(true);
     }
+  });
+});
+
+describe('cloudSignal · MQTT 封包与云端标识', () => {
+  it('isCloudSignalBase 识别 cloud / mqtt / wss://', () => {
+    expect(isCloudSignalBase('cloud')).toBe(true);
+    expect(isCloudSignalBase('mqtt')).toBe(true);
+    expect(isCloudSignalBase('wss://broker.emqx.io:8084/mqtt')).toBe(true);
+    expect(isCloudSignalBase('/signal')).toBe(false);
+    expect(isCloudSignalBase('https://sig.example.com/signal')).toBe(false);
+  });
+
+  it('encodeVarInt / decodeVarInt 支持多字节 SDP 长度', () => {
+    for (const val of [0, 127, 128, 16383, 16384, 3456]) {
+      const enc = Uint8Array.from(encodeVarInt(val));
+      const dec = decodeVarInt(enc, 0);
+      expect(dec).toEqual({ value: val, next: enc.length });
+    }
+  });
+
+  it('buildPublishPacket + parsePackets 完整还原 2KB+ SDP 载荷与分片粘包', () => {
+    const bigSdp = JSON.stringify({ offer: 'VSO2.' + 'A'.repeat(2400), expiresAt: 999999999, nonce: 'n1' });
+    const conn = buildConnectPacket('xt_test');
+    expect(conn[0]).toBe(0x10);
+    const sub = buildSubscribePacket(7, 'xuantie/sig/v1/ABCD/answer');
+    expect(sub[0]).toBe(0x82);
+    const pub = buildPublishPacket('xuantie/sig/v1/ABCD/offer', bigSdp, true);
+    expect(pub[0]).toBe(0x31);
+
+    // 模拟 TCP/WS 分片接收（先收一半再收另一半）
+    const half = Math.floor(pub.length / 2);
+    const first = parsePackets(pub.subarray(0, half));
+    expect(first.packets.length).toBe(0);
+    expect(first.rest.length).toBe(half);
+
+    const combined = new Uint8Array(first.rest.length + (pub.length - half));
+    combined.set(first.rest, 0);
+    combined.set(pub.subarray(half), first.rest.length);
+    const second = parsePackets(combined);
+    expect(second.rest.length).toBe(0);
+    expect(second.packets.length).toBe(1);
+    expect(second.packets[0].topic).toBe('xuantie/sig/v1/ABCD/offer');
+    expect(second.packets[0].payload).toBe(bigSdp);
   });
 });

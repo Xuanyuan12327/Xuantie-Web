@@ -165,7 +165,7 @@ export class HitSparkFx {
     for (let i = 0; i < POOL; i++) {
       const mat = new THREE.SpriteMaterial({
         map: this.tex.star, color: 0xffffff, transparent: true, opacity: 0,
-        blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
+        blending: THREE.AdditiveBlending, depthWrite: false, depthTest: true,
       });
       const sprite = new THREE.Sprite(mat);
       sprite.visible = false;
@@ -219,32 +219,32 @@ export class HitSparkFx {
     const col = new THREE.Color(o.color);
     const hot = col.clone().lerp(new THREE.Color(0xffffff), 0.65);
     if (o.blocked) {
-      this.spawn('shock', x, y, z, 0x9fe6ff, 1.6 + p * 0.5, 0.18, { alpha: 0.85 });
-      this.spawn('star', x, y, z, 0xd8f6ff, 1.1 + p * 0.3, 0.1, { rot: o.screenAngle, spin: 2 });
+      this.spawn('shock', x, y, z, 0x9fe6ff, 1.15 + p * 0.35, 0.14, { alpha: 0.52 });
+      this.spawn('star', x, y, z, 0xd8f6ff, 0.78 + p * 0.2, 0.08, { rot: o.screenAngle, spin: 2, alpha: 0.62 });
       return;
     }
-    // core star (white) + colored halo star, rotated off-axis for a hand-drawn feel
-    this.spawn('star', x, y, z, 0xffffff, (big ? 2.4 : 1.4) * (0.8 + p * 0.25), big ? 0.16 : 0.11, { rot: o.screenAngle + 0.2, spin: 3 });
-    this.spawn('star', x, y, z, col, (big ? 3.6 : 2.0) * (0.8 + p * 0.25), big ? 0.2 : 0.13, { rot: o.screenAngle + Math.PI / 4, spin: -2, alpha: 0.9 });
-    this.spawn('shock', x, y, z, hot, (big ? 3.4 : 2.0) * (0.8 + p * 0.2), big ? 0.24 : 0.16, { alpha: big ? 0.9 : 0.6 });
-    if (big) this.spawn('shock', x, y, z, col, 5.2 * (0.8 + p * 0.2), 0.32, { delay: 0.03, alpha: 0.55 });
+    // core star (white) + colored halo star — kept crisp so target silhouette & crosshair stay readable
+    this.spawn('star', x, y, z, 0xffffff, (big ? 1.35 : 0.85) * (0.8 + p * 0.2), big ? 0.11 : 0.08, { rot: o.screenAngle + 0.2, spin: 3, alpha: 0.78 });
+    this.spawn('star', x, y, z, col, (big ? 1.9 : 1.15) * (0.8 + p * 0.2), big ? 0.14 : 0.1, { rot: o.screenAngle + Math.PI / 4, spin: -2, alpha: 0.62 });
+    this.spawn('shock', x, y, z, hot, (big ? 2.1 : 1.3) * (0.8 + p * 0.18), big ? 0.18 : 0.13, { alpha: big ? 0.48 : 0.36 });
+    if (big) this.spawn('shock', x, y, z, col, 3.0 * (0.8 + p * 0.18), 0.24, { delay: 0.025, alpha: 0.3 });
     // cut streaks across the target
     if (o.edged || big) {
       const a = o.screenAngle + (Math.random() - 0.5) * 0.5;
-      const len = (big ? 5.2 : 3.6) * (0.85 + p * 0.2);
-      this.spawn('cut', x, y, z, hot, len, big ? 0.2 : 0.15, { rot: a, thick: big ? 0.22 : 0.16 });
-      if (o.crit) this.spawn('cut', x, y, z, col, len * 0.9, 0.2, { rot: a + 1.35 + (Math.random() - 0.5) * 0.3, thick: 0.18, delay: 0.035 });
+      const len = (big ? 3.2 : 2.1) * (0.85 + p * 0.18);
+      this.spawn('cut', x, y, z, hot, len, big ? 0.15 : 0.11, { rot: a, thick: big ? 0.13 : 0.09, alpha: 0.72 });
+      if (o.crit) this.spawn('cut', x, y, z, col, len * 0.88, 0.16, { rot: a + 1.35 + (Math.random() - 0.5) * 0.3, thick: 0.11, delay: 0.03, alpha: 0.64 });
     }
     // chips flying along the attack direction
-    const n = Math.round((big ? 7 : 4) * this.qFactor);
+    const n = Math.round((big ? 6 : 3) * this.qFactor);
     const dl = Math.hypot(o.dirX ?? 0, o.dirZ ?? 0);
     const bx = dl > 0.01 ? (o.dirX ?? 0) / dl : 0, bz = dl > 0.01 ? (o.dirZ ?? 0) / dl : 0;
     for (let i = 0; i < n; i++) {
       const sp = 7 + Math.random() * 7 * p;
       // chips spray forward along the attack direction (cone), biased upward
       const yaw = Math.atan2(bz, bx) + (Math.random() - 0.5) * (dl > 0.01 ? 1.8 : Math.PI * 2);
-      this.spawn('chip', x, y, z, i % 2 ? hot : col, 0.7 + Math.random() * 0.5, 0.18 + Math.random() * 0.1, {
-        rot: o.screenAngle, thick: 0.25,
+      this.spawn('chip', x, y, z, i % 2 ? hot : col, 0.55 + Math.random() * 0.4, 0.16 + Math.random() * 0.08, {
+        rot: o.screenAngle, thick: 0.22,
         vx: Math.cos(yaw) * sp * 0.7, vy: (Math.random() * 0.9 + 0.15) * sp * 0.5, vz: Math.sin(yaw) * sp * 0.7,
       });
     }
@@ -253,11 +253,11 @@ export class HitSparkFx {
   /** Big radial burst (KO / ultimate land). */
   burst(x: number, y: number, z: number, color: number, scale = 1): void {
     const col = new THREE.Color(color);
-    this.spawn('star', x, y, z, 0xffffff, 5 * scale, 0.26, { spin: 1.5 });
-    this.spawn('star', x, y, z, col, 7.5 * scale, 0.32, { rot: 0.4, spin: -1 });
-    this.spawn('shock', x, y, z, 0xffffff, 6 * scale, 0.3);
-    this.spawn('shock', x, y, z, col, 9 * scale, 0.45, { delay: 0.05, alpha: 0.7 });
-    for (let i = 0; i < 3; i++) this.spawn('cut', x, y, z, i ? col : 0xffffff, 8 * scale, 0.26, { rot: i * 1.05 + Math.random() * 0.4, thick: 0.14, delay: i * 0.03 });
+    this.spawn('star', x, y, z, 0xffffff, 2.6 * scale, 0.18, { spin: 1.5, alpha: 0.75 });
+    this.spawn('star', x, y, z, col, 3.8 * scale, 0.22, { rot: 0.4, spin: -1, alpha: 0.65 });
+    this.spawn('shock', x, y, z, 0xffffff, 3.4 * scale, 0.22, { alpha: 0.52 });
+    this.spawn('shock', x, y, z, col, 5.0 * scale, 0.32, { delay: 0.04, alpha: 0.4 });
+    for (let i = 0; i < 3; i++) this.spawn('cut', x, y, z, i ? col : 0xffffff, 4.4 * scale, 0.18, { rot: i * 1.05 + Math.random() * 0.4, thick: 0.1, delay: i * 0.025, alpha: 0.68 });
   }
 
   update(dt: number): void {

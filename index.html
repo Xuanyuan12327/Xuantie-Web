@@ -1090,14 +1090,14 @@
         </div>
         <details class="net-manual" id="net-signal-cfg">
           <summary>信令服务器设置 <em>选填 · 跨网直连</em></summary>
-          <p class="net-step">默认同源 <code>/signal</code>；跨网联机时可填入已部署的 HTTPS 信令地址（如 Cloudflare Workers / Render 地址）。</p>
+          <p class="net-step">公网静态站默认自动使用<b>云端公共信令</b>（免部署即用）；若自建信令可填 <code>https://域名/signal</code>（本地填写 <code>cloud</code> 也可直连云端）。</p>
           <div class="net-rule-row">
-            <input type="url" id="net-signal-url" placeholder="https://你的信令域名/signal（留空走默认）" aria-label="自定义信令服务地址" />
+            <input type="text" id="net-signal-url" placeholder="默认自动（公网走云端 / 本地走 /signal），可填 cloud 或 HTTPS 地址" aria-label="自定义信令服务地址" />
             <button class="ghost-btn small" id="net-signal-save">保存</button>
             <button class="ghost-btn small" id="net-signal-test">测速</button>
             <button class="ghost-btn small" id="net-signal-reset">重置</button>
           </div>
-          <div class="net-room-hint" id="net-signal-hint">当前信令服务：/signal</div>
+          <div class="net-room-hint" id="net-signal-hint">当前信令服务：自动</div>
         </details>
         <div class="net-status" id="net-status">未连接</div>
         <div class="modal-foot"><button class="ghost-btn" id="online-close">取消</button></div>

@@ -121,7 +121,7 @@ export class ImpactHud {
     void el.offsetWidth;
     el.classList.add('show', side === 0 ? 'left' : 'right');
     window.clearTimeout(this.cutinTimer);
-    this.cutinTimer = window.setTimeout(() => el.classList.remove('show'), 1050);
+    this.cutinTimer = window.setTimeout(() => el.classList.remove('show'), 760);
   }
 
   /** Per-frame: combo decay + low-quality fallback overlays. */

@@ -17,7 +17,7 @@ import { FirstPersonController } from './camera/FirstPersonController';
 import { BODY_CENTER, MECH_MOBILITY } from './physics/VerticalMovement';
 import { NetSession, type NetRole, SIGNALS, signalLabel } from './net';
 import {
-  closeRoom, createRoom, getRoom, getSignalUrlOverride, isAbortError, isSignalError,
+  closeRoom, createRoom, getRoom, getSignalUrlOverride, isAbortError, isCloudSignalBase, isSignalError,
   normalizeRoomCode, normalizeSignalBaseUrl, pingSignalServer, ROOM_CODE_LENGTH,
   setSignalUrlOverride, signalBaseUrl, submitAnswer, waitAnswer,
 } from './netcode/signalChannel';
@@ -576,6 +576,7 @@ function updateBattleCamera(dt: number): void {
 
 function syncFpView(): void {
   fpCtrl.syncView(battle?.fighters[0], battle?.fighters[1]);
+  if (battle) battle.fx.setFpCull(fpActive() ? camera.position : null);
 }
 
 const projV = new THREE.Vector3();
@@ -929,6 +930,10 @@ function loadNetRuleFromInput(): void {
   ui.setOnlineStatus(`已应用房间规则：${ruleLabel(netRule)}`, 'ok');
 }
 
+function signalLabelFor(base: string): string {
+  return isCloudSignalBase(base) ? '云端公共信令（免部署 · 开箱即用）' : base;
+}
+
 function openOnlineModal(): void {
   closeNet();
   abortSignalFlow();
@@ -936,7 +941,7 @@ function openOnlineModal(): void {
   const qsSignal = normalizeSignalBaseUrl(new URLSearchParams(window.location.search).get('signal') ?? '');
   if (qsSignal) setSignalUrlOverride(qsSignal);
   ui.setSignalConfigUrl(getSignalUrlOverride());
-  ui.setSignalConfigHint(`当前信令服务：${signalBaseUrl()}`, null);
+  ui.setSignalConfigHint(`当前信令服务：${signalLabelFor(signalBaseUrl())}`, null);
   // 房间链接 `?join=CODE`（或 `?room=CODE`）：直接切到加入页并填好码
   const qs = new URLSearchParams(window.location.search);
   const joinCode = normalizeRoomCode(qs.get('join') ?? qs.get('room') ?? '');
@@ -974,17 +979,17 @@ function onNetSignalSave(rawUrl: string): void {
   const clean = setSignalUrlOverride(rawUrl);
   ui.setSignalConfigUrl(clean);
   if (clean) {
-    ui.setSignalConfigHint(`已保存自定义信令服务：${clean}`, 'ok');
+    ui.setSignalConfigHint(`已保存自定义信令服务：${signalLabelFor(clean)}`, 'ok');
     ui.toast('已保存信令服务地址');
   } else {
-    ui.setSignalConfigHint(`已恢复默认信令服务：${signalBaseUrl()}`, null);
+    ui.setSignalConfigHint(`已恢复默认信令服务：${signalLabelFor(signalBaseUrl())}`, null);
     ui.toast('已恢复默认信令服务');
   }
 }
 
 async function onNetSignalTest(rawUrl: string): Promise<void> {
   const candidate = normalizeSignalBaseUrl(rawUrl) || signalBaseUrl();
-  ui.setSignalConfigHint(`正在探测 ${candidate} …`, null);
+  ui.setSignalConfigHint(`正在探测 ${signalLabelFor(candidate)} …`, null);
   const res = await pingSignalServer({ baseUrl: candidate });
   ui.setSignalConfigHint(res.message, res.ok ? 'ok' : 'err');
   ui.toast(res.ok ? `信令连接正常 (${res.latencyMs}ms)` : '信令服务不可达');
@@ -993,7 +998,7 @@ async function onNetSignalTest(rawUrl: string): Promise<void> {
 function onNetSignalReset(): void {
   setSignalUrlOverride('');
   ui.setSignalConfigUrl('');
-  ui.setSignalConfigHint(`已重置为默认信令服务：${signalBaseUrl()}`, null);
+  ui.setSignalConfigHint(`已重置为默认信令服务：${signalLabelFor(signalBaseUrl())}`, null);
   ui.toast('已重置为默认信令服务');
 }
 
@@ -1403,33 +1408,45 @@ function handleImpact(ev: ImpactEvent, isReplay: boolean): void {
   const vw = Math.max(1, window.innerWidth), vh = Math.max(1, window.innerHeight);
   const [px, py] = projectToScreen(ev.x, ev.y, ev.z);
   const u = px / vw, v = 1 - py / vh;
+  const ownIdx = battleCfg?.mode === 'guest' ? 1 : 0;
+  const isSelfVictim = !!battleCfg && ev.targetIdx === ownIdx;
+  const inFp = fpActive();
   let screenAngle = 0;
   if (ev.dirX !== 0 || ev.dirZ !== 0) {
     const [qx, qy] = projectToScreen(ev.x + ev.dirX, ev.y, ev.z + ev.dirZ);
     screenAngle = Math.atan2(py - qy, qx - px);
   }
   if (ev.kind === 'ko') {
-    hitSparks.burst(ev.x, ev.y, ev.z, ev.accent, 1.25);
+    if (!(inFp && isSelfVictim)) hitSparks.burst(ev.x, ev.y, ev.z, ev.accent, 1.0);
     impactDir.ko(u, v, ev.color);
   } else if (ev.kind === 'ult') {
-    hitSparks.burst(ev.x, ev.y, ev.z, ev.color, 0.9);
+    if (!(inFp && ev.attackerIdx === ownIdx)) hitSparks.burst(ev.x, ev.y, ev.z, ev.color, 0.72);
     impactDir.ultimate(u, v, ev.color);
     if (battle && ev.skill && (!isReplay || !replayClean)) {
       const f = battle.fighters[ev.attackerIdx];
       if (f) impactHud.cutIn(ev.attackerIdx === 0 ? 0 : 1, f.mech, f.def.name, ev.skill, ev.color, ev.accent);
     }
   } else if (ev.kind === 'surge') {
-    hitSparks.burst(ev.x, ev.y, ev.z, ev.accent, 0.75);
+    if (!(inFp && ev.attackerIdx === ownIdx)) hitSparks.burst(ev.x, ev.y, ev.z, ev.accent, 0.6);
     impactDir.surge(u, v, ev.accent);
   } else if (ev.kind === 'parry') {
-    hitSparks.hit(ev.x, ev.y, ev.z, {
-      color: 0x9ff4ff, power: 1.4, heavy: true, crit: false, blocked: false,
-      screenAngle, edged: false, dirX: -ev.dirX, dirZ: -ev.dirZ,
-    });
+    if (!inFp) {
+      hitSparks.hit(ev.x, ev.y, ev.z, {
+        color: 0x9ff4ff, power: 1.0, heavy: true, crit: false, blocked: false,
+        screenAngle, edged: false, dirX: -ev.dirX, dirZ: -ev.dirZ,
+      });
+    }
     impactDir.parry(u, v);
+  } else if (inFp && isSelfVictim) {
+    // 第一人称自身受击：跳过糊脸的 3D 火花贴图与强全屏闪烁，改用干净的屏幕边缘方向指示与轻度后处理脉冲
+    impactDir.hit(u, v, {
+      power: Math.min(0.55, ev.power * 0.4), heavy: false, crit: false,
+      blocked: ev.kind === 'block', ult: false, color: ev.accent,
+    });
   } else {
+    const pScale = inFp ? 0.72 : 0.85;
     hitSparks.hit(ev.x, ev.y, ev.z, {
-      color: ev.accent, power: ev.power, heavy: ev.heavy, crit: ev.crit,
+      color: ev.accent, power: ev.power * pScale, heavy: ev.heavy, crit: ev.crit,
       blocked: ev.kind === 'block', screenAngle, edged: ev.edged, dirX: ev.dirX, dirZ: ev.dirZ,
     });
     impactDir.hit(u, v, {
@@ -1437,7 +1454,6 @@ function handleImpact(ev: ImpactEvent, isReplay: boolean): void {
       blocked: ev.kind === 'block', ult: ev.ult, color: ev.accent,
     });
     if (!isReplay && ev.kind === 'hit' && battleCfg) {
-      const ownIdx = battleCfg.mode === 'guest' ? 1 : 0;
       if (ev.attackerIdx === ownIdx) impactHud.comboHit(ev.combo, ev.dmg, ev.accent);
     }
   }
@@ -1481,7 +1497,7 @@ const hooks: BattleHooks = {
     if (Math.hypot(ax - sx, ay - sy) < 1) return;
     ui.hitDir(ang, blocked, heavy);
   },
-  flash: (c, a, d) => { if (ui.getSettings().flash) ui.flash(c, a, d); },
+  flash: (c, a, d) => { if (ui.getSettings().flash) ui.flash(c, Math.min(0.12, a * (fpActive() ? 0.35 : 0.6)), d); },
   cam: (kind, x, z, power) => {
     if (kind === 'parry') camRig.punchIn(Math.min(0.12, 0.09 * power), 0.34);
     else if (kind === 'slam') { camRig.pushDown(Math.min(1, 0.55 * power), 0.4); camRig.punchIn(0.05 * power, 0.3); }

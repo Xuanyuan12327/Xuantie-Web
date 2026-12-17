@@ -141,7 +141,8 @@ export interface FirstPersonDeps {
 }
 
 export class FirstPersonController {
-  enabled = new URLSearchParams(window.location.search).has('fp');
+  enabled = !new URLSearchParams(window.location.search).has('tp')
+    && new URLSearchParams(window.location.search).get('fp') !== '0';
   yaw = 0;
   pitch = 0;
   sens = FP_SENS_DEFAULT;
