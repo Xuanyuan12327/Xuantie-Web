@@ -9,7 +9,6 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { MECHS, MAPS, DIFFS, MECH_ORDER, MAP_ORDER, type MechId, type MapId, type Difficulty } from './config';
 import { Battle, type BattleHooks, type BattleMode, type BattleResult, type RoundInfo, type RoundStartInfo } from './battle';
-import { MechRig, type RigAnim } from './models';
 import { InputManager, emptyInput, type InputState } from './input';
 import { audio } from './audio';
 import { UI, type AppSettings, type Quality, type ResultRow } from './ui';
@@ -17,11 +16,14 @@ import { BattleCameraRig } from './camera/BattleCameraRig';
 import { BODY_CENTER, MECH_MOBILITY } from './physics/VerticalMovement';
 import { NetSession, type NetRole, SIGNALS, signalLabel } from './net';
 import { Menus, esc as escHtml } from './Menus';
+import { TitleStageDirector } from './ui/title/TitleStageDirector';
+import { TitleRosterController } from './ui/title/TitleRosterController';
 import { meta, MetaStore, TITLES, PLATES, type MatchRewards } from './meta/Store';
 import { saveReplay, getReplayEntry, validateReplayData } from './meta/Replays';
 import { PerfMonitor } from './perf/PerfMonitor';
 import { storage } from './io/Storage';
 import { focusTrap } from './ui/core/FocusTrap';
+import { warmHudPaint } from './ui/hud/HudWarmup';
 import { trackAnalytic, trackMatchResult } from './sim/Analytics';
 import { DEFAULT_RULE, normalizeRule, isDefaultRule, ruleLabel, encodeRuleCode, decodeRuleCode, type BattleRule } from './sim/Rules';
 import { PVE_RISKS } from './pve/Pve';
@@ -33,7 +35,6 @@ import { artDirector, setArtQuality } from './art/ArtDirector';
 import { getBiomePost, type BiomePostConfig } from './art/post/GradePresets';
 import { applyBiomeLighting, fitShadowToBounds } from './art/lighting/BiomeLighting';
 import { createBiomeEnvTexture, BIOME_ENV_INTENSITY } from './art/lighting/BiomeEnv';
-import { PetalSystem } from './art/particles/PetalSystem';
 import type { GradePreset } from './art/types';
 import { bootDone, bootFont, bootPaint, bootReveal } from './boot';
 
@@ -211,211 +212,15 @@ function buildPost(q: Quality): void {
 }
 
 // ============================================================
-// Menu 3D backdrop
+// Title 3D hangar stage（M1 首页：TitleStageDirector 替代旧 MenuBackdrop）
 // ============================================================
-class MenuBackdrop {
-  scene = new THREE.Scene();
-  camera: THREE.PerspectiveCamera;
-  private rigs: MechRig[] = [];
-  private t = 0;
-  private sel = -1;
-  private dust: THREE.Points;
-  private petals: PetalSystem | null = null;
-  private halo: THREE.Mesh | null = null;
-  private camPos = new THREE.Vector3(0, 4.2, 17.1);
-  private camLook = new THREE.Vector3(0, 1.55, -0.3);
-  private focusK = 0;
-
-  constructor(aspect: number) {
-    const s = this.scene;
-    s.background = new THREE.Color(0x05070c);
-    s.fog = new THREE.FogExp2(0x05070c, 0.03);
-    s.environment = envTex;
-    s.environmentIntensity = 0.55;
-    this.camera = new THREE.PerspectiveCamera(42, aspect, 0.1, 140);
-    this.camera.position.set(0, 4.3, 15.5);
-
-    s.add(new THREE.HemisphereLight(0x8fa6ff, 0x1a0d0a, 1.15));
-    const key = new THREE.DirectionalLight(0xffffff, 2.3);
-    key.position.set(5, 10, 8);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    key.shadow.camera.left = -10;
-    key.shadow.camera.right = 10;
-    key.shadow.camera.top = 8;
-    key.shadow.camera.bottom = -6;
-    key.shadow.camera.near = 1;
-    key.shadow.camera.far = 32;
-    key.shadow.bias = -0.0006;
-    s.add(key);
-    const amber = new THREE.PointLight(0xff7a2a, 110, 30, 1.6);
-    amber.position.set(-7, 3.4, 5);
-    s.add(amber);
-    const cyan = new THREE.PointLight(0x3fb8ff, 110, 30, 1.6);
-    cyan.position.set(7, 3.4, 5);
-    s.add(cyan);
-
-    const plat = new THREE.Mesh(
-      new THREE.CylinderGeometry(6.6, 7.2, 0.5, 64),
-      new THREE.MeshStandardMaterial({ color: 0x141a26, metalness: 0.85, roughness: 0.36 }),
-    );
-    plat.position.y = -0.25;
-    plat.receiveShadow = true;
-    s.add(plat);
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(6.82, 0.05, 8, 96),
-      new THREE.MeshBasicMaterial({ color: 0xff8a3d }),
-    );
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.03;
-    s.add(ring);
-    const ring2 = new THREE.Mesh(
-      new THREE.TorusGeometry(5.1, 0.032, 8, 96),
-      new THREE.MeshBasicMaterial({ color: 0x49c8ff }),
-    );
-    ring2.rotation.x = Math.PI / 2;
-    ring2.position.y = 0.03;
-    s.add(ring2);
-    const pedestal = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.2, 2.6, 0.24, 40),
-      new THREE.MeshStandardMaterial({ color: 0x1b2333, metalness: 0.8, roughness: 0.4 }),
-    );
-    pedestal.position.y = 0.02;
-    pedestal.receiveShadow = true;
-    s.add(pedestal);
-
-    const grid = new THREE.GridHelper(90, 45, 0x28406a, 0x0f1a2c);
-    grid.position.y = -0.5;
-    const gm = grid.material as THREE.Material;
-    gm.transparent = true;
-    gm.opacity = 0.55;
-    s.add(grid);
-
-    for (let i = 0; i < MECH_ORDER.length; i++) {
-      const def = MECHS[MECH_ORDER[i]];
-      const rig = new MechRig(def, i < 2);
-      const x = (i - 1.5) * 2.75;
-      rig.group.position.set(x, 0, -0.3 - Math.abs(i - 1.5) * 0.42);
-      rig.group.rotation.y = -x * 0.05;
-      rig.setTeam(0);
-      rig.setEnergyBoost(0.25);
-      s.add(rig.group);
-      this.rigs.push(rig);
-    }
-
-    // drifting dust particles
-    const count = 260;
-    const pos = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const r = 7 + Math.random() * 26;
-      pos[i * 3] = Math.cos(a) * r;
-      pos[i * 3 + 1] = Math.random() * 14;
-      pos[i * 3 + 2] = Math.sin(a) * r;
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.dust = new THREE.Points(geo, new THREE.PointsMaterial({
-      color: 0x8fb4ff, size: 0.09, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false,
-    }));
-    s.add(this.dust);
-
-    // GPU pixel petals drifting through the hangar + selection halo under the focused mech
-    const petals = new PetalSystem({ type: 'petal', count: 70, size: 0.27, area: { hw: 13, hd: 9, height: 9.5 } }, { color: 0xffbe8a, seed: 7 });
-    petals.setOpacity(0.85);
-    s.add(petals.group);
-    this.petals = petals;
-    const halo = new THREE.Mesh(
-      new THREE.RingGeometry(1.28, 1.46, 40),
-      new THREE.MeshBasicMaterial({ color: 0xffb060, transparent: true, opacity: 0.5, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }),
-    );
-    halo.rotation.x = -Math.PI / 2;
-    halo.position.y = 0.05;
-    halo.visible = false;
-    s.add(halo);
-    this.halo = halo;
-  }
-
-  setSelected(i: number): void {
-    this.sel = i;
-  }
-
-  setQuality(q: Quality): void {
-    for (const rig of this.rigs) rig.setDetail(q);
-  }
-
-  update(dt: number): void {
-    this.t += dt;
-    const orbit = Math.sin(this.t * 0.12) * 0.34;
-    const focused = this.sel >= 0 && this.sel < this.rigs.length;
-    const fk = Math.min(1, dt * 3.2);
-    this.focusK += ((focused ? 1 : 0) - this.focusK) * fk;
-    const k = this.focusK;
-    // title: wide orbit framing all four mechs; select: push in on the focused showcase mech
-    const rig = focused ? this.rigs[this.sel] : null;
-    const fx = rig ? rig.group.position.x * 0.82 : 0;
-    const fz = rig ? rig.group.position.z - 0.25 : -0.3;
-    const rad = 15.6 + (9.6 - 15.6) * k;
-    const tx = Math.sin(orbit) * rad + fx * k;
-    const tz = Math.cos(orbit) * rad + 1.5 + (3.4 - 1.5) * k;
-    const ty = 4.2 + Math.sin(this.t * 0.23) * 0.3 + (2.35 - 4.2) * k;
-    this.camPos.x += (tx - this.camPos.x) * Math.min(1, dt * 4.5);
-    this.camPos.y += (ty - this.camPos.y) * Math.min(1, dt * 4.5);
-    this.camPos.z += (tz - this.camPos.z) * Math.min(1, dt * 4.5);
-    this.camera.position.copy(this.camPos);
-    const lx = 0 + (fx * 0.96 - 0) * k;
-    const lz = -0.3 + (fz + 0.3) * k;
-    const ly = 1.55 + (1.32 - 1.55) * k;
-    this.camLook.x += (lx - this.camLook.x) * Math.min(1, dt * 4.5);
-    this.camLook.y += (ly - this.camLook.y) * Math.min(1, dt * 4.5);
-    this.camLook.z += (lz - this.camLook.z) * Math.min(1, dt * 4.5);
-    this.camera.lookAt(this.camLook);
-    this.dust.rotation.y += dt * 0.02;
-    if (this.petals) {
-      const wx = Math.sin(this.t * 0.35) * 0.55 + 0.25;
-      const wz = Math.cos(this.t * 0.27) * 0.3;
-      this.petals.tick(this.t, dt, renderer.domElement.height, this.camera.fov, wx, wz);
-    }
-    if (this.halo) {
-      const hi = this.sel >= 0 && this.sel < this.rigs.length ? this.sel : -1;
-      if (hi >= 0) {
-        const rig = this.rigs[hi];
-        this.halo.visible = true;
-        const k = Math.min(1, dt * 10);
-        this.halo.position.x += (rig.group.position.x - this.halo.position.x) * k;
-        this.halo.position.z += (rig.group.position.z - this.halo.position.z) * k;
-        const hm = this.halo.material as THREE.MeshBasicMaterial;
-        hm.opacity = 0.42 + 0.18 * Math.sin(this.t * 4.2);
-        this.halo.scale.setScalar(1 + 0.04 * Math.sin(this.t * 3.1));
-      } else {
-        this.halo.visible = false;
-      }
-    }
-    for (let i = 0; i < this.rigs.length; i++) {
-      const rig = this.rigs[i];
-      const sel = i === this.sel;
-      const targetScale = sel ? 1.16 : 1.0;
-      const s = rig.group.scale.x + (targetScale - rig.group.scale.x) * Math.min(1, dt * 8);
-      rig.group.scale.setScalar(s);
-      const anim: RigAnim = { clip: 'idle', stateT: 0, moveAmt: 0, speed: 0 };
-      rig.update(dt, anim);
-      if (sel) {
-        rig.setFlash(0.1 + 0.05 * Math.sin(this.t * 5));
-        rig.setEnergyBoost(0.45 + 0.2 * Math.sin(this.t * 4.2));
-      } else {
-        rig.setEnergyBoost(0.22);
-      }
-      rig.group.position.y = sel ? 0.04 + Math.sin(this.t * 2.2) * 0.05 : 0;
-    }
-  }
-
-  resize(aspect: number): void {
-    this.camera.aspect = aspect;
-    this.camera.updateProjectionMatrix();
-  }
-}
-
-const menu = new MenuBackdrop(window.innerWidth / window.innerHeight);
+const menu = new TitleStageDirector({
+  aspect: window.innerWidth / window.innerHeight,
+  width: window.innerWidth,
+  height: window.innerHeight,
+  env: envTex,
+  renderer,
+});
 bootDone('menu');
 
 // ============================================================
@@ -638,8 +443,17 @@ function buildMouseInput(idx: number): InputState {
   }
   if (!got) {
     const ap = aimPlanePoint(input.mouseNdcX, input.mouseNdcY, planeY);
+    ndc.set(input.mouseNdcX, input.mouseNdcY);
+    raycaster.setFromCamera(ndc, camera);
+    const o = raycaster.ray.origin, d = raycaster.ray.direction;
+    const hd = Math.hypot(d.x, d.z);
+    const neutral = Math.atan2(planeY - o.y, Math.max(0.5, Math.hypot(f.x - o.x, f.z - o.z)));
+    const elev = Math.atan2(d.y, Math.max(0.0001, hd));
+    const pitch = Math.max(-0.7, Math.min(0.7, elev - neutral));
+    const reach = ap ? Math.max(1.5, Math.min(12, Math.hypot(ap[0] - f.x, ap[1] - f.z))) : 6;
     if (ap) { inp.aimX = ap[0]; inp.aimZ = ap[1]; got = true; }
-    inp.aimY = planeY;
+    else if (hd > 0.001) { inp.aimX = f.x + (d.x / hd) * reach; inp.aimZ = f.z + (d.z / hd) * reach; got = true; }
+    inp.aimY = Math.max(planeY - 8, Math.min(planeY + 8, planeY + Math.tan(pitch) * reach));
   }
   if (!got) {
     inp.aimX = f.x + Math.sin(f.yaw) * 6;
@@ -926,6 +740,12 @@ document.getElementById('result-share')?.addEventListener('click', () => {
   else ui.toast('暂无可分享的战绩');
 });
 
+// 首页机甲切换器（预选同步 3D 舞台；selectedId 作为开始对战时的默认出战机体）
+const titleRoster = new TitleRosterController({
+  stage: menu,
+  onSelect: () => { audio.play('uiMove'); },
+});
+
 function applySettings(s: AppSettings): void {
   audio.setVolumes(s.master, s.music, s.sfx);
   input.setKeymap(s.keymap);
@@ -933,6 +753,10 @@ function applySettings(s: AppSettings): void {
   document.body.classList.toggle('cb-friendly', s.colorblind);
   document.body.classList.remove('dmg-sm', 'dmg-md', 'dmg-lg');
   document.body.classList.add(`dmg-${s.dmgSize}`);
+  document.body.classList.toggle('hud-no-dmg', !s.showDmg);
+  document.body.classList.toggle('hud-debug', s.hudDebug);
+  document.body.style.setProperty('--hud-scale', String(s.hudScale));
+  document.body.style.setProperty('--hud-alpha', String(s.hudAlpha));
   if (battle) {
     battle.setInputBuffer(s.extendBuffer ? 0.45 : 0.3);
     battle.reduceSlowmo = !s.slowmo;
@@ -1039,6 +863,7 @@ function goTitle(): void {
   ui.setPing(null);
   ui.setVignetteLow(false);
   menu.setSelected(-1);
+  titleRoster.refresh();
   audio.startAmbient('menu');
   menus.renderTitleProfile();
   menus.showOnboardCard(!meta.p.tutorial);
@@ -1068,7 +893,7 @@ function startSelect(mode: BattleMode): void {
   destroyBattle();
   selectMode = mode;
   selStep = 0;
-  selP1 = mode === 'guest' ? 'dash' : 'blade';
+  selP1 = mode === 'guest' ? 'dash' : titleRoster.selectedId;
   selP2 = 'cannon';
   hoverMech = selP1;
   selMap = 'lava';
@@ -1466,6 +1291,11 @@ function startBattle(cfg: BattleCfg): void {
   const seq = ++prewarmSeq;
   pendingEnterBattle = true;
   showArenaLoading(true, isReplay ? '正在载入回放…' : '正在载入竞技场…');
+  if (cfg.mode === 'training') {
+    // 训练调试层 / 实验室面板的首次绘制也放到遮罩后面，避免进训练场第一帧集中出管线
+    document.body.classList.add('training-mode');
+    menus.showTrainPanel(true);
+  }
 
   const build = (): void => {
     if (seq !== prewarmSeq) return;
@@ -1496,14 +1326,24 @@ function startBattle(cfg: BattleCfg): void {
     input.clearTransient();
     artDirector.attachEnvironment(battle.arena.environment, cfg.mapId);
     audio.play('uiClick');
-    void prewarmBattleScene().then(() => {
+    const warm = battle;
+    // HUD paint warm-up runs while the WebGL programs link: show the HUD behind the veil,
+    // cycle every transient skin once, then hide it again before the veil lifts.
+    const warmHud = isReplay ? Promise.resolve() : (async (): Promise<void> => {
+      ui.showHud(true);
+      try { await warmHudPaint(); } finally { ui.showHud(false); }
+    })();
+    void Promise.all([prewarmBattleScene(), warmHud]).then(() => {
       if (seq !== prewarmSeq) return;
       // Warm draw behind the veil: uploads geometry/textures and fills the shadow map so the
-      // first VS / battle frames have no first-use GPU stalls.
+      // first VS / battle frames have no first-use GPU stalls. Hidden pools are revealed for
+      // this one draw so their pipelines are created now instead of during the first cast.
       updateBattleCamera(1 / 60);
       activeScene = scene;
       activeCamera = camera;
+      const restoreHidden = warm.revealHiddenForWarmup();
       renderActive();
+      restoreHidden();
       pendingEnterBattle = false;
       showArenaLoading(false);
       enter();
@@ -2193,7 +2033,7 @@ function onResize(): void {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   camRig.setAspect(w / h);
-  menu.resize(w / h);
+  menu.resize(w / h, w, h);
   renderer.setSize(w, h, false);
   if (composer) {
     composer.setSize(w, h);
@@ -2226,6 +2066,10 @@ input.setKeymap(initSettings.keymap);
 camRig.setRoll(initSettings.camRot);
 document.body.classList.toggle('cb-friendly', initSettings.colorblind);
 document.body.classList.add(`dmg-${initSettings.dmgSize}`);
+document.body.classList.toggle('hud-no-dmg', !initSettings.showDmg);
+document.body.classList.toggle('hud-debug', initSettings.hudDebug);
+document.body.style.setProperty('--hud-scale', String(initSettings.hudScale));
+document.body.style.setProperty('--hud-alpha', String(initSettings.hudAlpha));
 activeScene = menu.scene;
 activeCamera = menu.camera;
 buildPost(initSettings.quality);
@@ -2245,6 +2089,8 @@ if (import.meta.env.DEV) {
     getMeta: () => meta,
     getAudio: () => audio,
     getPerf: () => perf,
+    getRenderer: () => renderer,
+    getScene: () => scene,
     getFieldInfo: () => battle?.getFieldInfo() ?? null,
     getPveInfo: () => battle?.getPveInfo() ?? null,
     getTrainingStats: () => battle?.getTrainingStats() ?? null,

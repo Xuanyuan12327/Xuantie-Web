@@ -1,0 +1,183 @@
+/**
+ * TitleRosterController — 首页机甲紧凑切换器与机甲信息面板。
+ *
+ *  - 生成 / 绑定 #title-roster 内的 4 个 `.roster-item`（data-mech="blade|cannon|tank|dash"）；
+ *  - 维护首页预选机甲（默认 blade，index 0），切换时同步：
+ *      左侧机甲信息面板（#title-mech 名称 / 英文名 / 定位 / 描述 / 序号 + 语义色 CSS 变量）
+ *      3D 舞台（TitleStageDirector.setRosterSelection：展示机甲、轮廓光、氛围粒子、地面能量色）；
+ *  - 预选结果通过 `selectedId` 暴露给 main.ts 的 `startSelect()` 作为默认出战机甲；
+ *  - prefers-reduced-motion 下跳过文字切换动效（仅做淡入/明暗变化由 CSS 全局降级处理）。
+ * 注意：动态按钮使用 `data-mech` 而非 `data-action`，避免与 UI 门面静态绑定的 `[data-action]` 冲突。
+ */
+import { MECH_ORDER, type MechId } from '../../config';
+import { TITLE_MECHS, titleMechAt } from './titleContent';
+
+export interface TitleRosterStage {
+  setRosterSelection(index: number): void;
+}
+
+export type RosterSelectSource = 'click' | 'keyboard' | 'init';
+
+export interface TitleRosterOptions {
+  stage: TitleRosterStage;
+  /** 切换机甲后的回调（音效等） */
+  onSelect?: (index: number, id: MechId, source: RosterSelectSource) => void;
+}
+
+function hexToRgba(hex: number, alpha: number): string {
+  const r = (hex >> 16) & 255;
+  const g = (hex >> 8) & 255;
+  const b = hex & 255;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function pad2(n: number): string {
+  return n < 10 ? `0${n}` : String(n);
+}
+
+export class TitleRosterController {
+  private index = 0;
+  private readonly buttons: HTMLButtonElement[] = [];
+  private readonly rosterEl: HTMLElement | null;
+  private readonly mechEl: HTMLElement | null;
+  private readonly stage: TitleRosterStage;
+  private readonly onSelect: TitleRosterOptions['onSelect'];
+  private readonly reducedMq: MediaQueryList | null;
+  private swapTimer: number | null = null;
+
+  constructor(opts: TitleRosterOptions) {
+    this.stage = opts.stage;
+    this.onSelect = opts.onSelect;
+    const hasDom = typeof document !== 'undefined';
+    this.rosterEl = hasDom ? document.getElementById('title-roster') : null;
+    this.mechEl = hasDom ? document.getElementById('title-mech') : null;
+    this.reducedMq = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
+    this.buildRoster();
+    this.apply(false);
+  }
+
+  /** 当前预选机甲下标（默认 0 = blade） */
+  get selectedIndex(): number {
+    return this.index;
+  }
+
+  /** 当前预选机甲 id（供 startSelect 作为默认出战机体） */
+  get selectedId(): MechId {
+    return MECH_ORDER[this.index] ?? 'blade';
+  }
+
+  /** 切换预选机甲：更新面板 + 3D 舞台 + 广播回调 */
+  select(index: number, opts?: { silent?: boolean; source?: RosterSelectSource }): void {
+    const n = TITLE_MECHS.length;
+    if (!n) return;
+    const next = ((index % n) + n) % n;
+    if (next === this.index) return;
+    this.index = next;
+    const source = opts?.source ?? 'click';
+    this.apply(true);
+    this.stage.setRosterSelection(this.index);
+    if (!opts?.silent) this.onSelect?.(this.index, this.selectedId, source);
+  }
+
+  /** 回到首页时重新同步（不触发切换动效与 onSelect） */
+  refresh(): void {
+    this.apply(false);
+    this.stage.setRosterSelection(this.index);
+  }
+
+  private buildRoster(): void {
+    if (!this.rosterEl) return;
+    this.rosterEl.textContent = '';
+    for (const m of TITLE_MECHS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'roster-item';
+      btn.dataset.mech = m.id;
+      btn.setAttribute('aria-pressed', 'false');
+      btn.setAttribute('aria-label', `${m.name} ${m.en}，${m.role}`);
+      btn.style.setProperty('--mc', m.color);
+      btn.style.setProperty('--mc-2', m.accent);
+      btn.style.setProperty('--mc-soft', hexToRgba(m.colorHex, 0.16));
+      btn.style.setProperty('--mc-glow', hexToRgba(m.accentHex, 0.5));
+
+      const swatch = document.createElement('span');
+      swatch.className = 'ri-swatch';
+      swatch.setAttribute('aria-hidden', 'true');
+
+      const text = document.createElement('span');
+      text.className = 'ri-text';
+      const nm = document.createElement('span');
+      nm.className = 'ri-name';
+      nm.textContent = m.name;
+      const en = document.createElement('span');
+      en.className = 'ri-en';
+      en.textContent = m.en;
+      text.append(nm, en);
+
+      const idx = document.createElement('span');
+      idx.className = 'ri-idx';
+      idx.setAttribute('aria-hidden', 'true');
+      idx.textContent = pad2(m.index + 1);
+
+      btn.append(swatch, text, idx);
+      btn.addEventListener('click', () => this.select(m.index, { source: 'click' }));
+      btn.addEventListener('keydown', (ev) => this.onKey(ev, m.index));
+      this.rosterEl.append(btn);
+      this.buttons.push(btn);
+    }
+  }
+
+  private onKey(ev: KeyboardEvent, i: number): void {
+    const n = this.buttons.length;
+    if (n < 2) return;
+    let target = -1;
+    if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') target = (i + 1) % n;
+    else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') target = (i - 1 + n) % n;
+    else if (ev.key === 'Home') target = 0;
+    else if (ev.key === 'End') target = n - 1;
+    if (target < 0) return;
+    ev.preventDefault();
+    this.buttons[target]?.focus();
+    this.select(target, { source: 'keyboard' });
+  }
+
+  private apply(animate: boolean): void {
+    const m = titleMechAt(this.index);
+    for (let i = 0; i < this.buttons.length; i++) {
+      const b = this.buttons[i];
+      const on = i === this.index;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    const el = this.mechEl;
+    if (!el) return;
+    el.dataset.mech = m.id;
+    el.style.setProperty('--mc', m.color);
+    el.style.setProperty('--mc-2', m.accent);
+    el.style.setProperty('--mc-soft', hexToRgba(m.colorHex, 0.14));
+    el.style.setProperty('--mc-glow', hexToRgba(m.accentHex, 0.42));
+    this.setText('title-mech-role', m.role);
+    this.setText('title-mech-idx', pad2(m.index + 1));
+    this.setText('title-mech-name', m.name);
+    this.setText('title-mech-en', m.en);
+    this.setText('title-mech-desc', m.desc);
+    const reduced = !!this.reducedMq?.matches;
+    if (animate && !reduced) {
+      el.classList.remove('is-swap');
+      void el.offsetWidth; // 重启文字切换动效
+      el.classList.add('is-swap');
+      if (this.swapTimer != null) window.clearTimeout(this.swapTimer);
+      this.swapTimer = window.setTimeout(() => {
+        el.classList.remove('is-swap');
+        this.swapTimer = null;
+      }, 420);
+    }
+  }
+
+  private setText(id: string, text: string): void {
+    const node = document.getElementById(id);
+    if (node && node.textContent !== text) node.textContent = text;
+  }
+}

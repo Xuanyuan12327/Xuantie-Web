@@ -226,7 +226,8 @@ export class CombatTrails {
       const holder = new THREE.Group();
       const tilt = new THREE.Group();
       const bank = new THREE.Group();
-      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+      // A valid default arc keeps the pool drawable during the warm-up pass; spawnArc swaps in the real one.
+      const mesh = new THREE.Mesh(arcGeometry(0.3, Math.PI * 0.6).geo, mat);
       mesh.frustumCulled = false;
       mesh.renderOrder = 7;
       bank.add(mesh);

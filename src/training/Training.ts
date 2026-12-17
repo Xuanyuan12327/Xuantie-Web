@@ -48,6 +48,18 @@ export interface TrainingStats {
   basicHits: number;
   skillHits: [number, number, number];
   dashHits: number;
+  /** Air-slam diagnostics (§8.3): attempts, descent/landing hits, whiffs, follow-ups and punishes. */
+  slamAttempts: number;
+  slamDiveHits: number;
+  slamLandHits: number;
+  slamWhiffs: number;
+  slamFollowups: number;
+  slamPunished: number;
+  /** Input-buffer diagnostics: consumed vs expired vs rejected (with reason counts). */
+  bufferConsumed: number;
+  bufferExpired: number;
+  bufferRejected: number;
+  bufferRejectReasons: Record<string, number>;
 }
 
 export function createTrainingStats(): TrainingStats {
@@ -55,6 +67,8 @@ export function createTrainingStats(): TrainingStats {
     totalDealt: 0, lastHit: 0, hits: 0, blockedHits: 0, maxCombo: 0, curCombo: 0, airHits: 0, parries: 0,
     guardBreaks: 0, slams: 0, dpsWindow: [], lastVia: '', lastCrit: false,
     basicHits: 0, skillHits: [0, 0, 0], dashHits: 0,
+    slamAttempts: 0, slamDiveHits: 0, slamLandHits: 0, slamWhiffs: 0, slamFollowups: 0, slamPunished: 0,
+    bufferConsumed: 0, bufferExpired: 0, bufferRejected: 0, bufferRejectReasons: {},
   };
 }
 

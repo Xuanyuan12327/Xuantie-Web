@@ -5,7 +5,7 @@
 import { MECHS, type MechDef, type MechId } from '../../config';
 import { keyLabel, type KeyMap } from '../../input';
 import { $, setStyle, setText, toggleCls } from '../core/dom';
-import { adPipsView, odView, panelView, pipsView, timerView } from './HudViewModel';
+import { adPipsView, comboView, odView, panelView, pipStates, pipsView, timerView } from './HudViewModel';
 import type { HudData } from '../../ui';
 
 /** 统一 UI 调色：赤刃紫粉 / 雷炮橙白 / 铁壁蓝黄 / 疾影品红青 */
@@ -130,9 +130,10 @@ export class PlayerHud {
     }
 
     // ---- 战斗上下文：空中连击 / 锁定 ----
-    const comboOn = h.airCombo >= 2;
-    toggleCls(this.airCombo, 'hidden', !comboOn);
-    if (comboOn) setText(this.airComboN, String(h.airCombo));
+    const combo = comboView(h.airCombo);
+    toggleCls(this.airCombo, 'hidden', !combo.show);
+    toggleCls(this.airCombo, 'hot', combo.show && combo.hot);
+    if (combo.show) setText(this.airComboN, String(h.airCombo));
     toggleCls(this.lockTag, 'hidden', !h.lockOn);
 
     // ---- 计时器 ----
@@ -160,6 +161,7 @@ export class PlayerHud {
     setStyle(side.en, 'width', `${v.enPct.toFixed(1)}%`);
     setStyle(side.prop, 'width', `${v.propPct.toFixed(1)}%`);
     toggleCls(side.root, 'low', v.low);
+    toggleCls(side.root, 'en-low', v.enLow);
     toggleCls(side.root, 'guard', v.guard);
     toggleCls(side.root, 'parry', v.parry);
     toggleCls(side.root, 'broken', v.broken);
@@ -187,7 +189,7 @@ export class PlayerHud {
 
   private renderPips(el: HTMLElement, need: number, won: number, mp: boolean): void {
     let html = '';
-    for (let i = 0; i < need; i++) html += `<i class="rp-pip${i < won ? ' won' : ''}"></i>`;
+    for (const st of pipStates(need, won)) html += `<i class="rp-pip ${st}"></i>`;
     if (mp) html += '<span class="rp-tag">赛点</span>';
     el.innerHTML = html;
     toggleCls(el, 'mp', mp);

@@ -434,7 +434,8 @@ export class SettingsPanel {
   private loadSettings(): AppSettings {
     const def: AppSettings = {
       master: 80, music: 55, sfx: 85, quality: 'high', shake: true, flash: true, camRot: true,
-      colorblind: false, dmgSize: 'md', extendBuffer: false, slowmo: true, keymap: { ...DEFAULT_KEYMAP },
+      colorblind: false, dmgSize: 'md', showDmg: true, hudScale: 1, hudAlpha: 1, hudDebug: false,
+      extendBuffer: false, slowmo: true, keymap: { ...DEFAULT_KEYMAP },
     };
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
@@ -464,6 +465,10 @@ export class SettingsPanel {
         camRot: typeof s.camRot === 'boolean' ? s.camRot : def.camRot,
         colorblind: typeof s.colorblind === 'boolean' ? s.colorblind : def.colorblind,
         dmgSize: s.dmgSize === 'sm' || s.dmgSize === 'md' || s.dmgSize === 'lg' ? s.dmgSize : def.dmgSize,
+        showDmg: typeof s.showDmg === 'boolean' ? s.showDmg : def.showDmg,
+        hudScale: typeof s.hudScale === 'number' ? Math.max(0.8, Math.min(1.2, s.hudScale)) : def.hudScale,
+        hudAlpha: typeof s.hudAlpha === 'number' ? Math.max(0.4, Math.min(1, s.hudAlpha)) : def.hudAlpha,
+        hudDebug: typeof s.hudDebug === 'boolean' ? s.hudDebug : def.hudDebug,
         extendBuffer: typeof s.extendBuffer === 'boolean' ? s.extendBuffer : def.extendBuffer,
         slowmo: typeof s.slowmo === 'boolean' ? s.slowmo : def.slowmo,
         keymap: km,
@@ -499,6 +504,10 @@ export class SettingsPanel {
     segOn('set-camrot', b => (b.dataset.v === '1') === st.camRot);
     segOn('set-colorblind', b => (b.dataset.v === '1') === st.colorblind);
     segOn('set-dmgSize', b => b.dataset.v === st.dmgSize);
+    segOn('set-showdmg', b => (b.dataset.v === '1') === st.showDmg);
+    segOn('set-hudscale', b => Number(b.dataset.v) === st.hudScale);
+    segOn('set-hudalpha', b => Number(b.dataset.v) === st.hudAlpha);
+    segOn('set-huddebug', b => (b.dataset.v === '1') === st.hudDebug);
     segOn('set-buffer', b => (b.dataset.v === '1') === st.extendBuffer);
     segOn('set-slowmo', b => (b.dataset.v === '1') === st.slowmo);
     this.refreshKeyRows();
@@ -582,7 +591,7 @@ export class SettingsPanel {
         this.pushSettings();
       });
     }
-    const boolSeg = (id: string, key: 'shake' | 'flash' | 'camRot' | 'colorblind' | 'extendBuffer' | 'slowmo'): void => {
+    const boolSeg = (id: string, key: 'shake' | 'flash' | 'camRot' | 'colorblind' | 'showDmg' | 'hudDebug' | 'extendBuffer' | 'slowmo'): void => {
       for (const b of $$<HTMLButtonElement>(`#${id} button`)) {
         b.addEventListener('click', () => {
           this.settings[key] = b.dataset.v === '1';
@@ -594,6 +603,8 @@ export class SettingsPanel {
     boolSeg('set-flash', 'flash');
     boolSeg('set-camrot', 'camRot');
     boolSeg('set-colorblind', 'colorblind');
+    boolSeg('set-showdmg', 'showDmg');
+    boolSeg('set-huddebug', 'hudDebug');
     boolSeg('set-buffer', 'extendBuffer');
     boolSeg('set-slowmo', 'slowmo');
     for (const b of $$<HTMLButtonElement>('#set-dmgSize button')) {
@@ -602,6 +613,15 @@ export class SettingsPanel {
         this.settings.dmgSize = v === 'sm' || v === 'lg' ? v : 'md';
         this.pushSettings();
       });
+    }
+    for (const [id, key] of [['set-hudscale', 'hudScale'], ['set-hudalpha', 'hudAlpha']] as const) {
+      for (const b of $$<HTMLButtonElement>(`#${id} button`)) {
+        b.addEventListener('click', () => {
+          const v = Number(b.dataset.v);
+          if (Number.isFinite(v)) this.settings[key] = v;
+          this.pushSettings();
+        });
+      }
     }
     $('set-keys-reset').addEventListener('click', () => {
       this.settings.keymap = { ...DEFAULT_KEYMAP };

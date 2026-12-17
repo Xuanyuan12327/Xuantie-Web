@@ -13,7 +13,14 @@ import {
 } from './physics/VerticalMovement';
 import { supportBelow, currentGround, landingSurface, ceilingBlock, pushOutOfSolids, updraftAt } from './physics/GroundQuery';
 import { isOneWay, isSolid, updateMovingPlatforms, initPlatforms } from './physics/Collider3D';
-import { meleeHits, blastHits, groundAoeHits } from './combat/HitQuery3D';
+import { meleeHits, blastHits, groundAoeHits, downwardMeleeHits } from './combat/HitQuery3D';
+import {
+  SLAM_TUNING, type SlamMech, type SlamTuning,
+  AIM_ASSIST, pickAimAssistTarget, aimAssistTurn, slamTrackAdjust,
+  bufferWindow, canCancel, attackKindFor, hitstopFor, hitstopTimeFor, hitstunDecay,
+  shouldForceSlam, mergeShake, hitSoundFor, shakeFor,
+  type AttackKind, type AttackOutcome,
+} from './combat/CombatTuning';
 import { LandingDecal } from './art/vertical/LandingDecal';
 import { ThrusterFX } from './art/vertical/ThrusterFX';
 import { AerialTrail } from './art/vertical/AerialTrail';
@@ -33,6 +40,9 @@ export type FighterState = 'idle' | 'attack' | 'skill' | 'dash' | 'hurt' | 'dead
 const STATE_LIST: FighterState[] = ['idle', 'attack', 'skill', 'dash', 'hurt', 'dead'];
 
 export type DmgKind = 'normal' | 'crit' | 'block' | 'dot' | 'heal' | 'info';
+
+/** Outcome of a single applyDamage() call. */
+export type DamageResult = 'hit' | 'blocked' | 'parried' | 'miss';
 
 export type GameEvent =
   | { k: 'dmg'; x: number; y: number; z: number; t: string; kind: DmgKind; dx?: number; dz?: number }
@@ -209,6 +219,14 @@ export interface Fighter {
   attackMove: number;
   /** true once this action connected (drives the after-hit cancel ladder) */
   actionHit: boolean;
+  /** true when this action was blocked (drives the after-block cancel policy) */
+  actionBlocked: boolean;
+  /** air-slam per-airtime state */
+  diveUsed: boolean; diveHit: boolean; diveStartT: number; diveTargetId: number; diveBuf: number;
+  /** short early armor granted during slam startup (tank) */
+  slamArmor: number;
+  /** assisted aim point captured at melee startup (first-frame aim assist) */
+  atkAimX: number; atkAimZ: number; atkAssist: boolean;
   /** perfect-parry window remaining on a fresh guard press / post-parry counter bonus */
   parryT: number; parryCounterT: number;
   /** overdrive gauge (0..100), active time, per-round usage flags, ready-pulse timer */
@@ -276,6 +294,9 @@ interface FighterSnap {
   // M1 combat state
   od: number; odt: number; odu: number; bu: number; pt: number; pc: number; gcd: number; am: number;
   bc: number; pa: number; bl: number; gbk: number; aih: number; ek: number;
+  // air-slam state (optional for older/partial snapshots)
+  dvU?: number; dvH?: number; dvT?: number; dvG?: number; dvB?: number; sa?: number; ab?: number;
+  aax?: number; aaz?: number; aas?: number;
 }
 
 interface ProjSnap {
@@ -361,19 +382,54 @@ function isNeutralOrActing(state: FighterState): boolean {
   return state === 'idle' || state === 'attack' || state === 'skill' || state === 'dash';
 }
 
-function makeProjMesh(kind: 'bolt' | 'rail' | 'bomb', color: number): THREE.Object3D {
+interface ProjPoolSlot {
+  mesh: THREE.Group;
+  haloMat: THREE.MeshBasicMaterial;
+  inUse: boolean;
+}
+
+interface AoePoolSlot {
+  group: THREE.Group;
+  fill: THREE.Mesh;
+  ring: THREE.Mesh;
+  matFill: THREE.MeshBasicMaterial;
+  matRing: THREE.MeshBasicMaterial;
+  inUse: boolean;
+}
+
+const PROJ_POOL_SIZE: Record<'bolt' | 'rail' | 'bomb', number> = { bolt: 8, rail: 3, bomb: 6 };
+const AOE_POOL_SIZE = 8;
+
+function createProjMesh(kind: 'bolt' | 'rail' | 'bomb'): { mesh: THREE.Group; haloMat: THREE.MeshBasicMaterial } {
   const g = new THREE.Group();
+  let haloMat: THREE.MeshBasicMaterial;
   if (kind === 'rail') {
     const core = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 2.6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    const halo = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 3.0), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }));
+    haloMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false });
+    const halo = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 3.0), haloMat);
     g.add(core, halo);
   } else {
     const s = kind === 'bomb' ? 1.7 : 1;
     const core = new THREE.Mesh(new THREE.SphereGeometry(0.16 * s, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.36 * s, 12, 10), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+    haloMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.36 * s, 12, 10), haloMat);
     g.add(core, halo);
   }
-  return g;
+  return { mesh: g, haloMat };
+}
+
+function createAoeSlot(): AoePoolSlot {
+  const group = new THREE.Group();
+  const matFill = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide });
+  const fill = new THREE.Mesh(new THREE.CircleGeometry(1, 40), matFill);
+  fill.rotation.x = -Math.PI / 2;
+  fill.position.y = 0.045;
+  const matRing = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1.0, 56), matRing);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.06;
+  group.add(fill, ring);
+  return { group, fill, ring, matFill, matRing, inUse: false };
 }
 
 // ---- breakable obstacle damage stages ----
@@ -437,38 +493,43 @@ function warnTexture(): THREE.CanvasTexture {
   return t;
 }
 
+/** Attached damage-state visuals (crack overlays + warning badge) for maps that do not ship their own. */
+function ensureObstacleFx(o: Obstacle): NonNullable<Obstacle['dmgFx']> {
+  const fx = o.dmgFx ?? (o.dmgFx = { sideMats: [], stage: -1 });
+  if (fx.sideMats.length > 0) return fx;
+  const h = o.height ?? 2.2;
+  const tex = crackTexture();
+  const mk = (pw: number, px: number, pz: number, rotY: number): void => {
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(pw, h * 0.96), mat);
+    m.position.set(px, h * 0.5, pz);
+    m.rotation.y = rotY;
+    o.mesh.add(m);
+    fx.sideMats.push(mat);
+  };
+  mk(o.hw * 1.92, 0, o.hd + 0.02, 0);
+  mk(o.hw * 1.92, 0, -o.hd - 0.02, Math.PI);
+  mk(o.hd * 1.92, o.hw + 0.02, 0, Math.PI / 2);
+  mk(o.hd * 1.92, -o.hw - 0.02, 0, -Math.PI / 2);
+  const sm = new THREE.SpriteMaterial({ map: warnTexture(), transparent: true, opacity: 0, depthWrite: false, depthTest: false });
+  const sp = new THREE.Sprite(sm);
+  sp.position.set(0, h + 0.62, 0);
+  sp.scale.setScalar(0.6);
+  sp.visible = false;
+  sp.renderOrder = 9;
+  o.mesh.add(sp);
+  fx.warn = sp; fx.warnMat = sm;
+  return fx;
+}
+
 /** 4 visual stages for breakables: 完整 ≥75%, 裂纹 ≥50%, 严重破损 ≥25%, 破碎 at 0. */
 function applyObstacleStage(o: Obstacle): void {
   if (!o.breakable || !o.alive) return;
   const ratio = o.hp / o.maxHp;
   const stage = ratio > 0.75 ? 0 : ratio > 0.5 ? 1 : ratio > 0.25 ? 2 : 3;
-  const fx = o.dmgFx ?? (o.dmgFx = { sideMats: [], stage: -1 });
+  const fx = ensureObstacleFx(o);
   if (stage === fx.stage) return;
   fx.stage = stage;
-  const h = o.height ?? 2.2;
-  if (fx.sideMats.length === 0 && stage > 0) {
-    const tex = crackTexture();
-    const mk = (pw: number, px: number, pz: number, rotY: number): void => {
-      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(pw, h * 0.96), mat);
-      m.position.set(px, h * 0.5, pz);
-      m.rotation.y = rotY;
-      o.mesh.add(m);
-      fx.sideMats.push(mat);
-    };
-    mk(o.hw * 1.92, 0, o.hd + 0.02, 0);
-    mk(o.hw * 1.92, 0, -o.hd - 0.02, Math.PI);
-    mk(o.hd * 1.92, o.hw + 0.02, 0, Math.PI / 2);
-    mk(o.hd * 1.92, -o.hw - 0.02, 0, -Math.PI / 2);
-    const sm = new THREE.SpriteMaterial({ map: warnTexture(), transparent: true, opacity: 0, depthWrite: false, depthTest: false });
-    const sp = new THREE.Sprite(sm);
-    sp.position.set(0, h + 0.62, 0);
-    sp.scale.setScalar(0.6);
-    sp.visible = false;
-    sp.renderOrder = 9;
-    o.mesh.add(sp);
-    fx.warn = sp; fx.warnMat = sm;
-  }
   const op = [0, 0.62, 0.86, 1][stage];
   for (const m of fx.sideMats) m.opacity = op;
   if (fx.warn) fx.warn.visible = stage >= 2;
@@ -500,6 +561,8 @@ export class Battle {
   private combatTrails = new CombatTrails();
   private projectiles: Projectile[] = [];
   private aoes: Aoe[] = [];
+  private projPools: Record<'bolt' | 'rail' | 'bomb', ProjPoolSlot[]> = { bolt: [], rail: [], bomb: [] };
+  private aoePool: AoePoolSlot[] = [];
   private nextId = 1;
   private acc = 0;
   private inputs: [InputState, InputState] = [emptyInput(), emptyInput()];
@@ -534,6 +597,11 @@ export class Battle {
   replaySpeed = 1;
   /** input buffer window in seconds (extended by accessibility settings) */
   private bufferT = INPUT_BUFFER;
+  // ---- per-step merged camera shake accumulator (§7.2) ----
+  private shakeAcc = 0;
+  private shakeSum = 0;
+  private shakeCount = 0;
+  private inStep = false;
 
   // ---- training lab ----
   dummyMode: DummyMode = 'stand';
@@ -553,6 +621,12 @@ export class Battle {
   private trainingPlayIdx = 0;
   private trainingPlayStep = 0;
   private trainingSaved: { p1: Record<string, number>; p2: Record<string, number> } | null = null;
+  // training slam diagnostics (player 0): whiff-punish and follow-up tracking
+  private lastSlamWasWhiff = false;
+  private lastSlamWhiffT = -100;
+  private lastSlamPendingFollowup = false;
+  private lastSlamFollowupDone = false;
+  private lastSlamHitT = -100;
   hitboxesOn = false;
   private debugGroup: THREE.Group | null = null;
   private debugFoeRing: THREE.Mesh | null = null;
@@ -639,6 +713,52 @@ export class Battle {
       this.initObjective();
       this.initCtrl();
     }
+    this.prepareRenderWarmup();
+  }
+
+  /**
+   * Pre-create every lazily spawned render object (projectile + AoE pools, breakable crack overlays /
+   * warning badges, sudden-death ring + wall, training debug group) so compileAsync and the warm-up
+   * draw behind the loading veil cover them; no cast allocates geometry/material at runtime.
+   */
+  private prepareRenderWarmup(): void {
+    for (const kind of ['bolt', 'rail', 'bomb'] as const) {
+      const pool = this.projPools[kind];
+      for (let i = 0; i < PROJ_POOL_SIZE[kind]; i++) {
+        const { mesh, haloMat } = createProjMesh(kind);
+        mesh.visible = false;
+        this.projGroup.add(mesh);
+        pool.push({ mesh, haloMat, inUse: false });
+      }
+    }
+    for (let i = 0; i < AOE_POOL_SIZE; i++) {
+      const slot = createAoeSlot();
+      slot.group.visible = false;
+      this.aoeGroup.add(slot.group);
+      this.aoePool.push(slot);
+    }
+    for (const o of this.arena.obstacles) {
+      if (o.breakable) ensureObstacleFx(o);
+    }
+    this.ensureSuddenVisuals();
+    if (this.opts.mode === 'training') this.buildDebugGroup();
+  }
+
+  /**
+   * Temporarily reveal every hidden non-light object under the battle root so one warm-up draw
+   * creates its GPU pipelines, VAOs and uploads its textures behind the loading veil.
+   * Returns a restore callback.
+   */
+  revealHiddenForWarmup(): () => void {
+    const hidden: THREE.Object3D[] = [];
+    this.root.traverse((o) => {
+      if ((o as { isLight?: boolean }).isLight) return;
+      if (!o.visible) {
+        o.visible = true;
+        hidden.push(o);
+      }
+    });
+    return () => { for (const o of hidden) o.visible = false; };
   }
 
   private usesFieldKit(): boolean {
@@ -687,7 +807,10 @@ export class Battle {
       comboStep: 0, comboTimer: 0, basicCd: 0,
       bufBasic: 0, bufDash: 0, bufQ: 0, bufE: 0, bufR: 0, bufJump: 0, bufDown: 0, bufGrab: 0, bufOd: 0,
       prevGuard: false,
-      attackMove: 0, actionHit: false,
+      attackMove: 0, actionHit: false, actionBlocked: false,
+      diveUsed: false, diveHit: false, diveStartT: 0, diveTargetId: -1, diveBuf: 0,
+      slamArmor: 0,
+      atkAimX: idx === 0 ? sp.x + 5 : sp.x - 5, atkAimZ: sp.z, atkAssist: false,
       parryT: 0, parryCounterT: 0,
       od: 0, odT: 0, odUsed: false, burstUsed: false, odReadyT: 0,
       grabCd: 0,
@@ -770,7 +893,7 @@ export class Battle {
       this.inputs[1] = emptyInput();
       this.clearEdges();
       for (const f of this.fighters) {
-        f.bufBasic = 0; f.bufDash = 0; f.bufQ = 0; f.bufE = 0; f.bufR = 0; f.bufJump = 0; f.bufDown = 0; f.bufGrab = 0; f.bufOd = 0;
+        f.bufBasic = 0; f.bufDash = 0; f.bufQ = 0; f.bufE = 0; f.bufR = 0; f.bufJump = 0; f.bufDown = 0; f.bufGrab = 0; f.bufOd = 0; f.diveBuf = 0;
       }
     } else {
       this.inputs[0] = p1Inp;
@@ -895,13 +1018,14 @@ export class Battle {
     'jumpHoldT', 'coyoteT', 'landingT', 'airHitstun', 'launchT', 'prop', 'propDelay',
     'fallSpeedScale', 'dropThroughT', 'comboHits', 'comboTakenT', 'airTechCd', 'jumpPadCd',
     'hp', 'energy', 'stateT', 'attackT', 'attackDur', 'comboStep', 'comboTimer', 'basicCd',
-    'bufBasic', 'bufDash', 'bufQ', 'bufE', 'bufR', 'bufJump', 'bufDown', 'bufGrab', 'bufOd',
+    'bufBasic', 'bufDash', 'bufQ', 'bufE', 'bufR', 'bufJump', 'bufDown', 'bufGrab', 'bufOd', 'diveBuf',
     'attackMove', 'parryT', 'parryCounterT', 'od', 'odT', 'odReadyT', 'grabCd',
     'dashCd', 'invuln', 'slowT', 'slowMul', 'hitFlash', 'castSkill', 'castT', 'castStage',
     'castDirX', 'castDirZ', 'castAimX', 'castAimZ', 'castAimY', 'guardBreakT', 'regenDelay',
     'drT', 'drVal', 'speedT', 'fortT', 'fortPulse', 'dashDirX', 'dashDirZ',
     'aimX', 'aimY', 'aimZ', 'deadT', 'dealt', 'taken', 'dotTick', 'padCd',
     'dmgMul', 'speedMul', 'objBuffT', 'sdTick', 'lastHitByIdx', 'lastHitByT',
+    'diveStartT', 'diveTargetId', 'slamArmor', 'atkAimX', 'atkAimZ',
   ] as const;
 
   /** Deterministic hash of simulation-relevant state (visuals / presentation FX excluded). */
@@ -912,7 +1036,8 @@ export class Battle {
     for (const f of this.fighters) {
       h.str(f.mech).str(f.state);
       h.bool(f.grounded).bool(f.fastFall).bool(f.hovering).bool(f.airDash).bool(f.knockdown)
-        .bool(f.attackHitDone).bool(f.actionHit).bool(f.odUsed).bool(f.burstUsed)
+        .bool(f.attackHitDone).bool(f.actionHit).bool(f.actionBlocked).bool(f.diveUsed).bool(f.diveHit)
+        .bool(f.atkAssist).bool(f.odUsed).bool(f.burstUsed)
         .bool(f.guard).bool(f.prevGuard).bool(f.spinActive).bool(f.alive).bool(f.elite).bool(f.boss);
       const rec = f as unknown as Record<string, unknown>;
       for (const k of Battle.HASH_FIGHTER_NUMS) {
@@ -1045,9 +1170,11 @@ export class Battle {
     f.state = 'idle'; f.stateT = 0;
     f.attackT = 0; f.attackHitDone = false; f.attackDur = 0;
     f.comboStep = 0; f.comboTimer = 0; f.basicCd = 0;
-    f.bufBasic = 0; f.bufDash = 0; f.bufQ = 0; f.bufE = 0; f.bufR = 0; f.bufJump = 0; f.bufDown = 0; f.bufGrab = 0; f.bufOd = 0;
+    f.bufBasic = 0; f.bufDash = 0; f.bufQ = 0; f.bufE = 0; f.bufR = 0; f.bufJump = 0; f.bufDown = 0; f.bufGrab = 0; f.bufOd = 0; f.diveBuf = 0;
     f.prevGuard = false;
-    f.attackMove = 0; f.actionHit = false;
+    f.attackMove = 0; f.actionHit = false; f.actionBlocked = false;
+    f.diveUsed = false; f.diveHit = false; f.diveStartT = 0; f.diveTargetId = -1; f.slamArmor = 0;
+    f.atkAssist = false; f.atkAimX = f.idx === 0 ? sp.x + 5 : sp.x - 5; f.atkAimZ = sp.z;
     f.parryT = 0; f.parryCounterT = 0;
     f.od = 0; f.odT = 0; f.odUsed = false; f.burstUsed = false; f.odReadyT = 0;
     f.grabCd = 0;
@@ -1075,10 +1202,8 @@ export class Battle {
   /** Host/single/local: reset arena, hazards, platforms, breakables and fighters for the next round. */
   private beginNextRound(): void {
     const replay = this.winner === -1;
-    for (const p of this.projectiles) { disposeObject3D(p.mesh); p.mesh.removeFromParent(); }
-    this.projectiles = [];
-    for (const a of this.aoes) { disposeObject3D(a.mesh); a.mesh.removeFromParent(); }
-    this.aoes = [];
+    this.clearProjectiles();
+    this.clearAoes();
     this.nextId = 1;
     this.fx.reset();
     this.decals.reset();
@@ -1091,6 +1216,8 @@ export class Battle {
     this.curveT = 0;
     this.hitstopT = 0;
     this.slowmoT = 0;
+    this.shakeAcc = 0; this.shakeSum = 0; this.shakeCount = 0; this.inStep = false;
+    this.lastSlamWasWhiff = false; this.lastSlamPendingFollowup = false;
     this.resetFieldKit();
     initPlatforms(this.arena.platforms, 0);
     for (const o of this.arena.obstacles) {
@@ -1127,8 +1254,14 @@ export class Battle {
   }
 
   dispose(): void {
-    for (const p of this.projectiles) { disposeObject3D(p.mesh); p.mesh.removeFromParent(); }
-    for (const a of this.aoes) { disposeObject3D(a.mesh); a.mesh.removeFromParent(); }
+    this.projectiles = [];
+    this.aoes = [];
+    for (const kind of ['bolt', 'rail', 'bomb'] as const) {
+      for (const s of this.projPools[kind]) disposeObject3D(s.mesh);
+    }
+    for (const s of this.aoePool) disposeObject3D(s.group);
+    this.projPools = { bolt: [], rail: [], bomb: [] };
+    this.aoePool = [];
     for (const f of this.fighters) f.rig.dispose();
     for (const g of [this.debugGroup, this.objGroup, this.ctrlGroup]) {
       if (g) { disposeObject3D(g); g.removeFromParent(); }
@@ -1150,9 +1283,42 @@ export class Battle {
   // ================= events =================
 
   private emit(ev: GameEvent): void {
+    // same-step shakes are merged into a single impulse emitted once per simulation step
+    if (ev.k === 'shake' && this.inStep) {
+      this.applyShake(ev.m);
+      return;
+    }
     this.consumeEvent(ev);
     if (this.opts.mode === 'host') {
       if (this.pendingEvents.length < 120) this.pendingEvents.push(ev);
+    }
+  }
+
+  private accumulateShake(m: number): void {
+    if (!(m > 0)) return;
+    this.shakeAcc = Math.max(this.shakeAcc, m);
+    this.shakeSum += m;
+    this.shakeCount++;
+  }
+
+  private applyShake(m: number): void {
+    if (this.inStep) {
+      this.accumulateShake(m);
+      return;
+    }
+    this.opts.hooks.shake(m);
+  }
+
+  private flushShake(): void {
+    if (this.shakeCount <= 0) {
+      this.shakeAcc = 0; this.shakeSum = 0;
+      return;
+    }
+    const m = mergeShake(this.shakeAcc, this.shakeSum, this.shakeCount);
+    this.shakeAcc = 0; this.shakeSum = 0; this.shakeCount = 0;
+    if (m > 0) {
+      this.opts.hooks.shake(m);
+      if (this.opts.mode === 'host' && this.pendingEvents.length < 120) this.pendingEvents.push({ k: 'shake', m });
     }
   }
 
@@ -1172,7 +1338,7 @@ export class Battle {
       case 'flashfx': this.fx.flash(ev.x, ev.y, ev.z, ev.c, ev.size, ev.life ?? 0.13, ev.core ?? 0); break;
       case 'lightfx': this.fx.lightFlash(ev.x, ev.y, ev.z, ev.c, ev.i, ev.d ?? 20); break;
       case 'sound': this.opts.hooks.sound(ev.n); break;
-      case 'shake': this.opts.hooks.shake(ev.m); break;
+      case 'shake': this.applyShake(ev.m); break;
       case 'flash': this.opts.hooks.flash(ev.c, ev.a, ev.d); break;
       case 'explode': {
         const ey = ev.y ?? 0;
@@ -1181,7 +1347,7 @@ export class Battle {
           x: ev.x, y: ey, z: ev.z, r: ev.r, power: pw, color: ev.c,
         });
         this.opts.hooks.sound('explosion');
-        this.opts.hooks.shake(0.45 + pw * 0.25);
+        this.applyShake(0.45 + pw * 0.25);
         this.opts.hooks.flash('#ffffff', 0.06 + 0.04 * pw, 0.12);
         this.opts.hooks.cam?.('explode', ev.x, ev.z, pw);
         this.cue('explosion', ev.x, ev.z, { y: ey + 0.8, color: ev.c, power: pw });
@@ -1195,6 +1361,7 @@ export class Battle {
   // ================= simulation =================
 
   private step(dt: number): void {
+    this.inStep = true;
     if (this.over) {
       this.overT += dt;
       for (const f of this.fighters) {
@@ -1203,6 +1370,8 @@ export class Battle {
         this.moveStep(f, f.vx * dt, f.vz * dt);
         if (f.alive) this.moveVertical(f, MECH_MOBILITY[f.mech], dt, { hovered: false, cut: false, justFastFell: false });
       }
+      this.flushShake();
+      this.inStep = false;
       return;
     }
     this.time += dt;
@@ -1238,6 +1407,8 @@ export class Battle {
     if (this.pve) this.updatePve(dt);
 
     if (timed && this.timeLeft <= 0 && !this.over) this.onTimeUp();
+    this.flushShake();
+    this.inStep = false;
   }
 
   private onTimeUp(): void {
@@ -1277,16 +1448,96 @@ export class Battle {
     for (let i = 0; i < 2; i++) {
       const inp = this.inputs[i];
       const f = this.fighters[i];
-      if (inp.basicPress) f.bufBasic = bt;
-      if (inp.dash) f.bufDash = bt;
-      if (inp.q) f.bufQ = bt;
-      if (inp.e) f.bufE = bt;
-      if (inp.r) f.bufR = bt;
-      if (inp.jump) f.bufJump = bt;
-      if (inp.quickFall) f.bufDown = bt;
-      if (inp.interact) f.bufGrab = bt;
-      if (inp.overdrive) f.bufOd = bt;
+      const stunned = f.state === 'hurt' || f.knockdown || !f.alive;
+      if (inp.basicPress) {
+        if (stunned) this.noteBufferRejected(f, 'stunned');
+        else f.bufBasic = bufferWindow('basic', bt);
+      }
+      if (inp.dash) f.bufDash = bufferWindow('dash', bt);
+      if (inp.q) {
+        if (stunned) this.noteBufferRejected(f, 'stunned');
+        else f.bufQ = bufferWindow('skill', bt);
+      }
+      if (inp.e) {
+        if (stunned) this.noteBufferRejected(f, 'stunned');
+        else f.bufE = bufferWindow('skill', bt);
+      }
+      if (inp.r) {
+        if (stunned) this.noteBufferRejected(f, 'stunned');
+        else f.bufR = bufferWindow('skill', bt);
+      }
+      if (inp.jump) f.bufJump = bufferWindow('jump', bt);
+      if (inp.quickFall) f.bufDown = bufferWindow('dive', bt);
+      if (inp.interact) {
+        if (stunned) this.noteBufferRejected(f, 'stunned');
+        else f.bufGrab = bufferWindow('skill', bt);
+      }
+      if (inp.overdrive) f.bufOd = bufferWindow('tech', bt);
+      // dedicated short dive buffer: down + basic (or down edge + basic) while airborne
+      if (f.def.basic.type === 'melee' && !f.grounded && !f.diveUsed && inp.basicPress && (inp.down || inp.quickFall)) {
+        f.diveBuf = bufferWindow('dive', bt);
+      }
     }
+  }
+
+  private noteBufferRejected(f: Fighter, reason: string): void {
+    if (this.opts.mode !== 'training' || f.idx !== 0) return;
+    const st = this.trainingStats;
+    st.bufferRejected++;
+    st.bufferRejectReasons[reason] = (st.bufferRejectReasons[reason] ?? 0) + 1;
+  }
+
+  private noteBufferExpired(f: Fighter): void {
+    if (this.opts.mode === 'training' && f.idx === 0) this.trainingStats.bufferExpired++;
+  }
+
+  private tickBuffer(f: Fighter, cur: number, dt: number): number {
+    if (cur <= 0) return 0;
+    const next = Math.max(0, cur - dt);
+    if (next === 0) this.noteBufferExpired(f);
+    return next;
+  }
+
+  private useBuffer(
+    f: Fighter,
+    field: 'bufBasic' | 'bufDash' | 'bufQ' | 'bufE' | 'bufR' | 'bufJump' | 'bufDown' | 'bufGrab' | 'bufOd' | 'diveBuf',
+  ): void {
+    if (f[field] > 0 && this.opts.mode === 'training' && f.idx === 0) this.trainingStats.bufferConsumed++;
+    f[field] = 0;
+  }
+
+  /** Clear basic/skill/dive buffers on hitstun, knockdown or parry (tech/burst/dash/air-tech buffers survive). */
+  private clearLowPriorityBuffers(f: Fighter, reason: string): void {
+    let cleared = false;
+    const keys: ('bufBasic' | 'bufQ' | 'bufE' | 'bufR' | 'bufDown' | 'bufGrab' | 'diveBuf')[] = [
+      'bufBasic', 'bufQ', 'bufE', 'bufR', 'bufDown', 'bufGrab', 'diveBuf',
+    ];
+    for (const k of keys) {
+      if (f[k] > 0) { f[k] = 0; cleared = true; }
+    }
+    if (cleared) this.noteBufferRejected(f, reason);
+  }
+
+  private clearActionState(f: Fighter): void {
+    f.state = 'idle';
+    f.stateT = 0;
+    f.attackT = 0;
+    f.attackDur = 0;
+    f.attackMove = 0;
+    f.attackHitDone = false;
+    f.actionHit = false;
+    f.actionBlocked = false;
+    f.diveHit = false;
+    f.diveStartT = 0;
+    f.slamArmor = 0;
+    f.spinActive = false;
+    f.atkAssist = false;
+  }
+
+  /** Aim pitch from the 3D aim direction: >0 looking up, <0 looking down. */
+  private aimPitch(f: Fighter): number {
+    const [, ady] = this.aimDir3(f);
+    return Math.max(-1, Math.min(1, Math.asin(Math.max(-1, Math.min(1, ady)))));
   }
 
   private aimDir(f: Fighter): [number, number] {
@@ -1334,15 +1585,18 @@ export class Battle {
     f.invuln = Math.max(0, f.invuln - dt);
     f.guardBreakT = Math.max(0, f.guardBreakT - dt);
     f.comboTimer = Math.max(0, f.comboTimer - dt);
-    if (f.bufBasic > 0 && f.state !== 'attack' && f.state !== 'hurt') f.bufBasic = Math.max(0, f.bufBasic - dt);
-    if (f.bufDash > 0) f.bufDash = Math.max(0, f.bufDash - dt);
-    if (f.bufQ > 0) f.bufQ = Math.max(0, f.bufQ - dt);
-    if (f.bufE > 0) f.bufE = Math.max(0, f.bufE - dt);
-    if (f.bufR > 0) f.bufR = Math.max(0, f.bufR - dt);
-    if (f.bufJump > 0) f.bufJump = Math.max(0, f.bufJump - dt);
-    if (f.bufDown > 0) f.bufDown = Math.max(0, f.bufDown - dt);
-    if (f.bufGrab > 0) f.bufGrab = Math.max(0, f.bufGrab - dt);
-    if (f.bufOd > 0) f.bufOd = Math.max(0, f.bufOd - dt);
+    // all buffers decay every step (including during attack/whiff recovery) so stale presses expire
+    f.bufBasic = this.tickBuffer(f, f.bufBasic, dt);
+    f.bufDash = this.tickBuffer(f, f.bufDash, dt);
+    f.bufQ = this.tickBuffer(f, f.bufQ, dt);
+    f.bufE = this.tickBuffer(f, f.bufE, dt);
+    f.bufR = this.tickBuffer(f, f.bufR, dt);
+    f.bufJump = this.tickBuffer(f, f.bufJump, dt);
+    f.bufDown = this.tickBuffer(f, f.bufDown, dt);
+    f.bufGrab = this.tickBuffer(f, f.bufGrab, dt);
+    f.bufOd = this.tickBuffer(f, f.bufOd, dt);
+    f.diveBuf = this.tickBuffer(f, f.diveBuf, dt);
+    if (f.slamArmor > 0) f.slamArmor = Math.max(0, f.slamArmor - dt);
     if (f.grabCd > 0) f.grabCd = Math.max(0, f.grabCd - dt);
     if (f.parryT > 0) f.parryT = Math.max(0, f.parryT - dt);
     if (f.parryCounterT > 0) f.parryCounterT = Math.max(0, f.parryCounterT - dt);
@@ -1394,10 +1648,10 @@ export class Battle {
     // ---- overdrive / combo burst (once per round each) ----
     if (inp.overdrive || f.bufOd > 0) {
       if ((f.state === 'hurt' || f.airHitstun > 0) && !f.burstUsed && f.od >= OD_BURST_COST) {
-        f.bufOd = 0;
+        this.useBuffer(f, 'bufOd');
         this.comboBurst(f);
       } else if (f.od >= OD_MAX && f.odT <= 0 && !f.odUsed) {
-        f.bufOd = 0;
+        this.useBuffer(f, 'bufOd');
         this.activateOverdrive(f);
       }
     }
@@ -1420,17 +1674,20 @@ export class Battle {
           f.coyoteT = 0;
           f.dropThroughT = 0.28;
           f.jumpHoldT = 0;
-          f.bufJump = 0; f.bufDown = 0;
+          this.useBuffer(f, 'bufJump'); this.useBuffer(f, 'bufDown');
           this.emit({ k: 'sound', n: 'land' });
         } else {
+          this.useBuffer(f, 'bufJump');
           this.doJump(f, mob);
         }
       } else if (f.state === 'idle' && f.landingT <= 0 && !f.grounded && f.jumpCount >= 1 && f.jumpCount <= mob.airJumps && f.prop >= mob.airJumpCost) {
+        this.useBuffer(f, 'bufJump');
         this.doAirJump(f, mob);
       } else if (!f.grounded && f.state === 'hurt' && f.airTechCd <= 0 && f.prop >= 8) {
-        // air tech: break out of hitstun with a small hop
+        // air tech: break out of hitstun with a small hop (also clears the per-airtime slam lock)
         f.state = 'idle'; f.stateT = 0;
         f.airHitstun = 0; f.launchT = 0; f.knockdown = false;
+        f.diveUsed = false; f.diveHit = false; f.diveStartT = 0; f.diveTargetId = -1; f.slamArmor = 0;
         f.vy = Math.max(f.vy, 3.6);
         f.vx *= 0.4; f.vz *= 0.4;
         f.invuln = Math.max(f.invuln, 0.24);
@@ -1439,7 +1696,7 @@ export class Battle {
         f.propDelay = PROP_REGEN_DELAY;
         f.jumpHoldT = 0; f.fastFall = false; f.hovering = false;
         if (f.jumpCount === 0) f.jumpCount = 1;
-        f.bufJump = 0;
+        this.useBuffer(f, 'bufJump');
         this.emit({ k: 'ring', x: f.x, z: f.z, y: f.y + 0.06, c: 0xffffff, r0: 0.3, r1: 1.6, life: 0.22 });
         this.emit({ k: 'burst', x: f.x, y: f.y + 1.0, z: f.z, c: f.def.accent, n: 8, sp: 3, life: 0.3, sz: 0.14, g: 0 });
         this.emit({ k: 'sound', n: 'airJump' });
@@ -1458,7 +1715,7 @@ export class Battle {
       vres = integrateVertical(f, mob, { jumpHeld: inp.jumpHeld, quickFall }, dt);
     }
     if (vres.justFastFell) {
-      f.bufDown = 0;
+      this.useBuffer(f, 'bufDown');
       this.thrusters.puff(f.x, f.y + 0.5, f.z, f.def.accent, 4, 2.2, 0);
       this.emit({ k: 'sound', n: 'dash' });
     }
@@ -1476,9 +1733,10 @@ export class Battle {
       f.fastFall = false;
     }
 
-    // knock velocity
+    // knock velocity (slam dive keeps its launch momentum for controllable travel)
     const airKnock = !f.grounded && (f.airHitstun > 0 || f.launchT > 0);
-    const damp = airKnock ? 1.8 : 7;
+    const slamFlight = f.state === 'attack' && f.attackMove === 2;
+    const damp = slamFlight ? 2 : airKnock ? 1.8 : 7;
     f.vx *= Math.exp(-damp * dt); f.vz *= Math.exp(-damp * dt);
     this.moveStep(f, f.vx * dt, f.vz * dt);
 
@@ -1507,7 +1765,7 @@ export class Battle {
     // ---- movement in allowed states ----
     let moveScale = 0;
     if (f.state === 'idle') moveScale = f.guard ? (f.mech === 'tank' ? 0.55 : 0.42) : 1;
-    else if (f.state === 'attack') moveScale = 0.3;
+    else if (f.state === 'attack') moveScale = f.attackMove === 2 ? 0 : 0.3;
     else if (f.state === 'skill' && f.mech === 'blade' && f.castSkill === 2) moveScale = 0.65;
     if (moveScale > 0) {
       const ml = Math.hypot(inp.mx, inp.mz);
@@ -1555,24 +1813,60 @@ export class Battle {
     } else if (f.state === 'attack') {
       f.guard = false;
       this.updateAttack(f, dt);
-      if (f.state === 'attack' && f.attackMove === 0 && f.def.basic.type === 'melee' && f.actionHit && f.attackT >= f.def.basic.windup + 0.05) {
-        // after-hit cancel ladder: dash > jump > next basic
+      if (f.state === 'attack' && f.attackMove === 2) {
+        // dash mech: cancel slam recovery with a dash for escape / repositioning
+        const t = SLAM_TUNING[f.mech as SlamMech];
+        const since = f.diveHit && f.diveStartT >= 0 ? f.attackT - f.diveStartT : 0;
         const wantDash = inp.dash || f.bufDash > 0;
-        if (wantDash && f.dashCd <= 0 && this.canDash(f, mob)) {
-          f.bufDash = 0;
+        if (t && t.airDashCancel && f.diveHit && since >= 0.02 && wantDash && f.dashCd <= 0 && this.canDash(f, mob)) {
+          this.useBuffer(f, 'bufDash');
+          this.clearActionState(f);
+          if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('dash_cancel');
+          this.startDash(f, inp, mob);
+        }
+      } else if (f.state === 'attack' && f.attackMove === 0 && f.def.basic.type === 'melee') {
+        // shared cancel matrix: dash > skill > dive > jump > next basic (hit / block / whiff windows)
+        const kind: AttackKind = attackKindFor(f.mech, f.mech === 'blade' && f.comboStep === 2);
+        const outcome: AttackOutcome = f.actionHit ? 'hit' : f.actionBlocked ? 'block' : 'whiff';
+        const wantDash = inp.dash || f.bufDash > 0;
+        const wantQ = inp.q || f.bufQ > 0;
+        const wantE = inp.e || f.bufE > 0;
+        const wantR = inp.r || f.bufR > 0;
+        const skillIdx = wantR && f.skills[2] <= 0 ? 2 : wantE && f.skills[1] <= 0 ? 1 : wantQ && f.skills[0] <= 0 ? 0 : -1;
+        const diveHeld = inp.down || inp.quickFall || f.diveBuf > 0 || f.bufDown > 0;
+        const divePressed = f.diveBuf > 0 || (outcome === 'hit' && (inp.basicPress || f.bufBasic > 0));
+        const wantDive = !f.grounded && !f.diveUsed && diveHeld && divePressed;
+        const wantJump = inp.jump || f.bufJump > 0;
+        const canGroundJump = f.grounded && f.jumpCount === 0;
+        const canAirJump = !f.grounded && f.jumpCount >= 1 && f.jumpCount <= mob.airJumps && f.prop >= mob.airJumpCost;
+        if (wantDash && canCancel(kind, outcome, 'dash', f.attackT) && f.dashCd <= 0 && this.canDash(f, mob)) {
+          this.useBuffer(f, 'bufDash');
           f.comboTimer = 0.95;
           if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('dash_cancel');
           this.startDash(f, inp, mob);
-        } else if ((inp.jump || f.bufJump > 0) && f.attackT >= f.def.basic.windup + 0.07) {
+        } else if (skillIdx >= 0 && canCancel(kind, outcome, 'skill', f.attackT)) {
+          if (skillIdx === 0) this.useBuffer(f, 'bufQ'); else if (skillIdx === 1) this.useBuffer(f, 'bufE'); else this.useBuffer(f, 'bufR');
+          this.clearActionState(f);
+          this.startSkill(f, skillIdx);
+        } else if (wantDive && canCancel(kind, outcome, 'dive', f.attackT)) {
+          this.useBuffer(f, 'diveBuf');
+          this.useBuffer(f, 'bufBasic');
+          this.clearActionState(f);
+          this.startSlam(f);
+        } else if (wantJump && canCancel(kind, outcome, 'jump', f.attackT) && (canGroundJump || canAirJump)) {
+          // jump cancel clears every residual attack flag before takeoff
           if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('jump_cancel');
-          if (f.grounded && f.jumpCount === 0) {
+          this.useBuffer(f, 'bufJump');
+          if (canGroundJump) {
             f.comboTimer = 0.95;
+            this.clearActionState(f);
             this.doJump(f, mob);
-          } else if (!f.grounded && f.jumpCount >= 1 && f.jumpCount <= mob.airJumps && f.prop >= mob.airJumpCost) {
+          } else {
+            this.clearActionState(f);
             this.doAirJump(f, mob);
           }
-        } else if ((inp.basicPress || f.bufBasic > 0) && f.attackT >= f.def.basic.windup + 0.09) {
-          f.bufBasic = 0;
+        } else if ((inp.basicPress || f.bufBasic > 0) && canCancel(kind, outcome, 'next', f.attackT)) {
+          this.useBuffer(f, 'bufBasic');
           f.basicCd = 0;
           this.startAttack(f);
         }
@@ -1580,46 +1874,64 @@ export class Battle {
     } else if (f.state === 'skill') {
       f.guard = false;
       this.updateSkill(f, dt);
-      if (f.state === 'skill' && f.actionHit && f.castT >= 0.1 && f.castSkill !== 2) {
-        // after-hit cancels for non-ultimate skills: dash > jump
+      if (f.state === 'skill' && f.castSkill !== 2) {
+        // non-ultimate skill cancels: hit allows one dash/jump follow-up; block/whiff only dash
+        const outcome: AttackOutcome = f.actionHit ? 'hit' : f.actionBlocked ? 'block' : 'whiff';
         const wantDash = inp.dash || f.bufDash > 0;
-        if (wantDash && f.dashCd <= 0 && this.canDash(f, mob)) {
-          f.bufDash = 0;
+        if (wantDash && canCancel('skill', outcome, 'dash', f.castT) && f.dashCd <= 0 && this.canDash(f, mob)) {
+          this.useBuffer(f, 'bufDash');
           this.endSkill(f);
           if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('dash_cancel');
           this.startDash(f, inp, mob);
-        } else if (inp.jump || f.bufJump > 0) {
-          if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('jump_cancel');
+        } else if (outcome === 'hit' && canCancel('skill', 'hit', 'jump', f.castT) && (inp.jump || f.bufJump > 0)) {
           if (f.grounded && f.jumpCount === 0) {
+            if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('jump_cancel');
+            this.useBuffer(f, 'bufJump');
             this.endSkill(f);
+            this.clearActionState(f);
             this.doJump(f, mob);
           } else if (!f.grounded && f.jumpCount >= 1 && f.jumpCount <= mob.airJumps && f.prop >= mob.airJumpCost) {
+            if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('jump_cancel');
+            this.useBuffer(f, 'bufJump');
             this.endSkill(f);
+            this.clearActionState(f);
             this.doAirJump(f, mob);
           }
         }
       }
     } else {
-      // idle actions: dash > skills > grab > basic (air slam when holding down / quickFall)
+      // idle actions: dash > skills > grab > air slam / basic
       const wantDash = inp.dash || f.bufDash > 0;
       const wantQ = inp.q || f.bufQ > 0;
       const wantE = inp.e || f.bufE > 0;
       const wantR = inp.r || f.bufR > 0;
       const wantGrab = inp.interact || f.bufGrab > 0;
       if (wantDash && f.dashCd <= 0 && this.canDash(f, mob)) {
-        f.bufDash = 0;
+        this.useBuffer(f, 'bufDash');
         this.startDash(f, inp, mob);
-      } else if ((wantQ && f.skills[0] <= 0) || (wantE && f.skills[1] <= 0) || (wantR && f.skills[2] <= 0)) {
-        const idx = wantR && f.skills[2] <= 0 ? 2 : wantE && f.skills[1] <= 0 ? 1 : 0;
-        if (idx === 0) f.bufQ = 0; else if (idx === 1) f.bufE = 0; else f.bufR = 0;
-        this.startSkill(f, idx);
+      } else if (this.tryStartSkill(f, wantQ, wantE, wantR)) {
+        // skill started (buffers consumed inside tryStartSkill)
       } else if (wantGrab && f.grounded && f.landingT <= 0 && f.grabCd <= 0) {
-        f.bufGrab = 0;
+        this.useBuffer(f, 'bufGrab');
         this.startGrab(f);
-      } else if (f.landingT <= 0 && (inp.basic || inp.basicPress || f.bufBasic > 0) && f.basicCd <= 0) {
-        f.bufBasic = 0;
-        if (!f.grounded && (inp.down || inp.quickFall) && f.def.basic.type === 'melee') this.startSlam(f);
-        else this.startAttack(f);
+      } else if (f.landingT <= 0 && f.basicCd <= 0 && (inp.basic || inp.basicPress || f.bufBasic > 0 || f.diveBuf > 0)) {
+        const melee = f.def.basic.type === 'melee';
+        const diveHeld = inp.down || inp.quickFall || f.diveBuf > 0 || f.bufDown > 0;
+        const triggeredByBasic = inp.basic || inp.basicPress || f.bufBasic > 0;
+        if (!f.grounded && melee && diveHeld && !f.diveUsed) {
+          // air slam: derived directly from down+basic or from a buffered dive press
+          this.useBuffer(f, 'diveBuf');
+          this.useBuffer(f, 'bufBasic');
+          this.startSlam(f);
+        } else {
+          if (f.diveBuf > 0) {
+            // explicit outcome for buffered dive input that can no longer slam (grounded / already spent)
+            this.noteBufferRejected(f, f.grounded ? 'grounded' : 'dive_used');
+          }
+          this.useBuffer(f, 'diveBuf');
+          this.useBuffer(f, 'bufBasic');
+          if (triggeredByBasic) this.startAttack(f);
+        }
       }
       if (f.idx === 0 && this.hintCd <= 0 && f.state === 'idle' && this.opts.mode !== 'replay' && this.opts.mode !== 'training') {
         const hint = this.rejectedHint(f, inp, wantDash, wantQ, wantE, wantR);
@@ -1629,13 +1941,53 @@ export class Battle {
 
     // ---- facing ----
     if (f.state !== 'dash') {
-      const [dx, dz] = this.aimDir(f);
+      let [dx, dz] = this.aimDir(f);
+      if (f.state === 'attack' && f.attackMove === 0 && f.atkAssist) {
+        const ax = f.atkAimX - f.x, az = f.atkAimZ - f.z;
+        const al = Math.hypot(ax, az);
+        if (al > 0.05) { dx = ax / al; dz = az / al; }
+      }
       const target = Math.atan2(dx, dz);
       f.yaw += angleDiff(target - f.yaw) * Math.min(1, dt * 18);
     } else {
       const target = Math.atan2(f.dashDirX, f.dashDirZ);
       f.yaw += angleDiff(target - f.yaw) * Math.min(1, dt * 22);
     }
+  }
+
+  private tryStartSkill(f: Fighter, wantQ: boolean, wantE: boolean, wantR: boolean): boolean {
+    const idx = wantR && f.skills[2] <= 0 ? 2 : wantE && f.skills[1] <= 0 ? 1 : wantQ && f.skills[0] <= 0 ? 0 : -1;
+    if (idx < 0) return false;
+    if (idx === 0) this.useBuffer(f, 'bufQ'); else if (idx === 1) this.useBuffer(f, 'bufE'); else this.useBuffer(f, 'bufR');
+    this.startSkill(f, idx);
+    return true;
+  }
+
+  /** First-frame melee aim assist (§6.3): clamped turn toward best candidate + non-overlapping lunge. */
+  private applyAimAssist(f: Fighter, range: number, arcDeg: number): void {
+    f.atkAssist = false;
+    f.atkAimX = f.aimX;
+    f.atkAimZ = f.aimZ;
+    const def = AIM_ASSIST[f.mech];
+    if (!def || def.maxTurn <= 0) return;
+    const foe = this.fighters[1 - f.idx];
+    if (!foe.alive || foe.invuln > 0) return;
+    const locked = this.inputs[f.idx].lockTarget === true;
+    const picked = pickAimAssistTarget({
+      ax: f.x, az: f.z, yaw: f.yaw, aimX: f.aimX, aimZ: f.aimZ,
+      range, arcDeg, mech: f.mech,
+      candidates: [{ id: foe.idx, x: foe.x, z: foe.z, radius: foe.radius, locked }],
+    });
+    if (!picked) return;
+    const res = aimAssistTurn({
+      ax: f.x, az: f.z, yaw: f.yaw, tx: picked.x, tz: picked.z,
+      radiusA: f.radius, radiusT: foe.radius, maxTurn: def.maxTurn, lunge: def.lunge,
+    });
+    f.yaw = res.yaw;
+    if (res.lunge > 0) this.moveStep(f, res.x - f.x, res.z - f.z);
+    f.atkAimX = picked.x;
+    f.atkAimZ = picked.z;
+    f.atkAssist = true;
   }
 
   private rejectedHint(
@@ -1814,10 +2166,8 @@ export class Battle {
 
   trainingReset(): void {
     if (this.opts.mode !== 'training') return;
-    for (const p of this.projectiles) { disposeObject3D(p.mesh); p.mesh.removeFromParent(); }
-    this.projectiles = [];
-    for (const a of this.aoes) { disposeObject3D(a.mesh); a.mesh.removeFromParent(); }
-    this.aoes = [];
+    this.clearProjectiles();
+    this.clearAoes();
     this.fx.reset(); this.decals.reset(); this.thrusters.reset(); this.trails.reset(); this.combatTrails.reset();
     this.time = 0; this.timeLeft = BATTLE_TIME; this.acc = 0; this.hitstopT = 0; this.slowmoT = 0;
     this.resetFighter(this.fighters[0]);
@@ -1830,6 +2180,8 @@ export class Battle {
     };
     this.over = false; this.overT = 0; this.winner = -1;
     this.lastHitDebug = null;
+    this.lastSlamWasWhiff = false; this.lastSlamWhiffT = -100;
+    this.lastSlamPendingFollowup = false; this.lastSlamFollowupDone = false; this.lastSlamHitT = -100;
   }
 
   /** Advance exactly one fixed simulation step (frame-by-frame training). */
@@ -1871,10 +2223,8 @@ export class Battle {
   trainingLoadState(): boolean {
     const s = this.trainingSaved;
     if (!s || this.opts.mode !== 'training') return false;
-    for (const p of this.projectiles) { disposeObject3D(p.mesh); p.mesh.removeFromParent(); }
-    this.projectiles = [];
-    for (const a of this.aoes) { disposeObject3D(a.mesh); a.mesh.removeFromParent(); }
-    this.aoes = [];
+    this.clearProjectiles();
+    this.clearAoes();
     this.applyTrainFighter(this.fighters[0], s.p1);
     this.applyTrainFighter(this.fighters[1], s.p2);
     this.over = false; this.overT = 0; this.hitstopT = 0; this.slowmoT = 0; this.acc = 0;
@@ -2038,10 +2388,8 @@ export class Battle {
   nextPveWave(): PveWaveStartInfo | null {
     const pve = this.pve;
     if (!pve) return null;
-    for (const p of this.projectiles) { disposeObject3D(p.mesh); p.mesh.removeFromParent(); }
-    this.projectiles = [];
-    for (const a of this.aoes) { disposeObject3D(a.mesh); a.mesh.removeFromParent(); }
-    this.aoes = [];
+    this.clearProjectiles();
+    this.clearAoes();
     this.hitstopT = 0; this.slowmoT = 0; this.acc = 0;
     this.setupPveWave(pve.wave + 1);
     const wd = pve.waveDef!;
@@ -2069,10 +2417,8 @@ export class Battle {
     pve.clearT = 0;
     pve.notified = false;
     pve.kills++;
-    for (const p of this.projectiles) { disposeObject3D(p.mesh); p.mesh.removeFromParent(); }
-    this.projectiles = [];
-    for (const a of this.aoes) { disposeObject3D(a.mesh); a.mesh.removeFromParent(); }
-    this.aoes = [];
+    this.clearProjectiles();
+    this.clearAoes();
     const p = this.fighters[0];
     if (pve.upgrades.includes('b_kill_haste')) { p.skills[0] = 0; p.dashCd = 0; p.energy = Math.min(p.maxEnergy, p.energy + 20); }
     if (pve.upgrades.includes('c_blast_haste')) { p.skills[1] = Math.max(0, p.skills[1] - 3); p.energy = Math.min(p.maxEnergy, p.energy + 25); }
@@ -2513,6 +2859,13 @@ export class Battle {
       f.jumpCount = 0; f.airDashCount = 0; f.airDash = false;
       f.fastFall = false; f.hovering = false; f.dropThroughT = 0; f.jumpHoldT = 0;
       f.airHitstun = 0; f.launchT = 0; f.fallSpeedScale = 1; f.knockdown = false; f.airTechCd = 0;
+      f.diveUsed = false; f.diveTargetId = -1;
+      if (f.diveBuf > 0) {
+        // buffered dive press that reaches the ground converts into a ground basic press
+        this.noteBufferRejected(f, 'grounded');
+        f.bufBasic = Math.max(f.bufBasic, bufferWindow('basic', this.bufferT));
+        f.diveBuf = 0;
+      }
       if (f.state === 'hurt' || (f.state === 'dash' && wasAirDash)) { f.state = 'idle'; f.stateT = 0; }
       const fast = impact > 15.5 || wasKnockdown;
       f.landingT = fast ? Math.max(LANDING_RECOVERY_FAST, wasKnockdown ? 0.28 : 0.1) : mob.landingRecovery;
@@ -2553,10 +2906,15 @@ export class Battle {
     f.attackHitDone = false;
     f.attackMove = 0;
     f.actionHit = false;
+    f.actionBlocked = false;
+    f.diveHit = false;
+    f.diveStartT = 0;
     f.basicCd = b.cooldown;
     const finisher = f.mech === 'blade' && f.comboStep === 2;
     f.attackDur = Math.max(b.cooldown * (finisher ? 1.18 : 1), b.windup + 0.08);
     f.guard = false;
+    f.atkAssist = false;
+    if (b.type === 'melee') this.applyAimAssist(f, b.range, b.arc);
   }
 
   private startGrab(f: Fighter): void {
@@ -2566,6 +2924,8 @@ export class Battle {
     f.attackHitDone = false;
     f.attackMove = 1;
     f.actionHit = false;
+    f.actionBlocked = false;
+    f.atkAssist = false;
     f.attackDur = GRAB_RECOVERY;
     f.grabCd = 1.1;
     f.guard = false;
@@ -2575,28 +2935,45 @@ export class Battle {
     this.emit({ k: 'burst', x: f.x + dx * 1.0, y: f.y + 1.1, z: f.z + dz * 1.0, c: 0xffd28a, n: 5, sp: 2.4, life: 0.2, sz: 0.11, g: 2 });
   }
 
+  /** Air-to-ground slam: launch, short startup, fast dive with weak tracking, dive hit + landing AOE (§4). */
   private startSlam(f: Fighter): void {
+    const tuning = SLAM_TUNING[f.mech as SlamMech] ?? SLAM_TUNING.blade;
     f.state = 'attack';
     f.attackT = 0;
     f.stateT = 0;
     f.attackHitDone = false;
     f.attackMove = 2;
     f.actionHit = false;
+    f.actionBlocked = false;
+    f.diveUsed = true;
+    f.diveHit = false;
+    f.diveStartT = -1;
+    f.slamArmor = tuning.armorT;
     f.attackDur = AIR_SLAM_MAX_T;
     f.basicCd = 0.35;
     f.guard = false;
     f.landingT = 0;
-    const [dx, dz] = this.aimDir(f);
-    f.vx = dx * 4.2;
-    f.vz = dz * 4.2;
-    f.vy = Math.min(f.vy, 1.2);
+    f.atkAssist = false;
+    const foe = this.fighters[1 - f.idx];
+    const locked = this.inputs[f.idx].lockTarget === true && foe.alive && foe.invuln <= 0;
+    f.diveTargetId = locked ? foe.idx : -1;
+    let dx = (locked ? foe.x : f.aimX) - f.x;
+    let dz = (locked ? foe.z : f.aimZ) - f.z;
+    const dl = Math.hypot(dx, dz);
+    if (dl > 0.05) { dx /= dl; dz /= dl; } else { [dx, dz] = this.aimDir(f); }
+    f.vx = dx * tuning.launchSpeed;
+    f.vz = dz * tuning.launchSpeed;
+    f.vy = Math.min(f.vy, 0.8);
     f.fastFall = false;
     f.hovering = false;
     f.jumpHoldT = 0;
     const col = f.def.accent;
     this.emit({ k: 'sound', n: 'cast' });
-    this.emit({ k: 'ring', x: f.x, z: f.z, y: f.y + 0.06, c: col, r0: 0.4, r1: 1.6, life: 0.2 });
+    if (f.mech === 'tank') this.emit({ k: 'sound', n: 'charge' });
+    this.emit({ k: 'ring', x: f.x, z: f.z, y: f.y + 0.06, c: col, r0: 0.4, r1: tuning.radius, life: 0.24 });
     this.emit({ k: 'burst', x: f.x, y: f.y + 0.9, z: f.z, c: col, n: 6, sp: 2.4, life: 0.24, sz: 0.12, g: 0 });
+    this.cue('dash', f.x, f.z, { y: f.y + 0.9, color: col, power: 0.9, dirX: dx, dirZ: dz });
+    if (this.opts.mode === 'training' && f.idx === 0) this.trainingStats.slamAttempts++;
   }
 
   private updateAttack(f: Fighter, dt: number): void {
@@ -2608,28 +2985,66 @@ export class Battle {
         f.attackHitDone = true;
         this.grabStrike(f);
       }
-      if (f.attackT >= f.attackDur) { f.state = 'idle'; f.stateT = 0; f.attackMove = 0; }
+      if (f.attackT >= f.attackDur) this.clearActionState(f);
       return;
     }
     if (f.attackMove === 2) {
+      const tuning = SLAM_TUNING[f.mech as SlamMech] ?? SLAM_TUNING.blade;
+      if (f.diveStartT >= 0) {
+        // recovering from dive hit or landing; no further hits
+        if (f.attackT >= f.attackDur) this.clearActionState(f);
+        return;
+      }
+      if (f.attackT >= AIR_SLAM_MAX_T) { this.clearActionState(f); return; }
       if (!f.grounded) {
-        f.vy = Math.min(f.vy, -21);
-        this.emitTrail(f, f.def.accent, 0.2);
-        if (f.attackT >= AIR_SLAM_MAX_T) { f.state = 'idle'; f.stateT = 0; f.attackMove = 0; }
-      } else if (!f.attackHitDone) {
+        if (f.attackT >= tuning.startup) {
+          // weak early-window tracking toward locked target or aim point
+          const foe = this.fighters[1 - f.idx];
+          const onLock = f.diveTargetId >= 0 && foe.alive && foe.idx === f.diveTargetId;
+          const tx = onLock ? foe.x : f.aimX;
+          const tz = onLock ? foe.z : f.aimZ;
+          const adj = slamTrackAdjust({
+            vx: f.vx, vz: f.vz, ax: f.x, az: f.z, aimX: tx, aimZ: tz,
+            t: f.attackT, window: tuning.trackWindow, startup: tuning.startup,
+            frac: tuning.trackFrac, fallSpeed: Math.max(0, -f.vy), dt,
+          });
+          f.vx = adj.vx; f.vz = adj.vz;
+          f.vy = Math.min(f.vy, -tuning.diveSpeed);
+          this.emitTrail(f, f.def.accent, 0.2);
+          this.slamDiveStrike(f, tuning);
+        }
+      } else {
+        // landing: single AOE blast + hit/whiff recovery split
+        f.diveStartT = f.attackT;
         f.attackHitDone = true;
         const col = f.def.accent;
-        this.emit({ k: 'explode', x: f.x, z: f.z, r: 2.6, c: col, y: f.y });
-        this.emit({ k: 'slash', x: f.x, z: f.z, yaw: f.yaw, c: col, range: 2.7, arc: 360, life: 0.24, y: f.y + 0.3, pitch: 0 });
-        this.emit({ k: 'flashfx', x: f.x, y: f.y + 0.8, z: f.z, c: 0xffffff, size: 2.0, life: 0.14, core: 0.5 });
-        this.emit({ k: 'ring', x: f.x, z: f.z, y: f.y + 0.08, c: 0xffffff, r0: 0.4, r1: 3.0, life: 0.3 });
+        const r = tuning.radius;
+        this.emit({ k: 'explode', x: f.x, z: f.z, r, c: col, y: f.y });
+        this.emit({ k: 'slash', x: f.x, z: f.z, yaw: f.yaw, c: col, range: r + 0.1, arc: 360, life: 0.24, y: f.y + 0.3, pitch: 0 });
+        this.emit({ k: 'flashfx', x: f.x, y: f.y + 0.8, z: f.z, c: 0xffffff, size: r * 0.8, life: 0.14, core: 0.5 });
+        this.emit({ k: 'ring', x: f.x, z: f.z, y: f.y + 0.08, c: 0xffffff, r0: 0.4, r1: r + 0.4, life: 0.3 });
         this.emit({ k: 'sound', n: 'slam' });
         this.emit({ k: 'shake', m: 0.45 });
-        this.opts.hooks.cam?.('slam', f.x, f.z, 0.8);
+        this.opts.hooks.cam?.('slam', f.x, f.z, f.mech === 'tank' ? 1 : 0.8);
         this.cue('hammer_slam', f.x, f.z, { y: f.y + 0.5, color: col, power: 1.2 });
-        this.instantBlast(f, f.x, f.z, 2.6, 16, 6.5, { color: col, slash: false, groundLevel: true, launch: 4.4, airStun: 0.34 });
-        f.state = 'idle'; f.stateT = 0; f.attackMove = 0;
-        f.landingT = Math.max(f.landingT, 0.16);
+        const hits = this.instantBlast(f, f.x, f.z, r, tuning.damage, tuning.knock, {
+          color: col, slash: false, groundLevel: true, launch: 0,
+          slow: tuning.slow > 0 ? tuning.slow : undefined, slowDur: tuning.slowDur > 0 ? tuning.slowDur : undefined,
+          airStun: 0.34, slam: true, fromSlam: true, parryable: tuning.parryable, heavy: f.mech === 'tank',
+        });
+        if (f.state !== 'attack') return; // parried on landing
+        f.actionHit = hits > 0;
+        f.landingT = Math.max(f.landingT, f.mech === 'tank' ? 0.2 : 0.16);
+        f.attackDur = f.attackT + (hits > 0 ? tuning.hitRecover : tuning.whiffRecover);
+        if (this.opts.mode === 'training' && f.idx === 0) {
+          if (hits > 0) this.trainingStats.slamLandHits++;
+          else {
+            this.trainingStats.slamWhiffs++;
+            this.lastSlamWasWhiff = true;
+            this.lastSlamWhiffT = this.time;
+          }
+        }
+        if (hits > 0) this.lastSlamWasWhiff = false;
       }
       return;
     }
@@ -2643,14 +3058,29 @@ export class Battle {
         let launch = 0;
         let airStun = 0.3;
         let pitch = 0.12;
+        const aimP = this.aimPitch(f);
+        const airTarget = !f.grounded;
         if (f.mech === 'blade') {
           if (f.comboStep === 0) pitch = 0.16;
-          else if (f.comboStep === 1) pitch = -0.14;
-          else pitch = -0.52;
+          else if (f.comboStep === 1) {
+            // second slash doubles as an anti-air up-slash when the aim is raised
+            pitch = aimP > 0.12 ? Math.max(0.34, Math.min(0.85, aimP)) : -0.14;
+            if (pitch > 0) { launch = 3.4; airStun = 0.4; }
+          } else {
+            pitch = aimP > 0.12 ? Math.max(0.2, Math.min(0.85, aimP)) : -0.52;
+          }
           if (f.comboStep === 2) { dmg *= 1.4; knock += 2; kind = 'crit'; comboFinisher = true; launch = 7.8; airStun = 0.5; }
         } else if (f.mech === 'tank') {
-          pitch = -0.62;
-          airStun = 0.3;
+          // hammer: up-swing when aiming up or airborne, otherwise downward heavy swing
+          if (aimP > 0.12 || airTarget) {
+            pitch = aimP > 0.12 ? Math.max(0.35, Math.min(0.85, aimP)) : 0.35;
+            launch = 4.2; airStun = 0.42;
+          } else {
+            pitch = -0.62;
+            airStun = 0.3;
+          }
+        } else if (f.mech === 'dash' && aimP > 0.2) {
+          pitch = Math.max(0.1, Math.min(0.7, aimP));
         }
         const color = f.def.accent;
         this.emit({ k: 'sound', n: f.mech === 'tank' ? 'heavyHit' : 'slash' });
@@ -2701,7 +3131,51 @@ export class Battle {
     if (f.attackT >= f.attackDur) {
       f.state = 'idle';
       f.stateT = 0;
+      f.actionHit = false;
+      f.actionBlocked = false;
+      f.atkAssist = false;
     }
+  }
+
+  /** Dive-phase contact check: downward melee capsule hit, pogo bounce and recovery timer. */
+  private slamDiveStrike(f: Fighter, tuning: SlamTuning): void {
+    const foe = this.fighters[1 - f.idx];
+    if (!foe.alive || foe.invuln > 0) return;
+    if (!downwardMeleeHits(f.x, f.y, f.z, foe.x, foe.y, foe.z, foe.radius, tuning.reach, tuning.hitRadius)) return;
+    const airTarget = !foe.grounded;
+    const dx = foe.x - f.x, dz = foe.z - f.z;
+    const d = Math.hypot(dx, dz);
+    const nx = d > 0.05 ? dx / d : Math.sin(f.yaw), nz = d > 0.05 ? dz / d : Math.cos(f.yaw);
+    const hy = Math.max(foe.y + 0.4, Math.min(foe.y + BODY_HEIGHT, f.y - 0.2));
+    const result = this.applyDamage(foe, f.idx, tuning.diveDamage, tuning.knock * 0.65, nx, nz, {
+      slam: !airTarget, airStun: airTarget ? 0.42 : 0, launch: 0,
+      parryable: tuning.parryable, heavy: f.mech === 'tank', fromSlam: true,
+      hitX: foe.x - nx * foe.radius * 0.5, hitY: hy, hitZ: foe.z - nz * foe.radius * 0.5,
+    });
+    if (result === 'parried') return;
+    f.diveHit = true;
+    f.attackHitDone = true;
+    f.diveStartT = f.attackT;
+    f.attackDur = f.attackT + tuning.diveHitRecover;
+    f.actionHit = result !== 'miss';
+    const col = f.def.accent;
+    this.emit({ k: 'flashfx', x: foe.x, y: hy, z: foe.z, c: 0xffffff, size: 1.5, life: 0.12, core: 0.5 });
+    this.emit({ k: 'ring', x: foe.x, z: foe.z, y: hy, c: col, r0: 0.3, r1: 1.8, life: 0.22 });
+    this.opts.hooks.cam?.('slam', foe.x, foe.z, 0.65);
+    // pogo bounce off the struck target
+    f.vy = tuning.bounceVy;
+    f.vx = -nx * 1.6;
+    f.vz = -nz * 1.6;
+    f.grounded = false;
+    f.groundId = -1;
+    f.launchT = 0;
+    if (airTarget && result !== 'miss' && foe.alive) {
+      // aerial dive hit spikes the target down toward the ground
+      foe.vy = Math.min(foe.vy, -12);
+      foe.fastFall = true;
+      foe.knockdown = true;
+    }
+    if (this.opts.mode === 'training' && f.idx === 0) this.trainingStats.slamDiveHits++;
   }
 
   private grabStrike(f: Fighter): void {
@@ -2748,6 +3222,12 @@ export class Battle {
     f.stateT = 0;
     f.spinActive = false;
     f.actionHit = false;
+    f.actionBlocked = false;
+    f.attackMove = 0;
+    f.attackHitDone = false;
+    f.diveHit = false;
+    f.diveStartT = 0;
+    f.atkAssist = false;
     f.castDirX = dx; f.castDirZ = dz;
     f.guard = false;
     f.landingT = 0;
@@ -3004,6 +3484,11 @@ export class Battle {
     f.castT = 0;
     f.castStage = 0;
     f.spinActive = false;
+    f.actionHit = false;
+    f.actionBlocked = false;
+    f.attackMove = 0;
+    f.attackHitDone = false;
+    f.atkAssist = false;
   }
 
   private startDash(f: Fighter, inp: InputState, mob: AirMobility): void {
@@ -3018,6 +3503,11 @@ export class Battle {
     f.dashDirX = dx; f.dashDirZ = dz;
     f.guard = false;
     f.landingT = 0;
+    f.actionHit = false;
+    f.actionBlocked = false;
+    f.attackMove = 0;
+    f.attackHitDone = false;
+    f.atkAssist = false;
     f.airDash = air;
     if (air) {
       f.airDashCount++;
@@ -3059,6 +3549,17 @@ export class Battle {
       f.state = 'hurt';
       f.stateT = 0.26;
       f.attackT = 0;
+      f.attackMove = 0;
+      f.attackHitDone = false;
+      f.actionHit = false;
+      f.actionBlocked = false;
+      f.castSkill = -1;
+      f.spinActive = false;
+      f.diveHit = false;
+      f.diveStartT = 0;
+      f.slamArmor = 0;
+      f.atkAssist = false;
+      this.clearLowPriorityBuffers(f, 'guard_break');
     }
     this.emit({ k: 'burst', x: f.x, y: f.y + 1.1, z: f.z, c: 0xaee6ff, n: 18, sp: 5, life: 0.4, sz: 0.16, g: 6 });
     this.emit({ k: 'sparks', x: f.x, y: f.y + 1.2, z: f.z, c: 0xd8f2ff, n: 24, sp: 9, dx: 0, dy: 0.6, dz: 0, cone: 1.25, life: 0.5, sz: 0.17, g: 12 });
@@ -3083,13 +3584,21 @@ export class Battle {
     if (attacker && attacker.alive) {
       attacker.vx -= dirX * 6;
       attacker.vz -= dirZ * 6;
+      const wasSlam = attacker.attackMove === 2 && attacker.state === 'attack';
       if (attacker.fortT <= 0) {
         attacker.state = 'hurt';
-        attacker.stateT = Math.max(attacker.stateT, 0.6);
-        attacker.attackT = 0; attacker.attackMove = 0;
-        attacker.airDash = false; attacker.spinActive = false; attacker.castSkill = -1; attacker.actionHit = false;
+        attacker.stateT = Math.max(attacker.stateT, wasSlam ? 0.9 : 0.6);
+        attacker.attackT = 0; attacker.attackMove = 0; attacker.attackHitDone = false;
+        attacker.airDash = false; attacker.spinActive = false; attacker.castSkill = -1;
+        attacker.actionHit = false; attacker.actionBlocked = false; attacker.atkAssist = false;
+        attacker.diveHit = false; attacker.diveStartT = 0; attacker.slamArmor = 0;
+        this.clearLowPriorityBuffers(attacker, 'parried');
       }
       attacker.parryT = 0;
+      if (wasSlam && this.opts.mode === 'training' && attacker.idx === 0 && target.idx === 1) {
+        this.trainingStats.slamPunished++;
+        this.lastSlamWasWhiff = false;
+      }
     }
     this.parryBurst(target.x - dirX * target.radius * 0.6, target.y + 1.25, target.z - dirZ * target.radius * 0.6, target, dirX, dirZ);
     if (attacker && attacker.alive && this.pveHas(target, 't_parry_wave')) {
@@ -3111,7 +3620,7 @@ export class Battle {
     this.emit({ k: 'sound', n: 'parry' });
     this.emit({ k: 'shake', m: 0.3 });
     this.emit({ k: 'flash', c: '#c8f6ff', a: 0.1, d: 0.12 });
-    this.hitstopT = Math.max(this.hitstopT, 0.085);
+    this.hitstopT = Math.max(this.hitstopT, hitstopFor('parry', 0.75));
     this.cue('block', target.x, target.z, { y: target.y + 1.2, color: 0x9ff4ff, power: 1.5, dirX, dirZ });
     this.opts.hooks.cam?.('parry', target.x, target.z, 1);
     this.opts.hooks.hitDir?.(target.idx, dirX, dirZ, true, true);
@@ -3152,6 +3661,8 @@ export class Battle {
     f.state = 'idle'; f.stateT = 0;
     f.airHitstun = 0; f.launchT = 0; f.knockdown = false; f.fastFall = false; f.hovering = false; f.jumpHoldT = 0;
     f.airDash = false; f.castSkill = -1; f.spinActive = false; f.attackT = 0; f.attackMove = 0;
+    f.attackHitDone = false; f.actionHit = false; f.actionBlocked = false; f.atkAssist = false;
+    f.diveUsed = false; f.diveHit = false; f.diveStartT = 0; f.diveTargetId = -1; f.diveBuf = 0; f.slamArmor = 0;
     f.vx *= 0.15; f.vz *= 0.15;
     if (!f.grounded) f.vy = Math.max(f.vy, 2.6);
     f.invuln = Math.max(f.invuln, 0.75);
@@ -3168,7 +3679,7 @@ export class Battle {
     this.emit({ k: 'sound', n: 'burst' });
     this.emit({ k: 'shake', m: 0.5 });
     this.emit({ k: 'flash', c: '#ffffff', a: 0.14, d: 0.16 });
-    this.hitstopT = Math.max(this.hitstopT, 0.07);
+    this.hitstopT = Math.max(this.hitstopT, hitstopFor('finisher', 0.1));
     this.slowmoT = Math.max(this.slowmoT, 0.16);
     this.cue('explosion', f.x, f.z, { y: f.y + 1.0, color: col, power: 1.1 });
     this.opts.hooks.cam?.('finisher', f.x, f.z, 1.0);
@@ -3189,10 +3700,17 @@ export class Battle {
     f: Fighter, range: number, arcDeg: number, dmg: number, knock: number,
     opts: { kind?: DmgKind; color?: number; isDashHit?: boolean; slow?: number; slowDur?: number; slash?: boolean; finisher?: boolean; launch?: number; airStun?: number; pitch?: number },
   ): boolean {
-    const [dx, dz] = this.aimDir(f);
+    let [dx, dz] = this.aimDir(f);
+    if (f.atkAssist && f.state === 'attack' && f.attackMove === 0) {
+      const ax = f.atkAimX - f.x, az = f.atkAimZ - f.z;
+      const al = Math.hypot(ax, az);
+      if (al > 0.05) { dx = ax / al; dz = az / al; }
+    }
     const yaw = Math.atan2(dx, dz);
     const color = opts.color ?? f.def.accent;
-    const pitch = opts.pitch ?? 0;
+    const shapePitch = opts.pitch ?? 0;
+    const aimP = this.aimPitch(f);
+    const pitch = Math.abs(aimP) > 0.12 ? aimP : shapePitch;
     if (this.opts.mode === 'training') {
       this.lastHitDebug = { x: f.x, z: f.z, yaw, range, arc: arcDeg, until: this.time + 0.3, y: f.y + 0.09 };
     }
@@ -3208,10 +3726,11 @@ export class Battle {
       const d = Math.hypot(vx, vz);
       const ang = Math.abs(angleDiff(Math.atan2(vx, vz) - yaw));
       const inArc = arcDeg >= 350 || ang <= (arcDeg * Math.PI) / 360 + 0.12;
-      if (d - foe.radius <= range && inArc && meleeHits(f.x, f.y, f.z, dx, dz, range, arcDeg, foe.x, foe.y, foe.z, foe.radius)) {
+      if (d - foe.radius <= range && inArc && meleeHits(f.x, f.y, f.z, dx, dz, range, arcDeg, foe.x, foe.y, foe.z, foe.radius, pitch)) {
         this.applyDamage(foe, f.idx, dmg, knock, dx, dz, {
           kind: opts.kind, isDashHit: opts.isDashHit, slow: opts.slow, slowDur: opts.slowDur,
           launch: opts.launch, airStun: opts.airStun,
+          finisher: opts.finisher, heavy: f.mech === 'tank',
         });
         hit = true;
       }
@@ -3238,8 +3757,8 @@ export class Battle {
 
   private instantBlast(
     f: Fighter, cx: number, cz: number, r: number, dmg: number, knock: number,
-    opts: { color?: number; slash?: boolean; slow?: number; slowDur?: number; isDashHit?: boolean; singleTarget?: number; groundLevel?: boolean; launch?: number; airStun?: number; cy?: number },
-  ): void {
+    opts: { color?: number; slash?: boolean; slow?: number; slowDur?: number; isDashHit?: boolean; singleTarget?: number; groundLevel?: boolean; launch?: number; airStun?: number; cy?: number; slam?: boolean; parryable?: boolean; heavy?: boolean; fromSlam?: boolean },
+  ): number {
     const color = opts.color ?? f.def.color;
     const cy = opts.cy ?? f.y + 0.9;
     if (this.opts.mode === 'training') {
@@ -3249,6 +3768,7 @@ export class Battle {
       this.emit({ k: 'ring', x: cx, z: cz, y: f.y + 0.06, c: color, r0: 0.5, r1: r, life: 0.32 });
       this.emit({ k: 'burst', x: cx, y: cy, z: cz, c: color, n: 14, sp: 5, life: 0.4, sz: 0.16, g: 6 });
     }
+    let hits = 0;
     for (const tgt of this.fighters) {
       if (tgt.idx === f.idx || !tgt.alive) continue;
       if (opts.singleTarget !== undefined && tgt.idx !== opts.singleTarget) continue;
@@ -3259,11 +3779,15 @@ export class Battle {
         : blastHits(cx, cy, cz, r, tgt.x, tgt.y, tgt.z, tgt.radius);
       if (d <= r + tgt.radius * 0.35 && verticalOk) {
         const nx = d > 0.05 ? dx / d : 1, nz = d > 0.05 ? dz / d : 0;
-        this.applyDamage(tgt, f.idx, dmg, knock, nx, nz, {
+        const res = this.applyDamage(tgt, f.idx, dmg, knock, nx, nz, {
           isDashHit: opts.isDashHit, slow: opts.slow, slowDur: opts.slowDur,
           launch: opts.launch, airStun: opts.airStun,
-          parryable: opts.groundLevel ? false : undefined,
+          slam: opts.slam, heavy: opts.heavy, fromSlam: opts.fromSlam,
+          parryable: opts.parryable !== undefined ? opts.parryable : (opts.groundLevel ? false : undefined),
+          hitY: opts.groundLevel ? cy : undefined,
         });
+        if (res !== 'miss') hits++;
+        if (res === 'parried' && f.state !== 'attack' && f.state !== 'skill') break;
       }
     }
     for (const o of this.arena.obstacles) {
@@ -3277,6 +3801,7 @@ export class Battle {
       const ddz = Math.max(0, Math.abs(c.z - cz) - c.r * 0.6);
       if (Math.hypot(ddx, ddz) <= r) this.damageCtrl(f.idx, dmg * 0.7);
     }
+    return hits;
   }
 
   private damageObstacle(o: Obstacle, dmg: number): void {
@@ -3305,13 +3830,16 @@ export class Battle {
 
   private applyDamage(
     target: Fighter, attackerIdx: number, amount: number, knock: number, dirX: number, dirZ: number,
-    opts: { kind?: DmgKind; ignoreGuard?: boolean; isDashHit?: boolean; slow?: number; slowDur?: number; launch?: number; airStun?: number; slam?: boolean; parryable?: boolean } = {},
-  ): void {
-    if (!target.alive || this.over) return;
+    opts: { kind?: DmgKind; ignoreGuard?: boolean; isDashHit?: boolean; slow?: number; slowDur?: number; launch?: number; airStun?: number; slam?: boolean; parryable?: boolean; finisher?: boolean; heavy?: boolean; fromSlam?: boolean; hitX?: number; hitY?: number; hitZ?: number } = {},
+  ): DamageResult {
+    if (!target.alive || this.over) return 'miss';
     const isDot = opts.kind === 'dot';
     if (target.invuln > 0 && !isDot) {
+      if (target.state === 'dash' && target.invuln > 0.08) {
+        this.emit({ k: 'dmg', x: target.x, y: target.y + 2.2, z: target.z, t: '完美闪避', kind: 'info' });
+      }
       this.emit({ k: 'burst', x: target.x, y: target.y + 1.2, z: target.z, c: 0xffffff, n: 4, sp: 2.5, life: 0.2, sz: 0.1, g: 0 });
-      return;
+      return 'miss';
     }
     let dmg = amount;
     let blocked = false;
@@ -3326,7 +3854,7 @@ export class Battle {
     if (!opts.ignoreGuard && !isDot && target.guard && target.energy > 0 && target.guardBreakT <= 0 && target.state !== 'hurt') {
       if (target.parryT > 0 && opts.parryable !== false) {
         this.doParry(target, attacker, dirX, dirZ);
-        return;
+        return 'parried';
       }
       blocked = true;
       dmg *= 0.15;
@@ -3352,7 +3880,7 @@ export class Battle {
         launch *= Math.max(0.35, 1 - 0.08 * (n - 1));
         target.fallSpeedScale = 1 + 0.07 * Math.min(n - 1, 8);
       }
-      if (n >= 8 && !target.grounded) {
+      if (shouldForceSlam(n, target.grounded, target.y)) {
         launch = 0;
         slam = true;
         airStun = Math.max(airStun, 0.3);
@@ -3362,6 +3890,7 @@ export class Battle {
           attacker.parryCounterT = 0;
           forceCrit = true;
           dmg *= 1.35;
+          this.emit({ k: 'dmg', x: target.x, y: target.y + 2.2, z: target.z, t: '反击', kind: 'crit' });
         }
         if (attacker.odT > 0) dmg *= 1.2;
       }
@@ -3387,9 +3916,11 @@ export class Battle {
       if (attacker) {
         if (!blocked) {
           attacker.actionHit = true;
+          attacker.actionBlocked = false;
           if (comboN > attacker.bestCombo) attacker.bestCombo = comboN;
           if (!target.grounded) attacker.airHits++;
         } else {
+          attacker.actionBlocked = true;
           target.blocks++;
         }
         if (broke) attacker.guardBreaks++;
@@ -3437,15 +3968,37 @@ export class Battle {
       }
       st.dpsWindow.push({ t: this.time, dmg: blocked ? 0 : dmg });
       this.opts.hooks.onTrainingHit?.({ via, dmg, blocked, crit: kind === 'crit', airHit, combo: st.curCombo, t: this.time });
+      // slam follow-up / punish telemetry (§8.3)
+      const isSlamHit = opts.fromSlam === true;
+      if (this.lastSlamPendingFollowup && this.time - this.lastSlamHitT > 1.2) this.lastSlamPendingFollowup = false;
+      if (this.lastSlamPendingFollowup && !blocked && !isSlamHit && !this.lastSlamFollowupDone) {
+        st.slamFollowups++;
+        this.lastSlamFollowupDone = true;
+      }
+      if (!blocked && isSlamHit) {
+        this.lastSlamPendingFollowup = true;
+        this.lastSlamFollowupDone = false;
+        this.lastSlamHitT = this.time;
+      }
+    }
+    if (this.opts.mode === 'training' && target.idx === 0 && attackerIdx === 1 && !isDot && !blocked) {
+      if (this.lastSlamWasWhiff && this.time - this.lastSlamWhiffT <= 1.0) {
+        this.trainingStats.slamPunished++;
+        this.lastSlamWasWhiff = false;
+      }
     }
     const hitDirValid = !isDot && (dirX !== 0 || dirZ !== 0);
     this.emit({ k: 'dmg', x: target.x, y: target.y + 2.1, z: target.z, t: String(dmg), kind, dx: hitDirValid ? dirX : undefined, dz: hitDirValid ? dirZ : undefined });
 
+    const armored = target.fortT > 0 || target.slamArmor > 0;
     if (!isDot) {
-      const hy = target.y + 1.25;
       const heavy = kind === 'crit' || dmg >= 26;
+      const heavyFlag = opts.heavy === true || heavy;
+      const fromSlam = opts.fromSlam === true;
+      const hy = opts.hitY ?? target.y + 1.25;
       const accHex = attacker ? attacker.def.accent : 0xffffff;
-      const hitX = target.x - dirX * target.radius * 0.5, hitZ = target.z - dirZ * target.radius * 0.5;
+      const hitX = opts.hitX ?? target.x - dirX * target.radius * 0.5;
+      const hitZ = opts.hitZ ?? target.z - dirZ * target.radius * 0.5;
       this.emit({
         k: 'burst', x: target.x, y: hy, z: target.z,
         c: blocked ? 0xaee6ff : accHex,
@@ -3473,10 +4026,14 @@ export class Battle {
           this.emit({ k: 'lightfx', x: target.x, y: hy, z: target.z, c: accHex, i: 12 });
         }
       }
-      this.emit({ k: 'sound', n: blocked ? 'block' : kind === 'crit' ? 'crit' : heavy ? 'heavyHit' : 'hit' });
-      const shake = blocked ? 0.08 + dmg * 0.005 : Math.min(1.2, 0.12 + dmg * 0.014);
+      for (const sfx of hitSoundFor({ blocked, armored, crit: kind === 'crit', heavy: heavyFlag, slam: fromSlam })) {
+        this.emit({ k: 'sound', n: sfx });
+      }
+      const shake = shakeFor({ dmg, blocked, slam: fromSlam, heavy: heavyFlag });
       this.emit({ k: 'shake', m: shake });
-      this.hitstopT = Math.max(this.hitstopT, blocked ? 0.012 : 0.03 + Math.min(0.05, dmg * 0.0012) + (kind === 'crit' ? 0.035 : 0));
+      this.hitstopT = Math.max(this.hitstopT, hitstopTimeFor({
+        blocked, crit: kind === 'crit', finisher: opts.finisher === true, heavy: opts.heavy === true, slam: fromSlam, dmg,
+      }));
       this.opts.hooks.hitDir?.(target.idx, dirX, dirZ, blocked, heavy);
       if (blocked) this.cue('block', target.x, target.z, { y: target.y + 1.2, color: 0x9fdcff, power: 1, dirX, dirZ });
       else this.cue('melee_hit', target.x, target.z, { y: hy, color: accHex, power: Math.min(2.4, 0.8 + dmg * 0.03), dirX, dirZ });
@@ -3488,27 +4045,36 @@ export class Battle {
       target.slowMul = Math.min(target.slowMul, sm);
       target.slowT = Math.max(target.slowT, opts.slowDur * (target.mech === 'tank' ? 0.6 : 1));
     }
-    const armored = target.fortT > 0;
     if (knock > 0 && !isDot && !armored) {
       const k = knock * (target.mech === 'tank' ? 0.5 : 1) / target.def.mass;
       target.vx += dirX * k;
       target.vz += dirZ * k;
     }
     if (!isDot && !blocked) {
+      const stunMul = hitstunDecay(comboN);
       const interrupt = (stun: number): void => {
         if (!isNeutralOrActing(target.state)) return;
         target.state = 'hurt';
         target.stateT = Math.max(target.stateT, stun);
         target.attackT = 0;
+        target.attackMove = 0;
+        target.attackHitDone = false;
+        target.actionHit = false;
+        target.actionBlocked = false;
         target.airDash = false;
         target.spinActive = false;
         target.castSkill = -1;
+        target.diveHit = false;
+        target.diveStartT = 0;
+        target.slamArmor = 0;
+        target.atkAssist = false;
+        this.clearLowPriorityBuffers(target, 'hitstun');
       };
       if (slam && !armored) {
         target.grounded = false;
         target.groundId = -1;
         target.vy = Math.min(target.vy, -15);
-        target.airHitstun = Math.max(target.airHitstun, 0.34);
+        target.airHitstun = Math.max(target.airHitstun, 0.34 * stunMul);
         target.launchT = 0.2;
         target.fastFall = false;
         target.hovering = false;
@@ -3516,25 +4082,25 @@ export class Battle {
         target.knockdown = true;
         target.dropThroughT = 0;
         if (target.jumpCount === 0) target.jumpCount = 1;
-        interrupt(0.34);
+        interrupt(Math.max(0.18, 0.34 * stunMul));
       } else if (launch > 0 && !armored) {
         target.vy = Math.max(target.vy, launch);
         target.grounded = false;
         target.groundId = -1;
-        target.airHitstun = Math.max(target.airHitstun, airStun > 0 ? airStun : 0.38);
+        target.airHitstun = Math.max(target.airHitstun, (airStun > 0 ? airStun : 0.38) * stunMul);
         target.launchT = 0.3;
         target.fastFall = false;
         target.hovering = false;
         target.jumpHoldT = 0;
         target.dropThroughT = 0;
         if (target.jumpCount === 0) target.jumpCount = 1;
-        interrupt(Math.max(target.airHitstun, 0.3));
+        interrupt(Math.max(target.airHitstun, 0.3 * stunMul));
       } else if (airStun > 0 && !armored && !target.grounded) {
-        target.airHitstun = Math.max(target.airHitstun, airStun);
-        interrupt(Math.max(target.airHitstun, 0.25));
+        target.airHitstun = Math.max(target.airHitstun, airStun * stunMul);
+        interrupt(Math.max(target.airHitstun, 0.25 * stunMul));
       } else if (knock >= 6 && target.mech !== 'tank' && target.state === 'attack') {
         target.state = 'hurt';
-        target.stateT = 0.26;
+        target.stateT = 0.26 * stunMul;
       }
       if (!slam) target.knockdown = false;
     }
@@ -3549,6 +4115,7 @@ export class Battle {
       }
       this.kill(target);
     }
+    return blocked ? 'blocked' : 'hit';
   }
 
   private kill(target: Fighter): void {
@@ -3566,6 +4133,8 @@ export class Battle {
     target.hovering = false;
     target.knockdown = false;
     target.jumpHoldT = 0;
+    target.actionHit = false; target.actionBlocked = false; target.atkAssist = false;
+    target.diveUsed = false; target.diveHit = false; target.diveStartT = 0; target.diveTargetId = -1; target.slamArmor = 0;
     this.emit({ k: 'explode', x: target.x, z: target.z, r: 3.4, c: target.def.color, y: target.y });
     this.emit({ k: 'explode', x: target.x + 0.5, z: target.z - 0.4, r: 2.4, c: 0xffaa55, y: target.y });
     this.emit({ k: 'flashfx', x: target.x, y: target.y + 1.2, z: target.z, c: 0xffffff, size: 3.6, life: 0.22, core: 0.55 });
@@ -3589,6 +4158,55 @@ export class Battle {
 
   // ---- projectiles ----
 
+  private acquireProjMesh(kind: Projectile['kind'], color: number): THREE.Group {
+    const pool = this.projPools[kind];
+    let slot = pool.find(s => !s.inUse);
+    if (!slot) {
+      const built = createProjMesh(kind);
+      this.projGroup.add(built.mesh);
+      slot = { mesh: built.mesh, haloMat: built.haloMat, inUse: false };
+      pool.push(slot);
+    }
+    slot.inUse = true;
+    slot.haloMat.color.setHex(color);
+    slot.mesh.visible = true;
+    return slot.mesh;
+  }
+
+  private releaseProjMesh(mesh: THREE.Object3D): void {
+    for (const kind of ['bolt', 'rail', 'bomb'] as const) {
+      const slot = this.projPools[kind].find(s => s.mesh === mesh);
+      if (slot) {
+        slot.inUse = false;
+        slot.mesh.visible = false;
+        return;
+      }
+    }
+    disposeObject3D(mesh);
+    mesh.removeFromParent();
+  }
+
+  private releaseAoeMesh(mesh: THREE.Object3D): void {
+    const slot = this.aoePool.find(s => s.group === mesh);
+    if (slot) {
+      slot.inUse = false;
+      slot.group.visible = false;
+      return;
+    }
+    disposeObject3D(mesh);
+    mesh.removeFromParent();
+  }
+
+  private clearProjectiles(): void {
+    for (const p of this.projectiles) this.releaseProjMesh(p.mesh);
+    this.projectiles = [];
+  }
+
+  private clearAoes(): void {
+    for (const a of this.aoes) this.releaseAoeMesh(a.mesh);
+    this.aoes = [];
+  }
+
   private spawnProjectile(p: {
     owner: number; kind: 'bolt' | 'rail' | 'bomb';
     x: number; y: number; z: number; vx: number; vy: number; vz: number;
@@ -3597,9 +4215,8 @@ export class Battle {
     launch?: number; airStun?: number;
     sx?: number; sz?: number; tx?: number; tz?: number; dur?: number; y0?: number; ty?: number;
   }): Projectile {
-    const mesh = makeProjMesh(p.kind, p.color);
+    const mesh = this.acquireProjMesh(p.kind, p.color);
     mesh.position.set(p.x, p.y, p.z);
-    this.projGroup.add(mesh);
     const proj: Projectile = {
       id: this.nextId++, owner: p.owner, kind: p.kind,
       x: p.x, y: p.y, z: p.z, vx: p.vx, vy: p.vy, vz: p.vz,
@@ -3709,8 +4326,7 @@ export class Battle {
       }
       if (dead) {
         if (p.kind !== 'bomb') this.emit({ k: 'burst', x: p.x, y: p.y, z: p.z, c: p.color, n: 4, sp: 2.5, life: 0.2, sz: 0.12, g: 2 });
-        disposeObject3D(p.mesh);
-        p.mesh.removeFromParent();
+        this.releaseProjMesh(p.mesh);
         this.projectiles.splice(i, 1);
       }
     }
@@ -3719,21 +4335,22 @@ export class Battle {
   // ---- AoE telegraphs ----
 
   private spawnAoe(owner: number, x: number, z: number, r: number, delay: number, damage: number, knock: number, color: number, slow: number, slowDur: number, launch = 0, airStun = 0): void {
-    const g = new THREE.Group();
-    const matFill = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide });
-    const fill = new THREE.Mesh(new THREE.CircleGeometry(1, 40), matFill);
-    fill.rotation.x = -Math.PI / 2;
-    fill.position.y = 0.045;
-    fill.scale.setScalar(r);
-    const matRing = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1.0, 56), matRing);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.06;
-    ring.scale.setScalar(r);
-    g.add(fill, ring);
-    g.position.set(x, 0, z);
-    this.aoeGroup.add(g);
-    this.aoes.push({ id: this.nextId++, owner, x, z, r, delay, t: 0, damage, knock, color, slow, slowDur, launch, airStun, mesh: g, fill, matFill, matRing });
+    let slot = this.aoePool.find(s => !s.inUse);
+    if (!slot) {
+      slot = createAoeSlot();
+      this.aoeGroup.add(slot.group);
+      this.aoePool.push(slot);
+    }
+    slot.inUse = true;
+    slot.group.position.set(x, 0, z);
+    slot.group.visible = true;
+    slot.fill.scale.setScalar(r);
+    slot.ring.scale.setScalar(r);
+    slot.matFill.color.setHex(color);
+    slot.matRing.color.setHex(color);
+    slot.matFill.opacity = 0.1;
+    slot.matRing.opacity = 0.8;
+    this.aoes.push({ id: this.nextId++, owner, x, z, r, delay, t: 0, damage, knock, color, slow, slowDur, launch, airStun, mesh: slot.group, fill: slot.fill, matFill: slot.matFill, matRing: slot.matRing });
   }
 
   private updateAoes(dt: number): void {
@@ -3742,8 +4359,7 @@ export class Battle {
       a.t += dt;
       if (a.t >= a.delay) {
         this.explodeAoe(a);
-        disposeObject3D(a.mesh);
-        a.mesh.removeFromParent();
+        this.releaseAoeMesh(a.mesh);
         this.aoes.splice(i, 1);
       }
     }
@@ -4001,7 +4617,16 @@ export class Battle {
           this.thrusters.emit(f.x + (Math.random() - 0.5) * 1.1, f.y + 0.2 + Math.random() * 1.8, f.z + (Math.random() - 0.5) * 1.1, (Math.random() - 0.5) * 0.6, 1.6 + Math.random(), (Math.random() - 0.5) * 0.6, acc, 0.42, 0.4);
         }
         const falling = !f.grounded && f.state !== 'dead';
-        if (falling) {
+        if (f.state === 'attack' && f.attackMove === 2 && f.diveStartT < 0) {
+          // telegraphed slam landing zone (§4.6)
+          const tuning = SLAM_TUNING[f.mech as SlamMech] ?? SLAM_TUNING.blade;
+          const supW = supportBelow(this.arena.platforms, f.x, f.z, f.y + 0.05, f.radius, false, 0.05);
+          const eta = Math.max(0, Math.min(0.8, (f.y - supW.y) / Math.max(8, tuning.diveSpeed * 0.8)));
+          const px = f.x + f.vx * eta * 0.6;
+          const pz = f.z + f.vz * eta * 0.6;
+          const wa = Math.min(0.8, (0.26 + 0.1 * Math.sin(this.time * 24)) * tuning.telegraph);
+          this.decals.setWarning(f.idx, px, supW.y, pz, tuning.radius + 0.25, f.mech === 'tank' ? 0xff7a3a : f.def.accent, wa, this.time);
+        } else if (falling) {
           const supW = supportBelow(this.arena.platforms, f.x, f.z, f.y + 0.05, f.radius, f.dropThroughT > 0, 0.05);
           const h = f.y - supW.y;
           if (h > 0.6 && (f.vy < -9 || f.fastFall || (h > 2.2 && f.vy < -3))) {
@@ -4061,6 +4686,9 @@ export class Battle {
       od: Math.round(f.od), odt: +f.odT.toFixed(2), odu: f.odUsed ? 1 : 0, bu: f.burstUsed ? 1 : 0,
       pt: +f.parryT.toFixed(2), pc: +f.parryCounterT.toFixed(2), gcd: +f.grabCd.toFixed(2), am: f.attackMove,
       bc: f.bestCombo, pa: f.parries, bl: f.blocks, gbk: f.guardBreaks, aih: f.airHits, ek: f.envKills,
+      dvU: f.diveUsed ? 1 : 0, dvH: f.diveHit ? 1 : 0, dvT: +f.diveStartT.toFixed(3), dvG: f.diveTargetId,
+      dvB: +f.diveBuf.toFixed(2), sa: +f.slamArmor.toFixed(2), ab: f.actionBlocked ? 1 : 0,
+      aax: +f.atkAimX.toFixed(2), aaz: +f.atkAimZ.toFixed(2), aas: f.atkAssist ? 1 : 0,
     }));
     const ps: ProjSnap[] = this.projectiles.map(p => ({
       id: p.id, o: p.owner, kind: p.kind,
@@ -4132,6 +4760,9 @@ export class Battle {
       f.od = d.od; f.odT = d.odt; f.odUsed = d.odu === 1; f.burstUsed = d.bu === 1;
       f.parryT = d.pt; f.parryCounterT = d.pc; f.grabCd = d.gcd; f.attackMove = d.am;
       f.bestCombo = d.bc; f.parries = d.pa; f.blocks = d.bl; f.guardBreaks = d.gbk; f.airHits = d.aih; f.envKills = d.ek ?? 0;
+      f.diveUsed = d.dvU === 1; f.diveHit = d.dvH === 1; f.diveStartT = d.dvT ?? 0; f.diveTargetId = d.dvG ?? -1;
+      f.diveBuf = d.dvB ?? 0; f.slamArmor = d.sa ?? 0; f.actionBlocked = d.ab === 1;
+      f.atkAimX = d.aax ?? d.x; f.atkAimZ = d.aaz ?? d.z; f.atkAssist = d.aas === 1;
     }
     const snapDt = s.tm - this.lastSnapTm;
     this.lastSnapTm = s.tm;
@@ -4173,8 +4804,7 @@ export class Battle {
       seenP.add(ps.id);
       let p = this.projectiles.find(q => q.id === ps.id);
       if (!p) {
-        const mesh = makeProjMesh(ps.kind, ps.c);
-        this.projGroup.add(mesh);
+        const mesh = this.acquireProjMesh(ps.kind, ps.c);
         p = {
           id: ps.id, owner: ps.o, kind: ps.kind, x: ps.x, y: ps.y, z: ps.z, vx: ps.vx, vy: ps.vy, vz: ps.vz,
           gravity: ps.gv, speed: Math.hypot(ps.vx, ps.vz), damage: 0, knock: 0, radius: ps.r, pierce: false, life: 1,
@@ -4192,8 +4822,7 @@ export class Battle {
     }
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       if (!seenP.has(this.projectiles[i].id)) {
-        disposeObject3D(this.projectiles[i].mesh);
-        this.projectiles[i].mesh.removeFromParent();
+        this.releaseProjMesh(this.projectiles[i].mesh);
         this.projectiles.splice(i, 1);
       }
     }
@@ -4213,8 +4842,7 @@ export class Battle {
     }
     for (let i = this.aoes.length - 1; i >= 0; i--) {
       if (!seenA.has(this.aoes[i].id)) {
-        disposeObject3D(this.aoes[i].mesh);
-        this.aoes[i].mesh.removeFromParent();
+        this.releaseAoeMesh(this.aoes[i].mesh);
         this.aoes.splice(i, 1);
       }
     }

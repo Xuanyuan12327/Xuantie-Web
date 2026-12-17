@@ -64,16 +64,47 @@ export function meleeHits(
   ax: number, ay: number, az: number, dirX: number, dirZ: number,
   range: number, arcDeg: number,
   tx: number, ty: number, tz: number, targetRadius: number,
+  pitch = 0,
 ): boolean {
+  // aim pitch: up raises the hit center, down lowers it and shortens horizontal reach
+  // (flat/default pitch=0 keeps the original behavior bit-for-bit).
+  const p = Math.max(-0.9, Math.min(0.9, pitch));
+  const up = Math.max(0, p);
+  const down = Math.max(0, -p);
+  const effRange = range * (down > 0 ? Math.max(0.6, 1 - down * 0.6) : 1);
   const dx = tx - ax, dz = tz - az;
   const d = Math.hypot(dx, dz);
-  if (d - targetRadius > range) return false;
+  if (d - targetRadius > effRange) return false;
   const yaw = Math.atan2(dirX, dirZ);
   const ang = Math.abs(angleDiff(Math.atan2(dx, dz) - yaw));
   if (arcDeg < 350 && ang > (arcDeg * Math.PI) / 360 + 0.12) return false;
   const halfV = 0.88 + range * 0.08;
-  const cy = ay + BODY_CENTER;
+  const cy = ay + BODY_CENTER + up * 2.4 - down * 2.0;
   return cy - halfV <= ty + BODY_HEIGHT && cy + halfV >= ty;
+}
+
+/**
+ * Downward air-slam strike volume: a vertical capsule hanging below the attacker's feet
+ * versus the target's upright hurt capsule. Used for the descent segment of an air slam.
+ */
+export function downwardMeleeHits(
+  ax: number, ay: number, az: number,
+  tx: number, ty: number, tz: number,
+  targetRadius: number,
+  reach: number,
+  radius: number,
+): boolean {
+  const hd = Math.hypot(tx - ax, tz - az);
+  const hGap = Math.max(0, hd - targetRadius);
+  if (hGap > radius) return false;
+  const segTop = ay + 0.35;
+  const segBottom = ay - Math.max(0, reach);
+  const tgtBottom = ty;
+  const tgtTop = ty + BODY_HEIGHT;
+  let vGap = 0;
+  if (segBottom > tgtTop) vGap = segBottom - tgtTop;
+  else if (segTop < tgtBottom) vGap = tgtBottom - segTop;
+  return Math.hypot(hGap, vGap) <= radius;
 }
 
 /** Sphere blast (hammer slam, explosions in air or ground): reaches both ground and air. */

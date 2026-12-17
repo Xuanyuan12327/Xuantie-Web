@@ -51,7 +51,9 @@ export class PooledLight {
     this.group.name = 'pooled-lights';
     for (let i = 0; i < this.capacity; i++) {
       const light = new THREE.PointLight(0xffffff, 0, 18, this.defaultDecay);
-      light.visible = false;
+      // Lights stay visible with zero intensity: hiding them would change the scene's
+      // visible-light count and force three.js to relink every lit material's program.
+      light.visible = true;
       light.castShadow = false;
       this.group.add(light);
       this.slots.push({ light, peak: 0, cur: 0, t: 0, dur: 1, active: false });
@@ -71,7 +73,10 @@ export class PooledLight {
     const next = Math.min(this.capacity, cap);
     if (next === this.activeCap) return;
     this.activeCap = next;
-    for (let i = this.activeCap; i < this.capacity; i++) this.kill(this.slots[i]);
+    for (let i = 0; i < this.capacity; i++) {
+      this.slots[i].light.visible = i < next;
+      if (i >= next) this.kill(this.slots[i]);
+    }
   }
 
   get activeCount(): number {
@@ -100,7 +105,6 @@ export class PooledLight {
     l.distance = Math.max(0.5, range);
     l.decay = decay ?? this.defaultDecay;
     l.intensity = slot.cur;
-    l.visible = true;
     return true;
   }
 
@@ -156,7 +160,6 @@ export class PooledLight {
     s.cur = 0;
     s.t = 0;
     s.light.intensity = 0;
-    s.light.visible = false;
   }
 }
 

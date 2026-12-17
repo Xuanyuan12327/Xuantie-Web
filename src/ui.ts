@@ -28,6 +28,10 @@ export interface AppSettings {
   camRot: boolean;
   colorblind: boolean;
   dmgSize: 'sm' | 'md' | 'lg';
+  showDmg: boolean;
+  hudScale: number;
+  hudAlpha: number;
+  hudDebug: boolean;
   extendBuffer: boolean;
   slowmo: boolean;
   keymap: KeyMap;

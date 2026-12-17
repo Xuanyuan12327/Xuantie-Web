@@ -4,12 +4,12 @@
  */
 
 export const APP_VERSION = '2.1.0';
-export const SIM_VERSION = 2;
+export const SIM_VERSION = 3;
 export const RULES_VERSION = 1;
 export const MAPS_VERSION = 1;
 export const MECHS_VERSION = 1;
 export const REPLAY_PROTOCOL_VERSION = 2;
-export const NET_PROTOCOL_VERSION = 2;
+export const NET_PROTOCOL_VERSION = 3;
 /** Curated replay frames are validated against the same run-length constraints. */
 export const REPLAY_CHECKPOINT_INTERVAL = 600;
 

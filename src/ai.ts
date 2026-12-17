@@ -4,6 +4,7 @@ import { hazardCycle } from './arena';
 import { emptyInput, type InputState } from './input';
 import { MECH_MOBILITY, BODY_CENTER } from './physics/VerticalMovement';
 import { Rng } from './sim/Rng';
+import { SLAM_TUNING, type SlamMech } from './combat/CombatTuning';
 
 export interface AIController {
   strafeDir: number;
@@ -16,6 +17,12 @@ export interface AIController {
   jumpCd: number;
   hoverT: number;
   routeT: number;
+  /** Cooldown after committing to an air slam (prevents repeated jump/slam attempts). */
+  slamCd: number;
+  /** Consecutive whiffed slams (capped at 2) to stop the AI spamming dive attempts. */
+  slamWhiffStreak: number;
+  /** True while waiting for the outcome of the last slam commitment. */
+  slamPending: boolean;
   /** Seeded RNG for every AI decision (replays stay deterministic). */
   rng: Rng;
 }
@@ -24,7 +31,10 @@ const AI_DEFAULT_SEED = 0x51a7c0de;
 
 export function createAI(rng?: Rng): AIController {
   const r = rng ?? new Rng(AI_DEFAULT_SEED);
-  return { strafeDir: r.next() < 0.5 ? 1 : -1, strafeT: 1.5, dodgeCd: 0, guardT: 0, thinkT: 0, skillCd: 0.8, aggro: 0.5, jumpCd: 0, hoverT: 0, routeT: 0, rng: r };
+  return {
+    strafeDir: r.next() < 0.5 ? 1 : -1, strafeT: 1.5, dodgeCd: 0, guardT: 0, thinkT: 0, skillCd: 0.8,
+    aggro: 0.5, jumpCd: 0, hoverT: 0, routeT: 0, slamCd: 0, slamWhiffStreak: 0, slamPending: false, rng: r,
+  };
 }
 
 export interface AIFighterView {
@@ -37,10 +47,70 @@ export interface AIFighterView {
   skills: number[]; dashCd: number; alive: boolean; radius: number;
   guard: boolean;
   od: number; odT: number; odUsed: boolean; burstUsed: boolean;
+  /** Optional slam/status telemetry supplied by Battle's Fighter view. */
+  slowT?: number;
+  attackMove?: number;
+  diveHit?: boolean;
+  actionHit?: boolean;
 }
 
 export interface AITargetView extends AIFighterView {
   vx: number; vz: number;
+}
+
+/** Horizontal lead time (seconds) used for AI air-slam prediction (0.10–0.20s band). */
+export const AI_SLAM_LEAD = 0.15;
+
+/** Predicts a target's horizontal position `t` seconds ahead (clamped to 0–0.20s). */
+export function predictAhead(x: number, z: number, vx: number, vz: number, t: number): { x: number; z: number } {
+  const k = Math.max(0, Math.min(0.2, Number.isFinite(t) ? t : 0));
+  return { x: x + vx * k, z: z + vz * k };
+}
+
+export interface AISlamInput {
+  mech: string;
+  selfX: number; selfZ: number; selfY: number; selfVy: number;
+  selfAirHitstun: number;
+  selfGrounded?: boolean;
+  foeX: number; foeZ: number; foeY: number; foeVx: number; foeVz: number;
+  foeGrounded: boolean;
+  foeSlowT?: number;
+  foeCornered?: boolean;
+  foeDodgeReady?: boolean;
+  whiffStreak?: number;
+  rngRoll?: number;
+}
+
+/**
+ * Pure air-slam commitment check: starts only when the predicted (0.15s) target position plus
+ * velocity uncertainty stays inside the effective slam radius. Tank additionally requires the
+ * target to be slowed, cornered or out of dodge resources; cannon cannot slam.
+ */
+export function shouldAISlam(input: AISlamInput): boolean {
+  if (input.mech === 'cannon' || input.selfGrounded === true) return false;
+  const tuning = SLAM_TUNING[input.mech as SlamMech];
+  if (!tuning) return false;
+  if (input.selfAirHitstun > 0 || input.selfVy > 0.6) return false;
+  if ((input.whiffStreak ?? 0) >= 2) return false;
+  const above = input.selfY - input.foeY;
+  if (above < 1.6 || above > 7.5) return false;
+  const pred = predictAhead(input.foeX, input.foeZ, input.foeVx, input.foeVz, AI_SLAM_LEAD);
+  const moveErr = Math.hypot(pred.x - input.foeX, pred.z - input.foeZ) * 0.5;
+  const reachErr = Math.hypot(pred.x - input.selfX, pred.z - input.selfZ);
+  if (moveErr >= tuning.radius) return false;
+  if (reachErr + moveErr > tuning.radius * 1.05) return false;
+  const roll = input.rngRoll ?? 1;
+  if (input.mech === 'tank') {
+    const hardToDodge = (input.foeSlowT ?? 0) > 0 || input.foeCornered === true || input.foeDodgeReady === false;
+    return hardToDodge && roll < 0.55;
+  }
+  return roll < (input.mech === 'dash' ? 0.6 : 0.5);
+}
+
+function isNearBorder(arena: ArenaRuntime, x: number, z: number, radius: number): boolean {
+  const b = arena.bounds;
+  if (b.type === 'circle') return Math.hypot(x, z) > b.r - radius - 2.8;
+  return Math.abs(x) > b.hw - radius - 2.2 || Math.abs(z) > b.hd - radius - 2.2;
 }
 
 function clampToArena(arena: ArenaRuntime, x: number, z: number, r: number): [number, number] {
@@ -119,6 +189,18 @@ export function updateAI(
   mem.jumpCd = Math.max(0, mem.jumpCd - dt);
   mem.hoverT = Math.max(0, mem.hoverT - dt);
   mem.routeT = Math.max(0, mem.routeT - dt);
+  mem.slamCd = Math.max(0, mem.slamCd - dt);
+
+  // resolve the previous slam commitment: connecting resets the whiff streak, landing without
+  // a hit (dive or shockwave) counts as a whiff so the AI stops repeating dive attempts.
+  if (mem.slamPending) {
+    if (self.state === 'attack' && self.attackMove === 2) {
+      if (self.diveHit || self.actionHit) { mem.slamPending = false; mem.slamWhiffStreak = 0; }
+    } else if (self.grounded) {
+      mem.slamPending = false;
+      mem.slamWhiffStreak = Math.min(2, mem.slamWhiffStreak + 1);
+    }
+  }
 
   const onFloor = self.y <= 1.1;
   const dyF = foe.y - self.y;
@@ -336,12 +418,42 @@ export function updateAI(
     }
     // fast-fall onto a lower foe
     const aboveFoe = self.y - foe.y;
-    if (aboveFoe > 1.7 && dist < 3.6 && self.vy < 1.0 && self.airHitstun <= 0) {
-      inp.quickFall = true;
-      // dive slam onto a grounded target
-      if (aboveFoe > 1.6 && dist < 3.0 && self.vy < 0.5 && self.mech !== 'cannon' && foe.grounded && rng.next() < 0.55) {
-        inp.basic = true;
-        inp.basicPress = true;
+    if (aboveFoe > 1.7 && dist < 4.0 && self.vy < 1.0 && self.airHitstun <= 0) {
+      // dash mech: air-dash escape / reposition after a slam connect
+      if (self.mech === 'dash' && self.state === 'attack' && self.attackMove === 2 && self.diveHit === true && canAirDash) {
+        inp.mx = -nx; inp.mz = -nz;
+        inp.dash = true;
+        return inp;
+      }
+      const slamActive = self.state === 'attack' && self.attackMove === 2;
+      if (!slamActive) {
+        inp.quickFall = true;
+        // dive slam onto a grounded target: predict ahead, only commit inside the effective radius
+        if (mem.slamCd <= 0 && aboveFoe > 1.6 && self.vy < 0.5 && foe.grounded && self.mech !== 'cannon') {
+          const pred = predictAhead(foe.x, foe.z, foe.vx, foe.vz, AI_SLAM_LEAD);
+          const detail = self.mech === 'tank'
+            ? {
+                foeSlowT: foe.slowT ?? 0,
+                foeCornered: isNearBorder(arena, foe.x, foe.z, foe.radius),
+                foeDodgeReady: foe.dashCd <= 0.12,
+              }
+            : {};
+          if (shouldAISlam({
+            mech: self.mech,
+            selfX: self.x, selfZ: self.z, selfY: self.y, selfVy: self.vy, selfAirHitstun: self.airHitstun,
+            foeX: foe.x, foeZ: foe.z, foeY: foe.y, foeVx: foe.vx, foeVz: foe.vz, foeGrounded: foe.grounded,
+            whiffStreak: mem.slamWhiffStreak,
+            rngRoll: rng.next(),
+            ...detail,
+          })) {
+            inp.aimX = pred.x; inp.aimZ = pred.z;
+            inp.basic = true;
+            inp.basicPress = true;
+            mem.slamCd = 1.15;
+            mem.slamPending = true;
+            mem.jumpCd = Math.max(mem.jumpCd, 0.7);
+          }
+        }
       }
     }
   }

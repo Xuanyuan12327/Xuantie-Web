@@ -4,14 +4,17 @@
  * 伤害数字、受击方向、全屏闪光、低血暗角、开场地图名短标签。
  */
 import { $, setText, toggleCls } from '../core/dom';
+import { clampEventHold, dmgClass, dmgTtl, EVENT_LABELS, eventLabelOf, type EventTone } from './HudViewModel';
 
 export type FeedKind = 'info' | 'amber' | 'danger' | 'ok';
 export type HintKind = 'cooldown' | 'resource' | 'guard' | 'info';
+export type { EventTone };
 
 interface DmgEntry { el: HTMLElement; x: number; y: number; t: number; val: number; kind: string; timer: number; }
 
 const FEED_MAX = 3;
 const FEED_TTL = 3200;
+const EVENT_TAG_MAX = 2;
 
 export class CombatFeed {
   private readonly feedEl: HTMLElement;
@@ -23,12 +26,14 @@ export class CombatFeed {
   private readonly hintEl: HTMLElement;
   private readonly hintTextEl: HTMLElement;
   private readonly mapEl: HTMLElement;
+  private readonly flagsEl: HTMLElement | null;
 
   private annTimer = 0;
   private flashTimer = 0;
   private hintTimer = 0;
   private mapTimer = 0;
   private dmgEntries: DmgEntry[] = [];
+  private eventTags: HTMLElement[] = [];
 
   constructor() {
     this.feedEl = $('feed');
@@ -40,6 +45,7 @@ export class CombatFeed {
     this.hintEl = $('hint-bar');
     this.hintTextEl = $('hint-text');
     this.mapEl = $('hud-map');
+    this.flagsEl = document.querySelector<HTMLElement>('#hud .combat-flags');
   }
 
   /** 右上角事件流：最多 3 条，自动淡出 */
@@ -56,6 +62,37 @@ export class CombatFeed {
       el.classList.add('out');
       window.setTimeout(() => el.remove(), 300);
     }, FEED_TTL);
+  }
+
+  /**
+   * 战斗事件标签（PARRY / COUNTER / BREAK / PERFECT DODGE）：展示 500–900ms，
+   * 与顿帧 / 音效 / 粒子同帧触发；挂在右侧战斗标记列（.combat-flags），不遮中央视野。
+   * 公开入口：main/battle 可显式调用（COUNTER / PERFECT DODGE 目前无事件源，预留）。
+   */
+  combatEvent(tone: EventTone, override?: { en?: string; cn?: string; holdMs?: number }): void {
+    const def = EVENT_LABELS[tone];
+    const host = this.flagsEl;
+    if (!def || !host) return;
+    const hold = clampEventHold(override?.holdMs ?? def.holdMs);
+    while (this.eventTags.length >= EVENT_TAG_MAX) {
+      const old = this.eventTags.shift();
+      old?.remove();
+    }
+    const el = document.createElement('div');
+    el.className = 'event-tag';
+    el.dataset.kind = def.tone;
+    const en = document.createElement('b');
+    en.textContent = override?.en ?? def.en;
+    const cn = document.createElement('span');
+    cn.textContent = override?.cn ?? def.cn;
+    el.append(en, cn);
+    el.style.setProperty('--ev-dur', `${hold}ms`);
+    host.appendChild(el);
+    this.eventTags.push(el);
+    window.setTimeout(() => {
+      el.remove();
+      this.eventTags = this.eventTags.filter((x) => x !== el);
+    }, hold + 40);
   }
 
   announcer(text: string, kind: string, sub?: string, holdMs = 900): void {
@@ -94,7 +131,10 @@ export class CombatFeed {
   damageNumber(px: number, py: number, text: string, kind: string, dirX = 0, dirY = -12): void {
     const layer = this.layer;
     const now = performance.now();
-    const cls = kind === 'crit' ? 'crit' : kind === 'block' ? 'block' : kind === 'heal' ? 'heal' : kind === 'dot' ? 'dot' : kind === 'info' ? 'info' : '';
+    const cls = dmgClass(kind);
+    // 事件标签与伤害数字同源触发（弹反 / 破防…）
+    const ev = eventLabelOf(text, kind);
+    if (ev) this.combatEvent(ev.tone);
     const num = /^\d+$/.test(text) ? Number(text) : NaN;
     this.dmgEntries = this.dmgEntries.filter(e => e.el.isConnected);
     // 合并短时间内的连续伤害数字
@@ -114,7 +154,7 @@ export class CombatFeed {
         void e.el.offsetWidth;
         e.el.classList.add('go');
         window.clearTimeout(e.timer);
-        e.timer = window.setTimeout(() => this.removeDmg(e), cls === 'crit' ? 980 : 760);
+        e.timer = window.setTimeout(() => this.removeDmg(e), dmgTtl(cls || 'normal'));
         return;
       }
     }
@@ -129,7 +169,7 @@ export class CombatFeed {
     el.style.setProperty('--dy', `${dirY.toFixed(1)}px`);
     layer.appendChild(el);
     const entry: DmgEntry = { el, x: px, y: py, t: now, val: Number.isNaN(num) ? 0 : num, kind: cls, timer: 0 };
-    entry.timer = window.setTimeout(() => this.removeDmg(entry), cls === 'crit' ? 980 : cls === 'info' ? 1120 : 760);
+    entry.timer = window.setTimeout(() => this.removeDmg(entry), dmgTtl(cls || 'normal'));
     this.dmgEntries.push(entry);
   }
 

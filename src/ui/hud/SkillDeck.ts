@@ -35,16 +35,23 @@ export class SkillDeck {
     this.od = find('od');
   }
 
-  /** 切换机甲：刷新三色、技能图标与键帽 */
+  /** 切换机甲：刷新三色、技能图标、技能名与键帽 */
   setMechs(mech: MechId, km: KeyMap): void {
     this.mech = mech;
     const [c1, c2] = MECH_COLORS[mech];
+    const def = MECHS[mech];
     setStyle(this.bar, '--mc', c1);
     setStyle(this.bar, '--mc-2', c2);
     this.basic.setIcon(icon(mechSkillIcon(mech, 'basic')));
+    this.basic.setName(def.basic.name);
     this.dash.setIcon(icon('dash'));
-    for (let i = 0; i < 3; i++) this.skills[i].setIcon(icon(mechSkillIcon(mech, SKILL_SLOTS[i])));
+    this.dash.setName('冲刺');
+    for (let i = 0; i < 3; i++) {
+      this.skills[i].setIcon(icon(mechSkillIcon(mech, SKILL_SLOTS[i])));
+      this.skills[i].setName(def.skills[i]?.name ?? '');
+    }
     this.od.setIcon(icon('overdrive'));
+    this.od.setName('超载');
     this.refreshKeys(km);
   }
 

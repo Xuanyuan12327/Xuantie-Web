@@ -33,6 +33,7 @@ export class ObjectiveTracker {
   private readonly pveText: HTMLElement;
   private readonly ruleChip: HTMLElement;
   private readonly ruleText: HTMLElement;
+  private readonly timerEl: HTMLElement;
 
   constructor() {
     this.root = $('field-hud');
@@ -48,6 +49,7 @@ export class ObjectiveTracker {
     this.pveText = $('pve-text');
     this.ruleChip = $('rule-chip');
     this.ruleText = $('rule-text');
+    this.timerEl = $('hud-timer');
   }
 
   update(field: FieldInfo | null, pve: PveInfo | null, ruleText: string | null): void {
@@ -109,6 +111,8 @@ export class ObjectiveTracker {
     const sud = field?.sudden ?? 0;
     const sudOn = sud > 0;
     toggleCls(this.suddenChip, 'hidden', !sudOn);
+    // 计时器同步进入强警示态（更快的脉冲 + 危险色），与缩圈 chip 双通道提示
+    toggleCls(this.timerEl, 'sudden', sudOn);
     if (sudOn) {
       any = true;
       setText(this.suddenText, `突然死亡 · ${Math.ceil(sud)}s`);

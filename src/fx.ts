@@ -439,7 +439,8 @@ export class FxSystem {
       const holder = new THREE.Group();
       const tilt = new THREE.Group();
       const bank = new THREE.Group();
-      const mesh3 = new THREE.Mesh(new THREE.BufferGeometry(), mat3);
+      // A valid default arc keeps the pool drawable during the warm-up pass; slash() swaps in the real one.
+      const mesh3 = new THREE.Mesh(slashGeometry(0.3, Math.PI * 0.6).geo, mat3);
       mesh3.visible = false;
       mesh3.frustumCulled = false;
       mesh3.renderOrder = 7;

@@ -260,65 +260,85 @@
 
     <!-- ================= TITLE ================= -->
     <section id="screen-title" class="screen active">
-      <div class="title-decor" aria-hidden="true"></div>
-      <div class="title-wrap">
-        <div class="title-brand">
-          <div class="title-kicker">STEEL ARENA // 3D REBUILD</div>
-          <h1 class="title-logo">VANTA<span>玄铁</span></h1>
-          <div class="title-sub">钢铁角斗场<i>·</i>次世代 3D 机甲对决</div>
-          <div class="title-meta">
-            <span class="tm-chip">4 MECHS</span>
-            <span class="tm-chip">4 ARENAS</span>
-            <span class="tm-chip hot">SEASON 01 · 熔火觉醒</span>
-            <span class="tm-chip">WEBRTC PEER LINK</span>
+      <div class="title-shell">
+        <header class="title-topbar">
+          <div class="tb-brand">
+            <span class="tb-mark" data-ico="core" aria-hidden="true"></span>
+            <span class="tb-name">VANTA<em>玄铁</em></span>
+          </div>
+          <div class="tb-season" aria-label="当前赛季">
+            <span class="tb-season-code">SEASON 01</span>
+            <span class="tb-season-name">熔火觉醒</span>
           </div>
           <div class="title-profile" id="title-profile"></div>
+          <div class="tb-tools">
+            <button type="button" class="tb-icon" data-action="settings" aria-label="设置" title="设置" data-ico="settings"></button>
+            <button type="button" class="tb-icon" data-action="help" aria-label="操作说明" title="操作说明" data-ico="help"></button>
+          </div>
+        </header>
+
+        <div class="title-main">
+          <div class="title-left">
+            <div class="title-brand">
+              <div class="title-kicker">STEEL ARENA // 3D REBUILD</div>
+              <h1 class="title-logo">VANTA<span>玄铁</span></h1>
+              <p class="title-sub">钢铁角斗场<i>·</i>次世代 3D 机甲对决</p>
+            </div>
+
+            <section class="title-mech" id="title-mech" data-mech="blade" aria-label="当前机甲">
+              <div class="tmech-head">
+                <span class="tmech-role" id="title-mech-role">近战爆发</span>
+                <span class="tmech-idx"><b id="title-mech-idx">01</b> / 04</span>
+              </div>
+              <div class="tmech-name-row" aria-live="polite">
+                <h2 class="tmech-name" id="title-mech-name">赤刃</h2>
+                <span class="tmech-en" id="title-mech-en">BLADE</span>
+              </div>
+              <p class="tmech-desc" id="title-mech-desc">高机动近战机体，三连斩叠加压制力，擅长贴身缠斗与瞬间切入。</p>
+              <div class="roster-rail" id="title-roster" role="group" aria-label="切换机甲"></div>
+            </section>
+
+            <div class="title-cta">
+              <button type="button" class="t-act t-primary" data-action="single">
+                <span class="t-act-ico" data-ico="single" aria-hidden="true"></span>
+                <span class="t-act-text">
+                  <span class="t-act-label">快速出战</span>
+                  <span class="t-act-sub">SOLO VS AI</span>
+                </span>
+              </button>
+              <div class="title-cta-row">
+                <button type="button" class="t-act t-secondary" data-action="online">
+                  <span class="t-act-ico" data-ico="online" aria-hidden="true"></span>
+                  <span class="t-act-label">联机对战</span>
+                </button>
+                <button type="button" class="t-act t-secondary" data-action="training">
+                  <span class="t-act-ico" data-ico="training" aria-hidden="true"></span>
+                  <span class="t-act-label">训练实验室</span>
+                </button>
+              </div>
+            </div>
+
+            <nav class="title-quick" aria-label="更多入口">
+              <button type="button" class="t-quick" data-action="pve">
+                <span class="tq-ico" data-ico="pve" aria-hidden="true"></span>
+                <span class="tq-label">破阵试炼</span>
+              </button>
+              <button type="button" class="t-quick" data-action="records">
+                <span class="tq-ico" data-ico="records" aria-hidden="true"></span>
+                <span class="tq-label">战绩档案</span>
+              </button>
+              <button type="button" class="t-quick" data-action="career">
+                <span class="tq-ico" data-ico="career" aria-hidden="true"></span>
+                <span class="tq-label">任务赛季</span>
+              </button>
+              <button type="button" class="t-quick" data-action="editor">
+                <span class="tq-ico" data-ico="editor" aria-hidden="true"></span>
+                <span class="tq-label">自定义工坊</span>
+              </button>
+            </nav>
+          </div>
+          <div class="title-stage" aria-hidden="true"></div>
         </div>
-        <nav class="title-menu" aria-label="主菜单">
-          <div class="menu-list">
-            <button class="menu-btn primary" data-action="single">
-              <span class="mb-ico" data-ico="single"></span>
-              <span class="mb-text"><span class="mb-label">快速出战</span><em>SOLO VS AI</em></span>
-              <span class="mb-arrow" data-ico="chevron-right"></span>
-            </button>
-            <button class="menu-btn" data-action="online">
-              <span class="mb-ico" data-ico="online"></span>
-              <span class="mb-text"><span class="mb-label">联机对战</span><em>PEER LINK · WEBRTC</em></span>
-              <span class="mb-arrow" data-ico="chevron-right"></span>
-            </button>
-            <button class="menu-btn" data-action="training">
-              <span class="mb-ico" data-ico="training"></span>
-              <span class="mb-text"><span class="mb-label">训练实验室</span><em>TRAINING LAB</em></span>
-              <span class="mb-arrow" data-ico="chevron-right"></span>
-            </button>
-          </div>
-          <div class="menu-grid">
-            <button class="menu-btn sm" data-action="pve">
-              <span class="mb-ico" data-ico="pve"></span>
-              <span class="mb-text"><span class="mb-label">破阵试炼</span><em>WAVE TRIALS</em></span>
-            </button>
-            <button class="menu-btn sm" data-action="records">
-              <span class="mb-ico" data-ico="records"></span>
-              <span class="mb-text"><span class="mb-label">战绩档案</span><em>RECORDS</em></span>
-            </button>
-            <button class="menu-btn sm" data-action="career">
-              <span class="mb-ico" data-ico="career"></span>
-              <span class="mb-text"><span class="mb-label">任务赛季</span><em>CAREER</em></span>
-            </button>
-            <button class="menu-btn sm" data-action="editor">
-              <span class="mb-ico" data-ico="editor"></span>
-              <span class="mb-text"><span class="mb-label">自定义工坊</span><em>WORKSHOP</em></span>
-            </button>
-            <button class="menu-btn sm" data-action="settings">
-              <span class="mb-ico" data-ico="settings"></span>
-              <span class="mb-text"><span class="mb-label">设置</span><em>OPTIONS</em></span>
-            </button>
-            <button class="menu-btn sm" data-action="help">
-              <span class="mb-ico" data-ico="help"></span>
-              <span class="mb-text"><span class="mb-label">操作说明</span><em>HOW TO PLAY</em></span>
-            </button>
-          </div>
-        </nav>
       </div>
       <div class="title-onboard hidden" id="title-onboard" role="dialog" aria-modal="true" aria-label="新兵引导">
         <div class="to-card">
@@ -337,7 +357,6 @@
           </div>
         </div>
       </div>
-      <div class="title-foot">VANTA ENGINE · 4 MECHS / 4 ARENAS / REAL-TIME 3D / WEBRTC PEER LINK</div>
     </section>
 
     <!-- ================= MECH SELECT ================= -->
@@ -583,7 +602,19 @@
             <div class="set-row"><label>伤害数字</label>
               <div class="seg" id="set-dmgSize"><button data-v="sm">小</button><button data-v="md">中</button><button data-v="lg">大</button></div>
             </div>
-            <div class="set-desc">色盲辅助会把血条换成蓝白高对比配色，并调整危险 / 成功语义色与暴击数字颜色。</div>
+            <div class="set-row"><label>显示伤害数字</label>
+              <div class="seg" id="set-showdmg"><button data-v="1">开</button><button data-v="0">关</button></div>
+            </div>
+            <div class="set-row"><label>HUD 缩放</label>
+              <div class="seg" id="set-hudscale"><button data-v="0.9">小</button><button data-v="1">标准</button><button data-v="1.1">大</button></div>
+            </div>
+            <div class="set-row"><label>HUD 透明度</label>
+              <div class="seg" id="set-hudalpha"><button data-v="0.65">淡</button><button data-v="0.82">中</button><button data-v="1">实</button></div>
+            </div>
+            <div class="set-row"><label>训练调试层</label>
+              <div class="seg" id="set-huddebug"><button data-v="1">开</button><button data-v="0">关</button></div>
+            </div>
+            <div class="set-desc">色盲辅助会把血条换成蓝白高对比配色，并调整危险 / 成功语义色与暴击数字颜色。训练调试层在任意对局常显帧/判定调试信息。</div>
           </div>
         </div>
         <div class="modal-foot"><button class="primary-btn" id="settings-close">完成</button></div>
