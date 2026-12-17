@@ -25,6 +25,12 @@ const BASE = `http://127.0.0.1:${PORT}/`;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// CI 的 ubuntu runner 没有 GPU，无头 Chrome 走 SwiftShader 软渲染，实测只有 ~1 fps（单帧 ~0.85s）。
+// 而战斗/VS 的状态切换依赖 rAF 双帧、着色器预热与逐帧计时（dt 上限 0.05s），固定 sleep 和
+// 十几秒级超时在慢机上会产生假失败。条件等待一律放宽上限（条件满足即刻返回，不影响本地耗时）。
+const STEP_TIMEOUT = Number(process.env.E2E_STEP_TIMEOUT || 60000);
+const E2E_QUALITY = process.env.E2E_QUALITY || 'low';
+
 function findChrome() {
   const env = process.env.CHROME_PATH;
   const candidates = [
@@ -148,7 +154,7 @@ class Cdp {
     if (!ok) throw new Error('clickSel: not found ' + sel);
     await sleep(200);
   }
-  async waitFor(expr, ms = 12000, label = expr) {
+  async waitFor(expr, ms = STEP_TIMEOUT, label = expr) {
     const t0 = Date.now();
     while (Date.now() - t0 < ms) {
       try {
@@ -158,7 +164,7 @@ class Cdp {
     }
     throw new Error('waitFor timeout: ' + label);
   }
-  async waitState(want, ms = 15000) {
+  async waitState(want, ms = STEP_TIMEOUT) {
     try {
       return await this.waitFor(`typeof __vanta !== 'undefined' && __vanta.getState() === ${JSON.stringify(want)}`, ms, 'state=' + want);
     } catch (e) {
@@ -286,14 +292,17 @@ async function main() {
     s = await launchChrome(1280, 720);
     await s.init(1280, 720);
     await s.send('Page.addScriptToEvaluateOnNewDocument', {
+      // quality 默认 'low' —— CI runner 无 GPU（SwiftShader 软渲染），high 档后处理 + 阴影只有 ~1 fps，
+      // 整条冒烟链路会被拖到十分钟级并撞上各状态等待超时；low 档仍走完整战斗/回放/结算逻辑。
+      // 本地需要看 high 档截图时可用 E2E_QUALITY=high 覆盖。
       source: `try {
-        localStorage.setItem('vanta3d_settings_v1', JSON.stringify({ master: 0, music: 0, sfx: 0, quality: 'high', shake: true }));
+        localStorage.setItem('vanta3d_settings_v1', JSON.stringify({ master: 0, music: 0, sfx: 0, quality: ${JSON.stringify(E2E_QUALITY)}, shake: true }));
         localStorage.setItem('vanta3d_tutorial_done', '1');
       } catch {}`,
     });
     await s.goto(BASE);
-    await s.waitFor(`typeof __vanta !== 'undefined' && !!__vanta.getState()`, 30000, 'boot');
-    await s.waitState('title', 15000);
+    await s.waitFor(`typeof __vanta !== 'undefined' && !!__vanta.getState()`, STEP_TIMEOUT, 'boot');
+    await s.waitState('title');
     // 显式预载像素字体：font-display:swap 下 HUD 标签首次出现时可能先用回退字体，
     // 字宽变化会带动相邻元素位移，造成布局基线跨运行抖动。
     await s.eval(`document.fonts.load(${JSON.stringify('10px FusionPixel')}, 'P1 0123456789').then(() => document.fonts.ready).catch(() => {})`);
@@ -310,7 +319,7 @@ async function main() {
     check('audio: unlocks after first gesture', audioPost.unlocked === true && audioPost.state !== 'none', audioPost);
     await s.shot('title');
     await s.realClick('#screen-title [data-action="single"]');
-    await s.waitState('select', 8000);
+    await s.waitState('select');
     await sleep(500);
     await s.shot('select');
     check('no legacy "local" mode button on title', await s.eval(`!document.querySelector('#screen-title [data-action="local"]')`));
@@ -324,19 +333,19 @@ async function main() {
     await sleep(150);
     await s.clickSel('.diff-card[data-idx="1"]');
     await s.clickSel('#select-confirm');
-    await s.waitState('map', 8000);
+    await s.waitState('map');
     await sleep(400);
     await s.shot('map');
     await s.clickSel('.map-card[data-idx="0"]');
     await s.clickSel('#map-confirm');
-    await s.waitFor('(() => { try { const b = __vanta.getBattle(); return !!(b && b.fighters && b.fighters.length === 2 && b.arena); } catch { return false; } })()', 15000, 'battle fields');
+    await s.waitFor('(() => { try { const b = __vanta.getBattle(); return !!(b && b.fighters && b.fighters.length === 2 && b.arena); } catch { return false; } })()', STEP_TIMEOUT, 'battle fields');
     // 冷启动（CI 软渲染 / 着色器并行编译 + HUD 预热）下进入 VS 可能耗时十几秒，
-    // prewarmBattleScene 自身就有 8s 编译兜底，这里给足 30s 而不是 4s。
-    await s.waitState('vs', 30000);
+    // prewarmBattleScene 自身就有 8s 编译兜底，这里按 STEP_TIMEOUT 放宽等待。
+    await s.waitState('vs');
     await s.press('Enter', 'Enter', 13, 60);
     await sleep(300);
     await s.eval('(() => { const b = __vanta.getBattle(); if (b) b.frozen = false; return 1; })()');
-    await s.waitState('battle', 12000);
+    await s.waitState('battle');
     await s.eval(`(() => { const b = __vanta.getBattle(); const a = b.fighters[0], e = b.fighters[1]; a.x = -3.6; a.z = 1.3; e.x = 3.6; e.z = -1.3; a.yaw = Math.PI / 2; e.yaw = -Math.PI / 2; return 1; })()`);
     await sleep(900);
 
@@ -345,7 +354,7 @@ async function main() {
     await s.key('KeyW', 'w', 87, true);
     // Sample by simulation clock, not wall time: stalls / low FPS cannot shrink the move window.
     const before = await s.eval('(() => { const b = __vanta.getBattle(); return { x: b.fighters[0].x, z: b.fighters[0].z, t: b.time }; })()');
-    await s.waitFor(`(() => { const b = __vanta.getBattle(); return !!b && b.time >= ${before.t + 0.35}; })()`, 12000, 'battle clock advance');
+    await s.waitFor(`(() => { const b = __vanta.getBattle(); return !!b && b.time >= ${before.t + 0.35}; })()`, STEP_TIMEOUT, 'battle clock advance');
     const afterInput = await s.eval('(() => { const b = __vanta.getBattle(); return { x: b.fighters[0].x, z: b.fighters[0].z, t: b.time }; })()');
     await s.key('KeyD', 'd', 68, false);
     await s.key('KeyW', 'w', 87, false);
@@ -388,7 +397,7 @@ async function main() {
         await sleep(150);
       }
     }
-    await s.waitState('result', 12000);
+    await s.waitState('result');
     await sleep(600);
     await s.shot('result');
     const replay = await s.eval(`(() => { try {
@@ -399,24 +408,26 @@ async function main() {
     check('replay: v2 entry saved with checkpoints + final hash', replay && replay.v === 2 && replay.frames > 0 && replay.versions === true && (replay.checkpoints > 0 || replay.stepCount < 600) && replay.finalHash !== 0, replay);
 
     // H. Restart and return to title.
+    // 重开会重新进入载入遮罩并构建场景（软渲染下可达数秒），轮询状态而不是固定 sleep 后只采样一次。
     await s.clickSel('#result-again');
-    await sleep(600);
+    await s.waitFor(`['vs','battle'].includes(__vanta.getState())`, STEP_TIMEOUT, 'restart -> vs|battle');
     const restarted = await s.eval('__vanta.getState()');
     check('result: 再来一局 restarts battle', restarted === 'vs' || restarted === 'battle', restarted);
     // From the restarted match (VS -> battle), open pause with Esc and return to title via the pause menu.
-    for (let i = 0; i < 3; i++) {
-      const st = await s.eval('__vanta.getState()');
-      if (st === 'vs') { await s.press('Enter', 'Enter', 13, 60); await sleep(500); await s.eval('(() => { const b = __vanta.getBattle(); if (b) b.frozen = false; return 1; })()'); }
-      if (st === 'battle' || st === 'vs') break;
+    if (restarted === 'vs') {
+      // 用真实 Enter 立刻跳过 VS：VS 自动倒计时按帧推进（dt 上限 0.05s，1.6s 要 32 帧），
+      // 软渲染下光倒计时就要二三十秒。
+      await s.press('Enter', 'Enter', 13, 60);
       await sleep(300);
+      await s.eval('(() => { const b = __vanta.getBattle(); if (b) b.frozen = false; return 1; })()');
     }
-    await s.waitState('battle', 8000);
+    await s.waitState('battle');
     await sleep(400);
     await s.press('Escape', 'Escape', 27, 60);
-    await s.waitFor(`(() => { const m = document.querySelector('#modal-pause'); return !!m && !m.classList.contains('hidden'); })()`, 4000, 'pause modal');
+    await s.waitFor(`(() => { const m = document.querySelector('#modal-pause'); return !!m && !m.classList.contains('hidden'); })()`, STEP_TIMEOUT, 'pause modal');
     await sleep(250);
     await s.clickSel('#pause-title');
-    await s.waitState('title', 8000);
+    await s.waitState('title');
     await sleep(500);
     check('flow: pause -> return to title', (await s.eval('__vanta.getState()')) === 'title');
     await sleep(500);
