@@ -2,6 +2,7 @@
  * MapScreen：选图页大预览卡（预览渐变 + 缩略图 + 名称/英文/描述 + 机制标签）。
  */
 import { MAPS, MAP_ORDER } from '../../config';
+import { publicUrl } from '../../assetUrl';
 import { $, esc, toggleCls } from '../core/dom';
 import type { SelectHeader } from '../../ui';
 
@@ -30,7 +31,7 @@ export class MapScreen {
         const col2 = '#' + m.accent2.toString(16).padStart(6, '0');
         return `<button type="button" class="map-card${i === selected ? ' sel' : ''}" data-idx="${i}" data-map="${id}" style="--mc:${col};--mc-2:${col2}">
           <div class="map-preview" style="background:${m.preview}">
-            <img class="map-thumb" src="/art/ui/maps/ui_map_${id}.png" alt="${esc(m.name)}" draggable="false">
+            <img class="map-thumb" src="${publicUrl(`/art/ui/maps/ui_map_${id}.png`)}" alt="${esc(m.name)}" draggable="false">
             <div class="glow" style="background:linear-gradient(180deg, transparent 58%, ${col}44 100%)"></div>
             <div class="map-idx">ARENA 0${i + 1}</div>
           </div>

@@ -3,6 +3,7 @@
  * 所有节点在构造时缓存；逐帧更新只写变化项（dom.ts 的 setText/setStyle/toggleCls）。
  */
 import { MECHS, type MechDef, type MechId } from '../../config';
+import { publicUrl } from '../../assetUrl';
 import { keyLabel, type KeyMap } from '../../input';
 import { $, setStyle, setText, toggleCls } from '../core/dom';
 import { adPipsView, comboView, odView, panelView, pipStates, pipsView, timerView } from './HudViewModel';
@@ -110,7 +111,7 @@ export class PlayerHud {
   private applyPanel(side: SideEls, m: MechDef, tag: string, c1: string, c2: string): void {
     setStyle(side.root, '--mc', c1);
     setStyle(side.root, '--mc-2', c2);
-    setStyle(side.root, '--portrait', `url('/art/ui/mechs/ui_portrait_${m.id}.png')`);
+    setStyle(side.root, '--portrait', `url('${publicUrl(`/art/ui/mechs/ui_portrait_${m.id}.png`)}')`);
     if (side.tag) setText(side.tag, tag);
   }
 

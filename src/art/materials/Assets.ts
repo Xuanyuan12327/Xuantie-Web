@@ -1,14 +1,16 @@
 import * as THREE from 'three';
+import { publicUrl } from '../../assetUrl';
 
 const texCache = new Map<string, THREE.Texture>();
 
 /** Load a pixel-art texture from /public with nearest filtering (cached, never mipmapped). */
 export function pixelTexture(url: string, opts?: { srgb?: boolean; wrap?: boolean }): THREE.Texture {
-  const key = `${url}|${opts?.srgb ? 's' : 'l'}|${opts?.wrap ? 'w' : 'c'}`;
+  const src = publicUrl(url);
+  const key = `${src}|${opts?.srgb ? 's' : 'l'}|${opts?.wrap ? 'w' : 'c'}`;
   const hit = texCache.get(key);
   if (hit) return hit;
-  const tex = new THREE.TextureLoader().load(url, undefined, undefined, () => {
-    if (import.meta.env.DEV) console.warn(`[asset-audit] ⚠ 缺失贴图（加载失败）: ${url}`);
+  const tex = new THREE.TextureLoader().load(src, undefined, undefined, () => {
+    if (import.meta.env.DEV) console.warn(`[asset-audit] ⚠ 缺失贴图（加载失败）: ${src}`);
   });
   tex.magFilter = THREE.NearestFilter;
   tex.minFilter = THREE.NearestFilter;
@@ -48,7 +50,7 @@ export function canvasPixelTexture(canvas: HTMLCanvasElement, opts?: { srgb?: bo
 
 export function disposePixelTexture(url: string): void {
   for (const [k, t] of texCache) {
-    if (k.startsWith(url + '|')) {
+    if (k.startsWith(publicUrl(url) + '|')) {
       t.dispose();
       texCache.delete(k);
     }

@@ -3,6 +3,7 @@
  * #screen-select 自身为半透明玻璃，MenuBackdrop 3D 舞台保持可见。
  */
 import { MECHS, DIFFS, MECH_ORDER, type MechDef, type MechId } from '../../config';
+import { publicUrl } from '../../assetUrl';
 import { $, esc, toggleCls } from '../core/dom';
 import { statRow } from '../components/StatBar';
 import { icon, mechSkillIcon } from '../icons';
@@ -111,7 +112,7 @@ export class SelectScreen {
     const m = MECHS[id];
     const bars = STAT_KEYS.map(k => `<i><b style="width:${m.stats[k] * 20}%"></b></i>`).join('');
     return `<button type="button" class="mech-card${selected ? ' sel' : ''}" data-idx="${idx}" data-mech="${id}" style="--mc:${m.ui};--mc-2:${m.ui2}">
-      <span class="mc-portrait"><img src="/art/ui/mechs/ui_portrait_${id}.png" alt="${esc(m.name)}" draggable="false"></span>
+      <span class="mc-portrait"><img src="${publicUrl(`/art/ui/mechs/ui_portrait_${id}.png`)}" alt="${esc(m.name)}" draggable="false"></span>
       <span class="mc-body">
         <span class="mc-title"><span class="mc-name">${esc(m.name)}</span><span class="mc-en">${esc(m.en)}</span></span>
         <span class="mc-role">${esc(m.role)}</span>
@@ -154,7 +155,7 @@ export class SelectScreen {
     const swatches = paints.map(([name, a, b]) =>
       `<span class="md-sw" style="--sw:${a};--sw2:${b}"><i></i><span>${name}</span></span>`).join('');
     return `<div class="md-head">
-        <div class="md-portrait"><img src="/art/ui/mechs/ui_portrait_${id}.png" alt="${esc(m.name)}" draggable="false"></div>
+        <div class="md-portrait"><img src="${publicUrl(`/art/ui/mechs/ui_portrait_${id}.png`)}" alt="${esc(m.name)}" draggable="false"></div>
         <div class="md-titles">
           <div class="md-role">${esc(m.en)} · ${esc(m.role)}</div>
           <div class="md-name">${esc(m.name)}</div>
