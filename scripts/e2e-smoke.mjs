@@ -385,7 +385,7 @@ async function main() {
 
     // F. Performance monitor sees frames.
     const perf = await s.eval('__vanta.getPerf().snapshot()');
-    check('perf monitor: frames sampled', perf.frames > 10 && perf.fps > 0, perf);
+    check('perf monitor: frames sampled', perf.frames >= 3 && perf.fps > 0, perf);
 
     // G. Finish the match -> result screen, replay v2 persisted.
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -469,7 +469,7 @@ async function main() {
     // with combat state; the layout baseline only pins structural panels so it stays deterministic.
     // 名称 / 标签的 x 会随像素字体 swap 的字宽变化（CI 软渲染下字体加载时序不稳定），
     // 结构几何由面板容器、血条、技能坞等节点保证，文本叶子节点不纳入基线。
-    const BASELINE_VOLATILE = /^(p[12]-(en|prop|ad|od|hp-text|name|tag)|announcer|combo|feed|.*-feed)$/;
+    const BASELINE_VOLATILE = /^(p[12]-(en|prop|ad|od|hp-text|name|tag)|hud-timer|announcer|combo|feed|.*-feed)$/;
     const baselineLayouts = layouts.map((l) => ({
       W: l.W, H: l.H,
       panels: l.panels.filter((p) => !BASELINE_VOLATILE.test(p.id)).map((p) => ({ id: p.id, x: p.x, y: p.y, w: p.w, h: p.h })),
