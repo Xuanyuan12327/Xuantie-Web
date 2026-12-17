@@ -180,30 +180,31 @@ body .dmg-num.crit.go { animation: dmgCritRise 880ms var(--ease-out) forwards; }
   grid-area: p1;
   justify-self: start;
   align-self: start;
-  padding-left: 60px;
+  padding-left: 66px;
 }
 .fighter-panel.right {
   grid-area: p2;
   justify-self: end;
   align-self: start;
-  padding-right: 60px;
+  padding-right: 66px;
   border-top-color: var(--mc, var(--vanta-danger));
 }
-/* 机体像素头像（PlayerHud 在面板上写入 --portrait，无图时自动留空不报错） */
+/* 机体 3D 头像（PlayerHud 在面板上写入 --portrait，无图时自动留空不报错） */
 .fighter-panel::before {
   content: "";
   position: absolute;
-  top: 8px;
-  bottom: 8px;
-  width: 44px;
+  top: 7px;
+  bottom: 7px;
+  width: 48px;
   border-radius: var(--r-sm);
-  border: 1px solid var(--stroke);
-  background-color: rgba(4, 7, 14, .5);
+  border: 1px solid color-mix(in srgb, var(--mc, #ffb44d) 45%, var(--stroke));
+  background-color: rgba(4, 7, 14, .75);
   background-image: var(--portrait, none);
   background-repeat: no-repeat;
   background-position: center;
-  background-size: 40px 40px;
-  image-rendering: pixelated;
+  background-size: cover;
+  image-rendering: auto;
+  box-shadow: inset 0 0 10px rgba(0, 0, 0, .45);
   pointer-events: none;
 }
 .fighter-panel.left::before { left: 9px; }
@@ -348,7 +349,7 @@ body .dmg-num.crit.go { animation: dmgCritRise 880ms var(--ease-out) forwards; }
 @keyframes hpBlink { 50% { opacity: .62; } }
 
 /* 防御 / EN：正常青色细条；濒临破防或已破防 -> 危险色 + 斜纹 + 脉冲（颜色 + 纹理双编码） */
-.bar.en { height: 6px; }
+.bar.en { height: 7px; }
 .bar.en .bar-fill {
   background: linear-gradient(90deg, color-mix(in srgb, var(--en, var(--vanta-cyan)) 50%, #06161d), var(--en, var(--vanta-cyan)));
   box-shadow: 0 0 8px color-mix(in srgb, var(--en, var(--vanta-cyan)) 38%, transparent);
@@ -364,7 +365,7 @@ body .dmg-num.crit.go { animation: dmgCritRise 880ms var(--ease-out) forwards; }
 @keyframes enWarnPulse { 50% { opacity: .58; } }
 
 /* 推进 / PROP：独立细条，与技能冷却无关 */
-.bar.prop { height: 5px; }
+.bar.prop { height: 6px; }
 .bar.prop .bar-fill {
   background: linear-gradient(90deg, color-mix(in srgb, var(--prop, var(--vanta-amber)) 55%, #2a1404), var(--prop, var(--vanta-amber)));
   box-shadow: 0 0 8px color-mix(in srgb, var(--prop, var(--vanta-amber)) 36%, transparent);
@@ -380,10 +381,10 @@ body .dmg-num.crit.go { animation: dmgCritRise 880ms var(--ease-out) forwards; }
 .meter-lab {
   flex: none;
   font-family: var(--font-pixel);
-  font-size: 9px;
-  letter-spacing: .08em;
-  color: var(--text-mute);
-  width: 22px;
+  font-size: 9.5px;
+  letter-spacing: .06em;
+  color: var(--text-2);
+  width: 28px;
 }
 .meter .bar { flex: 1; }
 .ad-pips { display: inline-flex; gap: 3px; flex: none; }
@@ -970,9 +971,9 @@ body .dmg-num.crit.go { animation: dmgCritRise 880ms var(--ease-out) forwards; }
 .skill-slot[data-slot="basic"] { border-color: rgba(255, 180, 77, .46); }
 /* 冲刺是功能槽：尺寸略小，不占主技能位 */
 .skill-slot[data-slot="dash"] {
-  width: clamp(40px, 2.3vw, 46px);
-  height: clamp(40px, 2.3vw, 46px);
-  border-color: rgba(85, 221, 255, .34);
+  width: clamp(44px, 2.8vw, 50px);
+  height: clamp(44px, 2.8vw, 50px);
+  border-color: rgba(85, 221, 255, .38);
 }
 .skill-slot[data-slot="dash"] .sk-icon { color: var(--vanta-cyan-2); }
 .skill-slot[data-slot="dash"] .sk-icon svg, .skill-slot[data-slot="dash"] .sk-icon .v-icon {
@@ -981,17 +982,22 @@ body .dmg-num.crit.go { animation: dmgCritRise 880ms var(--ease-out) forwards; }
 }
 .skill-slot .sk-key {
   position: absolute;
-  left: 4px;
-  top: 4px;
+  left: 3px;
+  top: 3px;
   z-index: 3;
   height: 15px;
   min-width: 15px;
+  max-width: calc(100% - 6px);
   padding: 0 3px;
-  font-size: 8.5px;
+  font-size: 8px;
+  line-height: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   border-radius: 2px;
   border-width: 1px;
   color: var(--text-2);
-  background: rgba(6, 10, 19, .82);
+  background: rgba(6, 10, 19, .86);
   box-shadow: none;
   letter-spacing: .02em;
 }
@@ -1330,9 +1336,32 @@ body.cb-friendly .skill-slot.locked .sk-cd::after {
 body.cb-friendly .event-tag { border-left-width: 5px; }
 body.cb-friendly .combo-tag.hot { background: repeating-linear-gradient(45deg, #ffe7b8 0 8px, #ff9a3c 8px 16px); }
 
+/* 机体受击面板微震 + 技能冷却就绪微闪 */
+.fighter-panel.hit-shake {
+  animation: fpHitShake 220ms var(--ease-out);
+  border-color: rgba(255, 92, 108, .72);
+}
+@keyframes fpHitShake {
+  0% { transform: translateX(0); }
+  22% { transform: translateX(-5px); }
+  52% { transform: translateX(4px); }
+  78% { transform: translateX(-2px); }
+  100% { transform: translateX(0); }
+}
+.skill-slot.just-ready {
+  animation: skReadyPop 400ms var(--ease-out);
+}
+@keyframes skReadyPop {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(120, 232, 255, .85); }
+  35% { transform: scale(1.1); box-shadow: 0 0 18px 2px rgba(120, 232, 255, .65), inset 0 0 12px rgba(255, 255, 255, .35); border-color: #aef4ff; }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(120, 232, 255, 0); }
+}
+
 /* ==================== 减少动态（保留静态高亮，去掉脉冲/弹跳/闪烁） ==================== */
 @media (prefers-reduced-motion: reduce) {
   #vignette.on,
+  .fighter-panel.hit-shake,
+  .skill-slot.just-ready,
   .fighter-panel.low .fp-flag.low,
   .fighter-panel.low .bar.hp .bar-fill,
   .fighter-panel.en-low .bar.en .bar-fill,

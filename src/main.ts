@@ -15,6 +15,10 @@ import { UI, type AppSettings, type Quality, type ResultRow } from './ui';
 import { BattleCameraRig } from './camera/BattleCameraRig';
 import { BODY_CENTER, MECH_MOBILITY } from './physics/VerticalMovement';
 import { NetSession, type NetRole, SIGNALS, signalLabel } from './net';
+import {
+  closeRoom, createRoom, getRoom, isAbortError, isSignalError, normalizeRoomCode,
+  ROOM_CODE_LENGTH, submitAnswer, waitAnswer,
+} from './netcode/signalChannel';
 import { Menus, esc as escHtml } from './Menus';
 import { TitleStageDirector } from './ui/title/TitleStageDirector';
 import { TitleRosterController } from './ui/title/TitleRosterController';
@@ -526,13 +530,28 @@ let net: NetSession | null = null;
 let netClosing = false;
 /** Series length chosen by the host in the online modal (3 or 5). */
 let netBestOf: 3 | 5 = 3;
+/** 房间码信令流程的取消控制器：弹窗关闭 / 重新生成房间码时中止轮询。 */
+let signalAbort: AbortController | null = null;
+/** 当前房主房间码（用于关闭释放，避免占位到 TTL）。 */
+let hostRoomCode: string | null = null;
+
+function abortSignalFlow(): void {
+  if (signalAbort) {
+    signalAbort.abort();
+    signalAbort = null;
+  }
+}
 
 function ensureNet(): NetSession {
   if (net) return net;
   net = new NetSession({
     onInput: (inp) => { battle?.pushGuestInput(inp); },
     onSnapshot: (snap) => { battle?.applySnapshot(snap); },
-    onStatus: (text, kind) => ui.setOnlineStatus(text, kind),
+    onStatus: (text, kind) => {
+      ui.setOnlineStatus(text, kind);
+      // 直连失败（NAT 穿透失败等）时自动展开手动信令码兜底，不阻断使用
+      if (kind === 'err' && text.includes('连接失败')) ui.expandNetManual();
+    },
     onPing: (ms, extra) => ui.setPing(ms, extra),
     onOpen: (role: NetRole) => {
       audio.play('uiClick');
@@ -582,6 +601,8 @@ function ensureNet(): NetSession {
 }
 
 function closeNet(): void {
+  abortSignalFlow();
+  hostRoomCode = null;
   if (net) {
     netClosing = true;
     net.close();
@@ -695,6 +716,8 @@ const ui = new UI({
   onNetGenOffer: () => { void onNetGenOffer(); },
   onNetAcceptAnswer: () => { void onNetAcceptAnswer(); },
   onNetGenAnswer: () => { void onNetGenAnswer(); },
+  onNetCreateRoom: () => { void onNetCreateRoom(); },
+  onNetJoinRoom: () => { void onNetJoinRoom(); },
   onFullscreenToggle: (on) => {
     if (on) {
       document.documentElement.requestFullscreen?.().catch(() => { ui.setFullscreenUi(false); });
@@ -842,12 +865,151 @@ function loadNetRuleFromInput(): void {
 
 function openOnlineModal(): void {
   closeNet();
+  abortSignalFlow();
   ui.resetOnlineFields();
-  ui.setNetTab('host');
+  // 房间链接 `?join=CODE`：直接切到加入页并填好码（不自动提交，避免房主尚未建房时的误报）
+  const joinCode = normalizeRoomCode(new URLSearchParams(window.location.search).get('join') ?? '');
+  if (joinCode.length === ROOM_CODE_LENGTH) {
+    ui.setNetTab('join');
+    ui.setNetRoomCodeInput(joinCode);
+    ui.setNetRoomHint('join', `已从链接填入房间码 ${joinCode}，点击「加入房间」开始连接`, 'ok');
+    ui.setOnlineStatus(`待加入房间 ${joinCode}：点击「加入房间」…`, null);
+  } else {
+    ui.setNetTab('host');
+  }
   ui.setNetBestOf(netBestOf);
   ui.setOnlineButtonsDisabled(false);
   syncNetRuleUi();
   ui.showModal('online');
+}
+
+/** 房间链接：当前页面 URL + `?join=CODE`（方便微信 / QQ 直接分享）。 */
+function roomJoinUrl(code: string): string {
+  try {
+    const u = new URL(window.location.href);
+    u.searchParams.set('join', code);
+    u.hash = '';
+    return u.toString();
+  } catch {
+    return code;
+  }
+}
+
+function signalFailureMessage(e: unknown): string {
+  if (isSignalError(e)) return e.message;
+  return (e as Error)?.message || String(e) || '房间码信令请求失败';
+}
+
+/** 房间码流程失败：可读提示 + toast + 自动展开手动信令码兜底（不阻断）。 */
+function fallbackToManual(statusLine: string, toastText?: string): void {
+  ui.setOnlineStatus(statusLine, 'err');
+  ui.toast(toastText ?? statusLine);
+  ui.expandNetManual();
+}
+
+/** 房主：生成 offer → 登记房间码 → 展示码/链接 → 轮询应答 → 完成连接。 */
+async function onNetCreateRoom(): Promise<void> {
+  abortSignalFlow();
+  const ac = new AbortController();
+  signalAbort = ac;
+  const s = ensureNet();
+  const prevCode = hostRoomCode;
+  hostRoomCode = null;
+  if (prevCode) void closeRoom(prevCode);
+  ui.setNetRoomCode(null);
+  ui.setOnlineButtonsDisabled(true);
+  ui.setOnlineStatus('正在生成房间码…', null);
+  ui.setNetRoomHint('host', '正在生成房间码…', null);
+  let code = '';
+  try {
+    const offer = await s.createOffer();
+    if (ac.signal.aborted) return;
+    ui.setOnlineStatus('正在登记房间码…', null);
+    ui.setNetRoomHint('host', '正在登记房间码…', null);
+    const created = await createRoom(offer, { signal: ac.signal });
+    if (ac.signal.aborted) {
+      void closeRoom(created.code);
+      return;
+    }
+    code = created.code;
+    hostRoomCode = code;
+    const ttlSec = Math.max(1, Math.round((created.expiresAt - Date.now()) / 1000));
+    audio.play('uiClick');
+    ui.setNetRoomCode(code, roomJoinUrl(code));
+    ui.setNetRoomHint('host', `等待对方输入房间码 ${code}…`, null);
+    ui.setOnlineStatus(`房间码已生成：${code}，等待对方输入…（约 ${ttlSec} 秒内有效）`, null);
+    // 等待期间保持「生成房间码」可用：好友迟迟不来时房主可直接重新生成（会中止本次轮询）
+    ui.setOnlineButtonsDisabled(false);
+    const res = await waitAnswer(code, { signal: ac.signal, expiresAt: created.expiresAt });
+    if (ac.signal.aborted) return;
+    ui.setOnlineStatus('对方已加入，正在建立直连…', 'ok');
+    ui.setNetRoomHint('host', '对方已加入，正在建立直连…', 'ok');
+    await s.acceptAnswer(res.answer);
+    audio.play('uiClick');
+    void closeRoom(code);
+    if (hostRoomCode === code) hostRoomCode = null;
+  } catch (e) {
+    const stale = signalAbort !== ac;
+    if (code) {
+      void closeRoom(code);
+      if (hostRoomCode === code) hostRoomCode = null;
+    }
+    if (isAbortError(e)) return; // 弹窗关闭 / 重新生成：静默收尾
+    if (stale) return;           // 已被新的流程接管，不覆盖新状态
+    const msg = signalFailureMessage(e);
+    ui.setNetRoomCode(null);
+    ui.setNetRoomHint('host', `房间码流程失败：${msg}`, 'err');
+    fallbackToManual(`房间码连接失败：${msg}`, msg);
+  } finally {
+    if (signalAbort === ac) {
+      signalAbort = null;
+      ui.setOnlineButtonsDisabled(false);
+    }
+  }
+}
+
+/** 客机：按房间码取 offer → 生成应答 → 提交应答（随后由 NetSession 完成直连）。 */
+async function onNetJoinRoom(): Promise<void> {
+  const code = ui.getNetRoomCode();
+  if (code.length !== ROOM_CODE_LENGTH) {
+    ui.setNetRoomHint('join', '请输入完整的 4 位房间码', 'err');
+    ui.setOnlineStatus('请输入完整的 4 位房间码', 'err');
+    return;
+  }
+  abortSignalFlow();
+  const ac = new AbortController();
+  signalAbort = ac;
+  const s = ensureNet();
+  ui.setOnlineButtonsDisabled(true);
+  ui.setOnlineStatus(`正在查询房间 ${code}…`, null);
+  ui.setNetRoomHint('join', '正在查询房间…', null);
+  try {
+    const room = await getRoom(code, { signal: ac.signal });
+    if (ac.signal.aborted) return;
+    if (!room.offer) throw new Error('房间内未找到邀请码，请让房主重新生成房间码');
+    ui.setOnlineStatus('已找到房间，正在生成应答…', null);
+    ui.setNetRoomHint('join', '已找到房间，正在生成应答…', null);
+    const answer = await s.createAnswer(room.offer);
+    if (ac.signal.aborted) return;
+    ui.setOnlineStatus('正在提交应答，建立直连…', null);
+    ui.setNetRoomHint('join', '正在提交应答，建立直连…', null);
+    await submitAnswer(code, answer, { signal: ac.signal });
+    if (ac.signal.aborted) return;
+    audio.play('uiClick');
+    ui.setNetRoomHint('join', '应答已提交，正在建立直连…', 'ok');
+    ui.setOnlineStatus('应答已提交，正在建立直连…', null);
+  } catch (e) {
+    if (isAbortError(e)) return;
+    if (signalAbort !== ac) return;
+    const msg = signalFailureMessage(e);
+    ui.setNetRoomHint('join', `加入房间失败：${msg}`, 'err');
+    fallbackToManual(`加入房间失败：${msg}`, msg);
+  } finally {
+    if (signalAbort === ac) {
+      signalAbort = null;
+      ui.setOnlineButtonsDisabled(false);
+    }
+  }
 }
 
 async function onNetGenOffer(): Promise<void> {
@@ -2033,6 +2195,21 @@ function closeTopModal(): boolean {
   if (help && !help.classList.contains('hidden')) { ui.showModal(null); return true; }
   return false;
 }
+
+// 离开页面（关闭 / 刷新 / 跳转）时中止房间码轮询，不留悬挂请求
+window.addEventListener('pagehide', () => { abortSignalFlow(); });
+
+// 后台标签页的定时器会被浏览器节流：提示房主保持本页在前台（不中止轮询，方便切去聊天软件发房间码）
+document.addEventListener('visibilitychange', () => {
+  if (!hostRoomCode) return;
+  const online = document.getElementById('modal-online');
+  if (!online || online.classList.contains('hidden')) return;
+  if (document.hidden) {
+    ui.setNetRoomHint('host', '页面在后台时轮询会变慢，请保持本页在前台', null);
+  } else {
+    ui.setNetRoomHint('host', `等待对方输入房间码 ${hostRoomCode}…`, null);
+  }
+});
 
 window.addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement | null;

@@ -68,12 +68,12 @@ export function makePlatformEdgeFx(w: number, d: number, color: number, thicknes
     { w: t, h: 0.028, d: d - t * 2, x: w / 2 - t / 2, y: 0.02, z: 0 },
     { w: t, h: 0.028, d: d - t * 2, x: -w / 2 + t / 2, y: 0.02, z: 0 },
     // small corner ticks for height reading
-    { w: 0.16, h: 0.04, d: 0.16, x: w / 2 - 0.07, y: 0.03, z: d / 2 - 0.07 },
-    { w: 0.16, h: 0.04, d: 0.16, x: -w / 2 + 0.07, y: 0.03, z: d / 2 - 0.07 },
-    { w: 0.16, h: 0.04, d: 0.16, x: w / 2 - 0.07, y: 0.03, z: -d / 2 + 0.07 },
-    { w: 0.16, h: 0.04, d: 0.16, x: -w / 2 + 0.07, y: 0.03, z: -d / 2 + 0.07 },
+    { w: 0.18, h: 0.05, d: 0.18, x: w / 2 - 0.07, y: 0.03, z: d / 2 - 0.07 },
+    { w: 0.18, h: 0.05, d: 0.18, x: -w / 2 + 0.07, y: 0.03, z: d / 2 - 0.07 },
+    { w: 0.18, h: 0.05, d: 0.18, x: w / 2 - 0.07, y: 0.03, z: -d / 2 + 0.07 },
+    { w: 0.18, h: 0.05, d: 0.18, x: -w / 2 + 0.07, y: 0.03, z: -d / 2 + 0.07 },
   ];
-  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color), transparent: true, opacity: 0.42, depthWrite: false });
+  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color), transparent: true, opacity: 0.58, depthWrite: false });
   const mesh = new THREE.Mesh(mergeBoxes(boxes), mat);
   mesh.renderOrder = 1;
   group.add(mesh);
@@ -81,7 +81,7 @@ export function makePlatformEdgeFx(w: number, d: number, color: number, thicknes
   return {
     group, mats,
     update(time: number, pulse = 1): void {
-      mat.opacity = Math.min(1, 0.42 * (0.84 + 0.16 * Math.sin(time * 2.2)) * pulse);
+      mat.opacity = Math.min(1, 0.58 * (0.84 + 0.16 * Math.sin(time * 2.2)) * pulse);
     },
     dispose(): void {
       mesh.geometry.dispose();

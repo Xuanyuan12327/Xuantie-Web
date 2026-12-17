@@ -36,11 +36,57 @@ export function signalLabel(id: string): string {
   return s ? s.label : id;
 }
 
-const ICE_SERVERS: RTCIceServer[] = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
-  { urls: 'stun:stun.miwifi.com:3478' },
+/**
+ * 默认 STUN 列表（国内可达性见 ONLINE_PLAY_DEPLOY_PLAN.md §4.5，上线前需实测）。
+ * 可用构建期环境变量 `VITE_STUN_URLS`（逗号分隔）整体覆盖。
+ */
+export const DEFAULT_STUN_URLS: readonly string[] = [
+  'stun:stun.l.google.com:19302',
+  'stun:stun1.l.google.com:19302',
+  'stun:stun.miwifi.com:3478',
+  'stun:stun.qq.com:3478',
 ];
+
+export type IceEnvRecord = Record<string, string | undefined>;
+
+function readIceEnv(): IceEnvRecord {
+  try {
+    const meta = import.meta as unknown as { env?: IceEnvRecord };
+    return meta.env ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function splitUrls(raw: string | undefined): string[] {
+  if (!raw) return [];
+  const out: string[] = [];
+  for (const part of raw.split(',')) {
+    const u = part.trim();
+    if (u && !out.includes(u)) out.push(u);
+  }
+  return out;
+}
+
+/**
+ * 构建 RTCPeerConnection 的 iceServers（纯函数，可注入 env 便于单测；调用时才读取 env）。
+ * - STUN：`VITE_STUN_URLS` 逗号分隔，未设置用 `DEFAULT_STUN_URLS`。
+ * - TURN：`VITE_TURN_URL`（可多条逗号分隔）+ `VITE_TURN_USER` + `VITE_TURN_CRED`
+ *   三者齐备才注入（不硬编码密钥，不写 credentialType 以保持通用）。
+ */
+export function buildIceServers(env: IceEnvRecord = readIceEnv()): RTCIceServer[] {
+  const servers: RTCIceServer[] = [];
+  const customStun = splitUrls(env.VITE_STUN_URLS);
+  const stuns = customStun.length ? customStun : [...DEFAULT_STUN_URLS];
+  for (const urls of stuns) servers.push({ urls });
+  const turnUrls = splitUrls(env.VITE_TURN_URL);
+  const username = String(env.VITE_TURN_USER ?? '').trim();
+  const credential = String(env.VITE_TURN_CRED ?? '').trim();
+  if (turnUrls.length && username && credential) {
+    for (const urls of turnUrls) servers.push({ urls, username, credential });
+  }
+  return servers;
+}
 
 const SIGNAL_VERSION = NET_PROTOCOL_VERSION;
 
@@ -138,12 +184,12 @@ export class NetSession {
     this.peer = null;
     this.handshake = 'pending';
     this.stats = freshNetStats();
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const pc = new RTCPeerConnection({ iceServers: buildIceServers() });
     this.pc = pc;
     pc.onconnectionstatechange = () => {
       const st = pc.connectionState;
       if (st === 'failed') {
-        this.handlers.onStatus('连接失败：可能双方网络无法直连，请重试或更换网络', 'err');
+        this.handlers.onStatus('连接失败：双方网络可能无法直连，请更换网络重试（或配置 TURN 中继）', 'err');
       } else if (st === 'disconnected') {
         this.handlers.onStatus('连接中断，正在尝试恢复…', 'err');
       } else if (st === 'connected') {

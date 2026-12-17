@@ -30,6 +30,9 @@ pnpm-debug.log*
 # editor & OS
 .vscode/
 .idea/
+.workbuddy/
+__pycache__/
+*.pyc
 *.swp
 *.swo
 .DS_Store

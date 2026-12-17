@@ -2,6 +2,44 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)，标签格式 `vMAJOR.MINOR.PATCH`。
 
+## 未发布 — 联机房间码与 GitHub Pages 发布
+
+联机便捷化（房间码信令 + 手动信令码兜底）与 GitHub Pages 主入口发布落地，对应 [ONLINE_PLAY_DEPLOY_PLAN.md](ONLINE_PLAY_DEPLOY_PLAN.md)。**不改模拟 / 联机 / 回放协议版本号**（`SIM_VERSION` 仍为 3、`NET_PROTOCOL_VERSION` 仍为 3），`VSO2.` / `VSA2.` 手动信令码格式与握手、快照校验逻辑不变。
+
+### 联机（房间码）
+
+- 新增信令服务 `scripts/signal-server.mjs`：单文件、Node 内置 `http`、零第三方依赖；纯 HTTP 短轮询（无 WebSocket），统一 `/signal` 前缀——创建房间 `POST /signal/room`、查询 `GET /signal/room/{code}`、应答 `POST /signal/room/{code}/answer`、取应答 `GET /signal/room/{code}/answer`、关闭 `POST /signal/room/{code}/close`、健康检查 `GET /signal/health`；所有响应自带 CORS 头（含 `OPTIONS` 预检 204）与 `Cache-Control: no-store`。
+- 房间码 4 位，字符集 `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`（32 字符，剔除易混的 `I` `O` `0` `1`）；房间 TTL 120s，过期或关闭即释放；请求体上限 48KB（与 `MAX_MSG_BYTES` 一致）；每 IP 分读写两个限流桶（写请求 30 次/分钟、读请求 240 次/分钟，避免 1 次/秒的应答轮询被误伤），房间总数上限默认 500；错误码 `room_not_found` 404 / `room_expired` 410 / `room_taken` 409 / `rate_limited` 429（容量满附 `reason: "room_capacity"`）/ `too_large` 413 / `bad_request` 400，创建成功 201。
+- 新增客户端 `src/netcode/signalChannel.ts`（注入式 `fetch`，便于单测）：`createRoom` / `joinRoom` / `waitAnswer` / `closeRoom`；`src/net.ts` 原有的 `createOffer` / `createAnswer` / `acceptAnswer` 保持不变，房间码流程只在其外层包一层。
+- 联机弹窗新增「房间码」流程：房主建房显示 4 位房间码与房间链接，客机输码即自动完成 SDP 交换；手动信令码流程折叠进「高级 / 手动连接」区。
+- 兜底降级：信令服务不可达、房间过期、应答超时、房间被占用、限流等任何失败都会提示原因并自动展开手动信令码，不阻断联机。
+- 本地开发：`npm run signal`（`node scripts/signal-server.mjs`，监听 `0.0.0.0:8787`，唯一服务端环境变量 `SIGNAL_PORT` 可覆盖）启动信令服务，`npm run dev` 把同源 `/signal` 代理到 `http://127.0.0.1:8787`；信令前缀由 `VITE_SIGNAL_URL` 配置（默认同源 `/signal`，末尾斜杠自动去掉）。
+- ICE 可配置：STUN 列表可由 `VITE_STUN_URLS`（逗号分隔）覆盖，内置默认列表在原有 google / miwifi 基础上增补 `stun:stun.qq.com:3478`；TURN 通过 `VITE_TURN_URL`（可多条）/ `VITE_TURN_USER` / `VITE_TURN_CRED` 在构建期注入（三者齐备才注入，不硬编码密钥），连接失败时提示更换网络或配置 TURN。
+
+### 发布与部署
+
+- 新增 GitHub Pages 部署工作流 `.github/workflows/pages.yml`，作为**主入口**：`push` 到 `main`、推送 `v*` 标签或手动 `workflow_dispatch` 触发，`npm ci` → `npm run build`（传入可选的 `VITE_SIGNAL_URL` / `VITE_STUN_URLS` / `VITE_TURN_*` 构建变量）→ 校验 `dist/index.html` 与 `dist/asset-manifest.json` → 上传并部署 `dist/`（`base: './'` 纯静态）；权限 `contents: read` / `pages: write` / `id-token: write`，`concurrency: pages` 且不取消进行中的部署。固定地址 `https://xuanyuan12327.github.io/Xuantie-Web/`（启用：Settings → Pages → Source 选 GitHub Actions，或 `gh api -X POST repos/Xuanyuan12327/Xuantie-Web/pages -f build_type=workflow`）。
+- 国内静态镜像（腾讯云 EdgeOne Pages 等）列为**后续可选项**，默认不启用；需要时把同一 `dist/` 以 `npm ci && npm run build` 构建、输出目录 `dist` 接入，不改代码、不阻塞本轮上线。
+- 新增信令服务部署样例：`deploy/vanta-signal.service`（systemd 单元，最小权限加固、唯一环境变量 `SIGNAL_PORT=8787`）、`deploy/nginx-signal.conf`（`/signal/` 反代 + 64k 请求体上限 + 关闭缓冲 + `no-store`；含独立子域（GitHub Pages 静态站）与同域同机自托管两种场景，CORS 注释块因服务端已自带而保持注释，并注明 8787 端口只允许本机反代访问）。
+- README「部署与发布」章节重写：远端与版本策略（GitHub Pages 主入口固定地址）、发布前门禁检查单与发布后 Pages 可访问确认、GitHub Pages 启用/首次上线/构建变量的说明、可选国内镜像、信令服务部署（任意 Node 22 主机 / VPS，如腾讯云轻量）与可选的 coturn TURN 说明、回滚说明；同步功能列表、本地启动、目录结构、技术栈与「开发说明」中的联机与网络环境变量说明；路线图登记 v2.4.0 并保留「手柄 / 触屏不做」的决议记录。
+- 文档索引 `docs/README.md` 收录 `ONLINE_PLAY_DEPLOY_PLAN.md`。
+
+### 方向决议（2026-12-17）
+
+- 分发改定：**GitHub Pages 为主入口**（复用现有仓库与 Actions，零成本零运维）；国内静态镜像为后续可选加速。
+- 手柄（Gamepad API）与触屏操作**不做**，从路线图移除；目标平台为桌面 WebGL2 浏览器。
+- 联机便捷化只做「房间码 + 手动码兜底」：信令只交换 SDP，对局数据仍走 WebRTC P2P；不做自建中转服务器承载对局流量。
+
+### 测试（待补）
+
+- 新增用例数量与全量用例总数、本地信令集成验证与房间码双机联机验证结果：待工程线与质量门回传后填写（先不写数字）。
+
+### 待上线（人工）
+
+- 启用 GitHub Pages：仓库 Settings → Pages → Source 选 GitHub Actions（或 `gh api -X POST repos/Xuanyuan12327/Xuantie-Web/pages -f build_type=workflow`），推送后在 Actions 手动触发一次 `Deploy GitHub Pages`（或打 `v2.4.0` 标签）完成首次上线，并确认 `https://xuanyuan12327.github.io/Xuantie-Web/` 可访问。
+- 信令服务器（任意 Node 22 主机 / VPS，如腾讯云轻量）+ 域名 + HTTPS 上线；在仓库 Actions Variables 配 `VITE_SIGNAL_URL` 后重发 Pages；上线前实测国内可达的 STUN 列表。
+- 未就绪前的线上表现：静态站正常（手动信令码联机可用），房间码入口失败后自动退回手动信令码。
+
 ## v2.3.0 — 2026-12-17
 
 全面体验与美术迭代（对应 `FULL_EXPERIENCE_ART_ITERATION_PLAN.md`）。不改模拟 / 联机 / 回放协议版本号，不改既有战斗平衡数值（疾影仅新增上瞄对空浮空）。

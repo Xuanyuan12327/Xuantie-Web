@@ -15,6 +15,7 @@ import { SelectScreen } from './ui/menus/SelectScreen';
 import { MapScreen } from './ui/menus/MapScreen';
 import { ResultScreen } from './ui/menus/ResultScreen';
 import { showToast } from './ui/components/Toast';
+import { normalizeRoomCode, ROOM_CODE_LENGTH } from './netcode/signalChannel';
 
 export type Quality = 'low' | 'mid' | 'high';
 
@@ -63,6 +64,10 @@ export interface UICallbacks {
   onNetGenOffer(): void;
   onNetAcceptAnswer(): void;
   onNetGenAnswer(): void;
+  /** 房主：生成房间码并等待客机应答（房间码主流程） */
+  onNetCreateRoom(): void;
+  /** 客机：按 4 位房间码加入房间（房间码主流程） */
+  onNetJoinRoom(): void;
   onFullscreenToggle(on: boolean): void;
 }
 
@@ -237,6 +242,51 @@ export class UI {
     $('net-gen-answer').addEventListener('click', () => this.cb.onNetGenAnswer());
     $('net-copy-offer').addEventListener('click', () => { void this.copyFrom('net-offer'); });
     $('net-copy-answer').addEventListener('click', () => { void this.copyFrom('net-answer-out'); });
+    // 房间码主流程
+    $('net-create-room').addEventListener('click', () => this.cb.onNetCreateRoom());
+    $('net-join-room').addEventListener('click', () => this.cb.onNetJoinRoom());
+    $('net-copy-room').addEventListener('click', () => {
+      const txt = maybe('net-room-code')?.textContent?.trim() ?? '';
+      void this.copyText(txt === '----' ? '' : txt);
+    });
+    $('net-copy-link').addEventListener('click', () => {
+      const link = maybe<HTMLInputElement>('net-room-link')?.value ?? '';
+      void this.copyText(link, 'net-room-link');
+    });
+    const roomInput = maybe<HTMLInputElement>('net-room-input');
+    if (roomInput) {
+      roomInput.addEventListener('input', () => {
+        const clean = normalizeRoomCode(roomInput.value);
+        if (roomInput.value !== clean) roomInput.value = clean;
+        this.syncNetJoinButton();
+      });
+      roomInput.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        if (normalizeRoomCode(roomInput.value).length === ROOM_CODE_LENGTH) this.cb.onNetJoinRoom();
+      });
+    }
+  }
+
+  private async copyText(text: string, fallbackId?: string): Promise<void> {
+    const val = text.trim();
+    if (!val) { this.toast('暂无可复制的内容'); return; }
+    try {
+      await navigator.clipboard.writeText(val);
+      this.toast('已复制到剪贴板');
+      return;
+    } catch { /* fall back to selection copy */ }
+    const el = fallbackId ? maybe<HTMLInputElement | HTMLTextAreaElement>(fallbackId) : null;
+    if (el) {
+      el.focus();
+      el.select();
+      try {
+        document.execCommand('copy');
+        this.toast('已复制到剪贴板');
+        return;
+      } catch { /* ignore */ }
+    }
+    this.toast('复制失败，请手动复制');
   }
 
   private async copyFrom(id: string): Promise<void> {
@@ -244,19 +294,7 @@ export class UI {
     if (!el) return;
     const val = el.value;
     if (!val) { this.toast('暂无可复制的内容'); return; }
-    try {
-      await navigator.clipboard.writeText(val);
-      this.toast('已复制到剪贴板');
-    } catch {
-      el.focus();
-      el.select();
-      try {
-        document.execCommand('copy');
-        this.toast('已复制到剪贴板');
-      } catch {
-        this.toast('请手动全选复制');
-      }
-    }
+    await this.copyText(val, id);
   }
 
   // ---------- screens / modals ----------
@@ -420,18 +458,88 @@ export class UI {
     return el ? el.value.trim() : '';
   }
 
+  /** 显示 / 隐藏房主房间码区（code 为 null 时隐藏并复位）。 */
+  setNetRoomCode(code: string | null, link?: string): void {
+    const box = maybe('net-room-host-box');
+    const codeEl = maybe('net-room-code');
+    const linkEl = maybe<HTMLInputElement>('net-room-link');
+    if (code) {
+      if (box) box.classList.remove('hidden');
+      if (codeEl) codeEl.textContent = code;
+      if (linkEl) linkEl.value = link ?? code;
+    } else {
+      if (box) box.classList.add('hidden');
+      if (codeEl) codeEl.textContent = '----';
+      if (linkEl) linkEl.value = '';
+    }
+  }
+
+  /** 房间码流程里的状态行（host：房主等待区；join：客机输入区下方）。 */
+  setNetRoomHint(target: 'host' | 'join', text: string, kind: 'ok' | 'err' | null = null): void {
+    const el = maybe(target === 'host' ? 'net-room-hint' : 'net-room-join-hint');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.remove('ok', 'err');
+    if (kind === 'ok') el.classList.add('ok');
+    if (kind === 'err') el.classList.add('err');
+  }
+
+  /** 读取客机输入的 4 位房间码（已归一化）。 */
+  getNetRoomCode(): string {
+    const el = maybe<HTMLInputElement>('net-room-input');
+    return normalizeRoomCode(el?.value ?? '');
+  }
+
+  /** 填入客机房间码输入框并同步「加入房间」按钮可用态。 */
+  setNetRoomCodeInput(code: string): void {
+    const el = maybe<HTMLInputElement>('net-room-input');
+    if (!el) return;
+    el.value = normalizeRoomCode(code);
+    this.syncNetJoinButton();
+  }
+
+  private syncNetJoinButton(): void {
+    const btn = maybe<HTMLButtonElement>('net-join-room');
+    if (!btn) return;
+    const el = maybe<HTMLInputElement>('net-room-input');
+    btn.disabled = normalizeRoomCode(el?.value ?? '').length !== ROOM_CODE_LENGTH;
+  }
+
+  /** 展开当前页签（或指定页签）的手动信令码兜底区。 */
+  expandNetManual(tab?: 'host' | 'join'): void {
+    const hostHidden = maybe('net-host')?.classList.contains('hidden') ?? false;
+    const cur: 'host' | 'join' = tab ?? (hostHidden ? 'join' : 'host');
+    const el = maybe<HTMLDetailsElement>(cur === 'host' ? 'net-manual-host' : 'net-manual-join');
+    if (el) el.open = true;
+  }
+
   resetOnlineFields(): void {
     for (const id of ['net-offer', 'net-answer-in', 'net-offer-in', 'net-answer-out']) {
       const el = maybe<HTMLTextAreaElement>(id);
       if (el) el.value = '';
     }
+    this.setNetRoomCode(null);
+    const roomInput = maybe<HTMLInputElement>('net-room-input');
+    if (roomInput) roomInput.value = '';
+    this.setNetRoomHint('host', '等待对方输入房间码…', null);
+    this.setNetRoomHint('join', '房间码由 4 位字母 / 数字组成（不含 0 O 1 I）', null);
+    for (const id of ['net-manual-host', 'net-manual-join']) {
+      const d = maybe<HTMLDetailsElement>(id);
+      if (d) d.open = false;
+    }
+    this.syncNetJoinButton();
     this.setOnlineStatus('未连接', null);
   }
 
   setOnlineButtonsDisabled(disabled: boolean): void {
-    for (const id of ['net-gen-offer', 'net-accept-answer', 'net-gen-answer']) {
+    for (const id of ['net-gen-offer', 'net-accept-answer', 'net-gen-answer', 'net-create-room']) {
       const el = maybe<HTMLButtonElement>(id);
       if (el) el.disabled = disabled;
+    }
+    const join = maybe<HTMLButtonElement>('net-join-room');
+    if (join) {
+      join.disabled = disabled
+        || normalizeRoomCode(maybe<HTMLInputElement>('net-room-input')?.value ?? '').length !== ROOM_CODE_LENGTH;
     }
   }
 }

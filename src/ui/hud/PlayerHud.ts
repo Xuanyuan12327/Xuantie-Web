@@ -47,6 +47,7 @@ export class PlayerHud {
   private roundKey = '';
   /** Last rendered HP percentage per side; used to snap the ghost bar on heals instead of trailing it. */
   private lastHpPct: [number, number] = [-1, -1];
+  private hitShakeTimers: [number | null, number | null] = [null, null];
 
   constructor() {
     this.hud = $('hud');
@@ -164,7 +165,20 @@ export class PlayerHud {
     // Heals / round resets must not drag the damage trail behind them: snap the ghost bar instantly.
     const prev = this.lastHpPct[idx];
     const healed = prev >= 0 && v.hpPct > prev + 0.05;
+    const damaged = prev >= 0 && v.hpPct < prev - 0.5;
     toggleCls(side.root, 'hp-up', healed);
+    if (damaged) {
+      side.root.classList.remove('hit-shake');
+      if (this.hitShakeTimers[idx] !== null) {
+        window.clearTimeout(this.hitShakeTimers[idx]!);
+      }
+      void side.root.offsetWidth;
+      side.root.classList.add('hit-shake');
+      this.hitShakeTimers[idx] = window.setTimeout(() => {
+        side.root.classList.remove('hit-shake');
+        this.hitShakeTimers[idx] = null;
+      }, 240);
+    }
     this.lastHpPct[idx] = v.hpPct;
     setStyle(side.en, 'width', `${v.enPct.toFixed(1)}%`);
     setStyle(side.prop, 'width', `${v.propPct.toFixed(1)}%`);

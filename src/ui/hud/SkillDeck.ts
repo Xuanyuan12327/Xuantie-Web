@@ -21,6 +21,7 @@ export class SkillDeck {
   private readonly skills: SkillSlot[];
   private readonly od: SkillSlot;
   private mech: MechId = 'blade';
+  private prevReady = { skills: [false, false, false], dash: false, od: false, init: false };
 
   constructor() {
     this.bar = $('skill-bar');
@@ -52,6 +53,7 @@ export class SkillDeck {
     }
     this.od.setIcon(icon('overdrive'));
     this.od.setName('超载');
+    this.prevReady = { skills: [false, false, false], dash: false, od: false, init: false };
     this.refreshKeys(km);
   }
 
@@ -66,6 +68,8 @@ export class SkillDeck {
   update(h: HudData, _km: KeyMap): void {
     toggleCls(this.bar, 'broken', h.ownBroken);
 
+    const wasInit = this.prevReady.init;
+
     // Q / E / R
     const defs = MECHS[h.p1Mech].skills;
     for (let i = 0; i < 3; i++) {
@@ -75,6 +79,8 @@ export class SkillDeck {
       slot.flag('ready', sv.ready);
       slot.flag('busy', sv.busy);
       slot.flag('locked', sv.locked);
+      if (wasInit && sv.ready && !this.prevReady.skills[i]) slot.pulseReady();
+      this.prevReady.skills[i] = sv.ready;
     }
 
     // 冲刺
@@ -83,6 +89,8 @@ export class SkillDeck {
     this.dash.flag('ready', dv.ready);
     this.dash.flag('busy', dv.busy);
     this.dash.flag('locked', false);
+    if (wasInit && dv.ready && !this.prevReady.dash) this.dash.pulseReady();
+    this.prevReady.dash = dv.ready;
 
     // 超载
     const ov = odSlotView(h.ownOd, h.ownOdT, h.ownOdUsed);
@@ -92,5 +100,8 @@ export class SkillDeck {
     this.od.flag('od-run', ov.active);
     this.od.flag('used', ov.usedUp);
     this.od.flag('busy', ov.busy);
+    if (wasInit && ov.ready && !this.prevReady.od) this.od.pulseReady();
+    this.prevReady.od = ov.ready;
+    this.prevReady.init = true;
   }
 }

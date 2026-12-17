@@ -1,0 +1,58 @@
+# VANTA / Xuantie-Web 房间码信令服务 —— systemd 单元样例
+#
+# 安装（示例，按实际路径/用户调整）：
+#   sudo useradd --system --no-create-home --shell /usr/sbin/nologin vanta
+#   sudo mkdir -p /opt/vanta-signal && sudo cp -r scripts /opt/vanta-signal/
+#   sudo chown -R vanta:vanta /opt/vanta-signal
+#   sudo cp deploy/vanta-signal.service /etc/systemd/system/vanta-signal.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now vanta-signal
+#   systemctl status vanta-signal
+#   journalctl -u vanta-signal -f
+#
+# 说明：
+#   - 服务是单文件 Node 脚本（scripts/signal-server.mjs，零第三方依赖、纯 HTTP 短轮询），
+#     只需 Node 22 与脚本本身；不需要 npm install、不需要 package.json。
+#   - 监听 0.0.0.0:${SIGNAL_PORT:-8787}（默认 8787，可由 SIGNAL_PORT 覆盖；这是唯一服务端环境变量），
+#     由 Nginx/Caddy 反代 /signal/ 对外（样例见 deploy/nginx-signal.conf）；
+#     请用安全组 / 防火墙挡住 8787 的公网入站，对外只开 443。
+#   - 状态全在进程内存（房间 TTL 到期自动清理），无共享存储，可同机/多机起多实例由负载均衡轮询。
+
+[Unit]
+Description=VANTA signal server (Xuantie-Web room-code SDP relay)
+Documentation=https://github.com/Xuanyuan12327/Xuantie-Web/blob/main/ONLINE_PLAY_DEPLOY_PLAN.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vanta
+Group=vanta
+WorkingDirectory=/opt/vanta-signal
+Environment=NODE_ENV=production
+# 监听端口；唯一服务端环境变量（TTL 120s、限流、房间上限、请求体上限等均为代码内默认参数，不是 env）。
+Environment=SIGNAL_PORT=8787
+ExecStart=/usr/bin/node /opt/vanta-signal/scripts/signal-server.mjs
+Restart=always
+RestartSec=3
+TimeoutStopSec=5
+
+# 最小权限加固（不需要写文件系统、不需要特权端口）
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+LimitNOFILE=4096
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=vanta-signal
+
+[Install]
+WantedBy=multi-user.target

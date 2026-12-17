@@ -462,14 +462,16 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--vanta-amber); 
 #toast {
   position: absolute;
   left: 50%;
-  bottom: clamp(86px, 13vh, 128px);
+  top: clamp(82px, 11.5vh, 100px);
+  bottom: auto;
   z-index: var(--z-toast);
-  transform: translate(-50%, 12px);
+  transform: translate(-50%, -10px);
   max-width: min(640px, 88vw);
   padding: 9px 18px;
   border-radius: var(--r-sm);
   border: 1px solid var(--stroke-strong);
   background: rgba(10, 17, 31, .94);
+  backdrop-filter: blur(8px);
   color: var(--text);
   font-size: 13.5px;
   letter-spacing: .03em;

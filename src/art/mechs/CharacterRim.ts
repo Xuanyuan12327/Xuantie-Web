@@ -28,7 +28,7 @@ export const TEAM_STYLES: Record<TeamId, TeamStyle> = {
 };
 
 export const OUTLINE_THICKNESS = 0.028;
-export const RIM_STRENGTH = 0.74;
+export const RIM_STRENGTH = 0.86;
 
 // ---------------- Fresnel rim (onBeforeCompile) ----------------
 export interface RimUniforms {

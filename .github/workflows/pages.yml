@@ -1,0 +1,67 @@
+name: Deploy GitHub Pages
+
+# 主入口发布：GitHub Pages —— 固定地址 https://xuanyuan12327.github.io/Xuantie-Web/
+# 触发：push 到 main / 推送 v* 标签 / 手动 workflow_dispatch。
+# 前置（人工，一次性）：仓库 Settings → Pages → Build and deployment → Source 选「GitHub Actions」，
+#   或执行：gh api -X POST repos/Xuanyuan12327/Xuantie-Web/pages -f build_type=workflow
+# 产物为纯静态 dist/（vite base: './'），无前端路由，无需 SPA fallback。
+# 质量门（typecheck / lint / 单测 / 资源审计 / E2E）由 .github/workflows/ci.yml 承担，
+# 本工作流只负责「构建 + 发布产物」，不替代质量门。
+# 可选构建期变量（信令服务 / ICE）：仓库 Settings → Secrets and variables → Actions 里配置
+#   Variables: VITE_SIGNAL_URL / VITE_STUN_URLS / VITE_TURN_URL / VITE_TURN_USER
+#   Secrets:   VITE_TURN_CRED
+# 不配置时它们为空串，前端按「未配置」走默认（同源 /signal、内置 STUN、不下发 TURN）。
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build (tsc --noEmit && vite build，内含资源审计)
+        env:
+          VITE_SIGNAL_URL: ${{ vars.VITE_SIGNAL_URL }}
+          VITE_STUN_URLS: ${{ vars.VITE_STUN_URLS }}
+          VITE_TURN_URL: ${{ vars.VITE_TURN_URL }}
+          VITE_TURN_USER: ${{ vars.VITE_TURN_USER }}
+          VITE_TURN_CRED: ${{ secrets.VITE_TURN_CRED }}
+        run: npm run build
+      - name: Verify build output
+        run: test -s dist/index.html && test -s dist/asset-manifest.json
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

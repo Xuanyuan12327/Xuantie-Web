@@ -43,7 +43,14 @@ function assetAuditPlugin() {
 
 export default defineConfig({
   base: './',
-  server: { host: true, port: 5173 },
+  server: {
+    host: true,
+    port: 5173,
+    // 本地开发：同源 `/signal` 代理到 `npm run signal`（127.0.0.1:8787），见 ONLINE_PLAY_DEPLOY_PLAN.md §4.4
+    proxy: {
+      '/signal': { target: 'http://127.0.0.1:8787', changeOrigin: true },
+    },
+  },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 800,

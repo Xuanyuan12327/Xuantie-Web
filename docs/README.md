@@ -13,6 +13,7 @@
 | [COMBAT_AIR_GROUND_POLISH_PLAN.md](../COMBAT_AIR_GROUND_POLISH_PLAN.md) | 已落地 · 对战细节迭代（v2.2.0 落地 16 项，v2.3.0 补齐 6 项，验收 22/22 全部闭合） | 2026-12-17 | `src/battle.ts`、`src/combat/CombatTuning.ts`、`src/combat/HitQuery3D.ts`、`src/combat/moves/`、`src/combat/config/`、`src/ai.ts`、`src/training/` |
 | [GAMEPLAY_TITLE_UI_MASTER_PLAN.md](../GAMEPLAY_TITLE_UI_MASTER_PLAN.md) | 当前有效 · 首页/HUD 与战斗规格（M1–M4 已实施，M5 部分落地；其中 `BalanceReport` / `GlbPipeline` / `FunctionalShapes` 为接口 + 单测就绪、尚未接入运行路径） | 2026-12-17 | `src/ui/title/`、`src/ui/hud/`、`src/ui/theme/`、`src/combat/`、`src/training/`、`src/sim/BalanceReport.ts`、`src/art/mechs/GlbPipeline.ts`、`src/maps/shared/FunctionalShapes.ts` |
 | [FULL_EXPERIENCE_ART_ITERATION_PLAN.md](../FULL_EXPERIENCE_ART_ITERATION_PLAN.md) | 已落地 · 全面体验与美术迭代（v2.3.0：V1–V4 / G1–G4 / P1–P2） | 2026-12-17 | `src/models.ts`、`src/battle.ts`、`src/ui/hud/PlayerHud.ts`、`src/ui/menus/ResultScreen.ts`、`src/ui/resultGrade.ts`、`src/ui/menus/SelectScreen.ts`、`src/ui/menus/Modals.ts`、`src/training/InputHistory.ts`、`vite.config.ts` |
+| [ONLINE_PLAY_DEPLOY_PLAN.md](../ONLINE_PLAY_DEPLOY_PLAN.md) | 当前有效 · 联机便捷化与 GitHub Pages 发布方案（房间码信令 + 手动码兜底；GitHub Pages 为主入口，国内镜像后续可选；手柄/触屏确定不做） | 2026-12-17 | `src/net.ts`、`src/netcode/`、`scripts/signal-server.mjs`、`.github/workflows/` |
 
 ## 已落地（历史执行记录）
 

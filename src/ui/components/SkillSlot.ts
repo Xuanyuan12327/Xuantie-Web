@@ -18,6 +18,7 @@ export class SkillSlot {
   private lastCdLabel = '';
   private lastCharge = -1;
   private lastName = '';
+  private readyTimer: number | null = null;
 
   constructor(el: HTMLElement) {
     this.el = el;
@@ -75,5 +76,20 @@ export class SkillSlot {
 
   flag(cls: string, on: boolean): void {
     toggleCls(this.el, cls, on);
+  }
+
+  /** Trigger a brief glow-pop animation when a skill comes off cooldown or finishes charging. */
+  pulseReady(): void {
+    this.el.classList.remove('just-ready');
+    if (this.readyTimer !== null) {
+      window.clearTimeout(this.readyTimer);
+      this.readyTimer = null;
+    }
+    void this.el.offsetWidth;
+    this.el.classList.add('just-ready');
+    this.readyTimer = window.setTimeout(() => {
+      this.el.classList.remove('just-ready');
+      this.readyTimer = null;
+    }, 420);
   }
 }
