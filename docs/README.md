@@ -10,6 +10,8 @@
 | [VANTA_ART_UI_INTEGRATED_MASTER_PLAN.md](../VANTA_ART_UI_INTEGRATED_MASTER_PLAN.md) | 当前有效 · 美术与 UI 细节总案（主体已落地，持续打磨） | 2026-12-17 | `src/art/`、`src/ui/`、`src/style.css` |
 | [docs/MECH_CONCEPT_THREEJS_SPEC.md](MECH_CONCEPT_THREEJS_SPEC.md) | 当前有效 · 四机甲设定与 Three.js 实现规格 | 2026-12-17 | `src/art/mechs/`、`src/config.ts` |
 | [COMBAT_CEILING_DESIGN.md](../COMBAT_CEILING_DESIGN.md) | 部分落地 · 操作上限与连招深度设计 | 2026-12-17 | `src/combat/`、`src/battle.ts`、`src/training/` |
+| [COMBAT_AIR_GROUND_POLISH_PLAN.md](../COMBAT_AIR_GROUND_POLISH_PLAN.md) | 当前有效 · 对战细节迭代（v2.2.0 已落地，验收 16/22，6 项待补验证） | 2026-12-17 | `src/battle.ts`、`src/combat/CombatTuning.ts`、`src/combat/HitQuery3D.ts`、`src/combat/moves/`、`src/combat/config/`、`src/ai.ts`、`src/training/` |
+| [GAMEPLAY_TITLE_UI_MASTER_PLAN.md](../GAMEPLAY_TITLE_UI_MASTER_PLAN.md) | 当前有效 · 首页/HUD 与战斗规格（M1–M4 已实施，M5 部分落地；其中 `BalanceReport` / `GlbPipeline` / `FunctionalShapes` 为接口 + 单测就绪、尚未接入运行路径） | 2026-12-17 | `src/ui/title/`、`src/ui/hud/`、`src/ui/theme/`、`src/combat/`、`src/training/`、`src/sim/BalanceReport.ts`、`src/art/mechs/GlbPipeline.ts`、`src/maps/shared/FunctionalShapes.ts` |
 
 ## 已落地（历史执行记录）
 
@@ -27,6 +29,7 @@
 - [CHANGELOG.md](../CHANGELOG.md) — 版本变更记录
 - [LICENSE](../LICENSE) — MIT 许可证
 - `screenshots/` — 关键界面与战斗截图（由 E2E 冒烟脚本生成）
+- `references/v32/` — 本地概念参考图（4 张，约 15MB，仅本机参考，不随仓库提交，已由 `.gitignore` 忽略）
 
 ## 文档状态约定
 

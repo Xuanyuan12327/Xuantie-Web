@@ -321,18 +321,19 @@ async function main() {
     await sleep(900);
 
     // D. Real keyboard + mouse input reaches the simulation.
-    const before = await s.eval('(() => { const b = __vanta.getBattle(); return { x: b.fighters[0].x, z: b.fighters[0].z, hp: b.fighters[1].hp }; })()');
     await s.key('KeyD', 'd', 68, true);
     await s.key('KeyW', 'w', 87, true);
-    await sleep(350);
+    // Sample by simulation clock, not wall time: stalls / low FPS cannot shrink the move window.
+    const before = await s.eval('(() => { const b = __vanta.getBattle(); return { x: b.fighters[0].x, z: b.fighters[0].z, t: b.time }; })()');
+    await s.waitFor(`(() => { const b = __vanta.getBattle(); return !!b && b.time >= ${before.t + 0.35}; })()`, 12000, 'battle clock advance');
+    const afterInput = await s.eval('(() => { const b = __vanta.getBattle(); return { x: b.fighters[0].x, z: b.fighters[0].z, t: b.time }; })()');
     await s.key('KeyD', 'd', 68, false);
     await s.key('KeyW', 'w', 87, false);
     await s.key('KeyJ', 'j', 74, true);
     await sleep(120);
     await s.key('KeyJ', 'j', 74, false);
     await sleep(400);
-    const afterInput = await s.eval('(() => { const b = __vanta.getBattle(); return { x: b.fighters[0].x, z: b.fighters[0].z }; })()');
-    check('battle: keyboard input moves fighter', Math.hypot(afterInput.x - before.x, afterInput.z - before.z) > 0.2, { before, afterInput });
+    check('battle: keyboard input moves fighter', Math.hypot(afterInput.x - before.x, afterInput.z - before.z) > 0.2, { before, afterInput, simDt: +(afterInput.t - before.t).toFixed(3) });
     await s.shot('battle_lava');
 
     // E. HUD layout audit across resolutions.
@@ -430,9 +431,9 @@ async function main() {
 
     // L. Save layout baseline for comparison / review.
     writeFileSync(join(OUT, 'layout.json'), JSON.stringify(layouts, null, 2));
-    // Dynamic gauges (energy / propulsion / air dash / overdrive / announcer) change size with combat state;
-    // the layout baseline only pins structural panels so it stays deterministic across runs.
-    const BASELINE_VOLATILE = /^(p[12]-(en|prop|ad|od)|announcer|combo|feed|.*-feed)$/;
+    // Dynamic gauges (energy / propulsion / air dash / overdrive / announcer / HP digits) change size
+    // with combat state; the layout baseline only pins structural panels so it stays deterministic.
+    const BASELINE_VOLATILE = /^(p[12]-(en|prop|ad|od|hp-text)|announcer|combo|feed|.*-feed)$/;
     const baselineLayouts = layouts.map((l) => ({
       W: l.W, H: l.H,
       panels: l.panels.filter((p) => !BASELINE_VOLATILE.test(p.id)).map((p) => ({ id: p.id, x: p.x, y: p.y, w: p.w, h: p.h })),

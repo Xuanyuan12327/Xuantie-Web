@@ -189,6 +189,8 @@ export interface BattleOptions {
   pve?: { risk: number; seed: number };
   /** Custom health multiplier (UGC rules). */
   hpMul?: number;
+  /** Headless balance / demo: drive P1 with its own seeded AI controller (single/ugc modes). */
+  p1AI?: boolean;
 }
 
 export interface Fighter {
@@ -567,6 +569,7 @@ export class Battle {
   private acc = 0;
   private inputs: [InputState, InputState] = [emptyInput(), emptyInput()];
   private ai!: AIController;
+  private ai1: AIController | null = null;
   private diff: DiffDef;
   private hitstopT = 0;
   private slowmoT = 0;
@@ -675,6 +678,7 @@ export class Battle {
     this.seed = (seed || 1) >>> 0;
     this.rng = new Rng(this.seed);
     this.ai = createAI(this.rng);
+    if (opts.p1AI) this.ai1 = createAI(new Rng(((this.seed ^ 0x85ebca6b) || 1) >>> 0));
     let bo = Math.max(1, Math.min(9, Math.round(opts.bestOf ?? 3)));
     if (bo > 1 && bo % 2 === 0) bo += 1;
     if (opts.mode === 'pve' || opts.mode === 'training') bo = 1;
@@ -900,6 +904,7 @@ export class Battle {
       const mode = this.opts.mode;
       if (mode === 'single' || mode === 'ugc' || mode === 'pve') {
         const f1 = this.fighters[0], f2 = this.fighters[1];
+        if (this.ai1 && f1.alive) this.inputs[0] = updateAI(f1, f2, this.arena.hazards, this.arena, this.diff, this.ai1, this.time, dt, this.aoes);
         this.inputs[1] = mode === 'pve' && !f2.alive ? emptyInput() : updateAI(f2, f1, this.arena.hazards, this.arena, this.diff, this.ai, this.time, dt, this.aoes);
       } else if (mode === 'training') {
         this.inputs[1] = this.dummyInput(dt);
@@ -1821,7 +1826,7 @@ export class Battle {
         if (t && t.airDashCancel && f.diveHit && since >= 0.02 && wantDash && f.dashCd <= 0 && this.canDash(f, mob)) {
           this.useBuffer(f, 'bufDash');
           this.clearActionState(f);
-          if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('dash_cancel');
+          if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('dash_cancel', { idx: f.idx, mech: f.mech });
           this.startDash(f, inp, mob);
         }
       } else if (f.state === 'attack' && f.attackMove === 0 && f.def.basic.type === 'melee') {
@@ -1842,11 +1847,12 @@ export class Battle {
         if (wantDash && canCancel(kind, outcome, 'dash', f.attackT) && f.dashCd <= 0 && this.canDash(f, mob)) {
           this.useBuffer(f, 'bufDash');
           f.comboTimer = 0.95;
-          if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('dash_cancel');
+          if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('dash_cancel', { idx: f.idx, mech: f.mech });
           this.startDash(f, inp, mob);
         } else if (skillIdx >= 0 && canCancel(kind, outcome, 'skill', f.attackT)) {
           if (skillIdx === 0) this.useBuffer(f, 'bufQ'); else if (skillIdx === 1) this.useBuffer(f, 'bufE'); else this.useBuffer(f, 'bufR');
           this.clearActionState(f);
+          if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('skill_cancel', { idx: f.idx, skill: skillIdx });
           this.startSkill(f, skillIdx);
         } else if (wantDive && canCancel(kind, outcome, 'dive', f.attackT)) {
           this.useBuffer(f, 'diveBuf');
@@ -1855,7 +1861,7 @@ export class Battle {
           this.startSlam(f);
         } else if (wantJump && canCancel(kind, outcome, 'jump', f.attackT) && (canGroundJump || canAirJump)) {
           // jump cancel clears every residual attack flag before takeoff
-          if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('jump_cancel');
+          if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('jump_cancel', { idx: f.idx, mech: f.mech });
           this.useBuffer(f, 'bufJump');
           if (canGroundJump) {
             f.comboTimer = 0.95;
@@ -1881,17 +1887,17 @@ export class Battle {
         if (wantDash && canCancel('skill', outcome, 'dash', f.castT) && f.dashCd <= 0 && this.canDash(f, mob)) {
           this.useBuffer(f, 'bufDash');
           this.endSkill(f);
-          if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('dash_cancel');
+          if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('dash_cancel', { idx: f.idx, mech: f.mech });
           this.startDash(f, inp, mob);
         } else if (outcome === 'hit' && canCancel('skill', 'hit', 'jump', f.castT) && (inp.jump || f.bufJump > 0)) {
           if (f.grounded && f.jumpCount === 0) {
-            if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('jump_cancel');
+            if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('jump_cancel', { idx: f.idx, mech: f.mech });
             this.useBuffer(f, 'bufJump');
             this.endSkill(f);
             this.clearActionState(f);
             this.doJump(f, mob);
           } else if (!f.grounded && f.jumpCount >= 1 && f.jumpCount <= mob.airJumps && f.prop >= mob.airJumpCost) {
-            if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('jump_cancel');
+            if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('jump_cancel', { idx: f.idx, mech: f.mech });
             this.useBuffer(f, 'bufJump');
             this.endSkill(f);
             this.clearActionState(f);
@@ -2081,6 +2087,37 @@ export class Battle {
       }
     } else if (mode === 'tech') {
       if (!d.grounded && d.state === 'hurt' && d.airTechCd <= 0) inp.jump = true;
+    } else if (mode === 'dodge') {
+      st.dashCd = Math.max(0, st.dashCd - dt);
+      const adist = Math.hypot(dx, dz);
+      // threat: the player is winding up / swinging / casting while facing the dummy in range
+      const facing = adist > 0.05 ? -(Math.sin(foe.yaw) * dx + Math.cos(foe.yaw) * dz) / adist : 1;
+      const reach = foe.state === 'attack' ? 4.4 : foe.state === 'skill' ? 6.0 : 0;
+      const threat = foe.alive && reach > 0 && dist <= reach && facing > 0.2;
+      if (
+        threat && st.dashCd <= 0 && d.alive && d.state === 'idle' && d.guardBreakT <= 0 &&
+        d.dashCd <= 0 && this.canDash(d, MECH_MOBILITY[d.mech])
+      ) {
+        // dash away from the attacker; near an arena edge, slide along the boundary instead of into it
+        let ex = adist > 0.05 ? -dx / adist : -Math.sin(foe.yaw);
+        let ez = adist > 0.05 ? -dz / adist : -Math.cos(foe.yaw);
+        const b = this.arena.bounds;
+        const margin = d.radius + 0.4;
+        const inside = (px: number, pz: number): boolean => b.type === 'circle'
+          ? Math.hypot(px, pz) <= b.r - margin
+          : Math.abs(px) <= b.hw - margin && Math.abs(pz) <= b.hd - margin;
+        const span = 4.2;
+        if (!inside(d.x + ex * span, d.z + ez * span)) {
+          for (const turn of [0.55, -0.55, 1.1, -1.1, 1.65, -1.65]) {
+            const c = Math.cos(turn), s = Math.sin(turn);
+            const rx = ex * c - ez * s, rz = ex * s + ez * c;
+            if (inside(d.x + rx * span, d.z + rz * span)) { ex = rx; ez = rz; break; }
+          }
+        }
+        inp.mx = ex; inp.mz = ez;
+        inp.dash = true;
+        st.dashCd = 0.75;
+      }
     }
     return inp;
   }
@@ -2088,6 +2125,8 @@ export class Battle {
   setDummyMode(mode: DummyMode): void {
     this.dummyMode = mode;
     this.dummyState = createDummyState();
+    // dodge is ready from the first threat; every later dash is gated by the engine dash cooldown
+    if (mode === 'dodge') this.dummyState.dashCd = 0;
     if (mode === 'replay') {
       this.trainingPlaying = true;
       this.trainingPlayIdx = 0;
@@ -2899,6 +2938,7 @@ export class Battle {
     const b = f.def.basic;
     if (f.comboTimer > 0 && f.def.id === 'blade') f.comboStep = (f.comboStep + 1) % 3;
     else f.comboStep = 0;
+    if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('attack_use', { idx: f.idx, mech: f.mech, step: f.comboStep });
     f.comboTimer = 0.95;
     f.state = 'attack';
     f.attackT = 0;
@@ -2918,6 +2958,7 @@ export class Battle {
   }
 
   private startGrab(f: Fighter): void {
+    if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('grab_use', { idx: f.idx, mech: f.mech });
     f.state = 'attack';
     f.attackT = 0;
     f.stateT = 0;
@@ -2937,6 +2978,7 @@ export class Battle {
 
   /** Air-to-ground slam: launch, short startup, fast dive with weak tracking, dive hit + landing AOE (§4). */
   private startSlam(f: Fighter): void {
+    if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('slam_use', { idx: f.idx, mech: f.mech });
     const tuning = SLAM_TUNING[f.mech as SlamMech] ?? SLAM_TUNING.blade;
     f.state = 'attack';
     f.attackT = 0;
@@ -3193,6 +3235,7 @@ export class Battle {
     const nx = d > 0.05 ? vx / d : dx, nz = d > 0.05 ? vz / d : dz;
     if (foe.guard && foe.guardBreakT <= 0 && foe.energy > 0) {
       // grab crushes sustained guard — beats both blocking and a held parry window
+      if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('grab_break', { idx: f.idx, mech: f.mech });
       f.guardBreaks++;
       foe.parryT = 0;
       foe.parryCounterT = 0;
@@ -3200,6 +3243,7 @@ export class Battle {
       this.applyDamage(foe, f.idx, 10, 4, nx, nz, { ignoreGuard: true, parryable: false });
       this.opts.hooks.cam?.('slam', foe.x, foe.z, 0.6);
     } else {
+      if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('grab_hit', { idx: f.idx, mech: f.mech });
       this.applyDamage(foe, f.idx, 14, 4.5, nx, nz, { ignoreGuard: true, parryable: false });
       if (foe.alive && foe.fortT <= 0 && (foe.state === 'idle' || foe.state === 'attack' || foe.state === 'skill' || foe.state === 'dash')) {
         foe.state = 'hurt';
@@ -3212,6 +3256,7 @@ export class Battle {
   // ---- skills ----
 
   private startSkill(f: Fighter, idx: number): void {
+    if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('skill_use', { idx: f.idx, skill: idx, mech: f.mech });
     const sk = f.def.skills[idx];
     const [dx, dz] = this.aimDir(f);
     f.skills[idx] = sk.cooldown * this.rule.cdMul * (f.objBuffT > 0 ? 0.7 : 1);
@@ -3541,6 +3586,7 @@ export class Battle {
   }
 
   private breakGuard(f: Fighter): void {
+    if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('guard_break', { idx: f.idx, mech: f.mech });
     f.guard = false;
     f.guardBreakT = 1.6;
     f.energy = 0;
@@ -3575,7 +3621,7 @@ export class Battle {
 
   /** Perfect parry: negates the hit, stuns a melee attacker, empowers the next hit, refunds energy. */
   private doParry(target: Fighter, attacker: Fighter | null, dirX: number, dirZ: number): void {
-    if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('perfect_block');
+    if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('perfect_block', { by: target.idx, mech: target.mech });
     target.parryT = 0;
     target.parryCounterT = 0.6;
     target.parries++;
@@ -3629,7 +3675,7 @@ export class Battle {
 
   /** Overdrive activation (X at full gauge, once per round): 6s of +20% damage, +12% speed, faster skills. */
   private activateOverdrive(f: Fighter): void {
-    if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('overdrive');
+    if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('overdrive', { idx: f.idx, mech: f.mech });
     f.odUsed = true;
     f.od = 0;
     f.odT = OD_DUR;
@@ -3655,6 +3701,7 @@ export class Battle {
 
   /** Combo burst (X while in hitstun with ≥50 gauge, once per round): breaks out and blasts the foe away. */
   private comboBurst(f: Fighter): void {
+    if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('combo_burst', { idx: f.idx, mech: f.mech });
     f.burstUsed = true;
     f.od = Math.max(0, f.od - OD_BURST_COST);
     f.odReadyT = 0;
@@ -3836,6 +3883,7 @@ export class Battle {
     const isDot = opts.kind === 'dot';
     if (target.invuln > 0 && !isDot) {
       if (target.state === 'dash' && target.invuln > 0.08) {
+        if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('dodge', { idx: target.idx });
         this.emit({ k: 'dmg', x: target.x, y: target.y + 2.2, z: target.z, t: '完美闪避', kind: 'info' });
       }
       this.emit({ k: 'burst', x: target.x, y: target.y + 1.2, z: target.z, c: 0xffffff, n: 4, sp: 2.5, life: 0.2, sz: 0.1, g: 0 });
@@ -3931,10 +3979,10 @@ export class Battle {
 
     const kind: DmgKind = blocked ? 'block' : isDot ? 'dot' : forceCrit ? 'crit' : opts.kind ?? 'normal';
     if (this.opts.mode !== 'replay' && !isDot && attackerIdx >= 0) {
-      if (blocked) this.opts.hooks.onAnalytic?.('block');
+      if (blocked) this.opts.hooks.onAnalytic?.('block', { by: attackerIdx, target: target.idx, dmg });
       else {
-        this.opts.hooks.onAnalytic?.('hit');
-        if (!target.grounded) this.opts.hooks.onAnalytic?.('air_hit');
+        this.opts.hooks.onAnalytic?.('hit', { by: attackerIdx, target: target.idx, dmg });
+        if (!target.grounded) this.opts.hooks.onAnalytic?.('air_hit', { by: attackerIdx, target: target.idx });
       }
     }
     if (this.opts.mode === 'training' && attackerIdx === 0 && target.idx === 1 && !isDot) {
@@ -4255,6 +4303,7 @@ export class Battle {
             const sp = Math.hypot(p.vx, p.vz) || 1;
             if (f.guard && f.energy > 0 && f.guardBreakT <= 0 && f.parryT > 0 && f.state !== 'hurt') {
               // perfect parry deflects the shot straight back at its owner
+              if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('perfect_block', { by: f.idx, mech: f.mech });
               f.parryT = 0; f.parryCounterT = 0.6; f.parries++;
               f.energy = Math.min(f.maxEnergy, f.energy + 12);
               f.od = Math.min(OD_MAX, f.od + 18);

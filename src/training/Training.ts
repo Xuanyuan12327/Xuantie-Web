@@ -1,10 +1,11 @@
 import type { MechId } from '../config';
 
-export type DummyMode = 'stand' | 'move' | 'guard' | 'block' | 'attack' | 'jump' | 'airmove' | 'tech' | 'replay';
+export type DummyMode = 'stand' | 'move' | 'dodge' | 'guard' | 'block' | 'attack' | 'jump' | 'airmove' | 'tech' | 'replay';
 
 export const DUMMY_MODES: { id: DummyMode; name: string; desc: string }[] = [
   { id: 'stand', name: '静止', desc: '假人保持站立不动，便于测量单招伤害。' },
   { id: 'move', name: '移动', desc: '假人绕你左右横向走位，练习追击。' },
+  { id: 'dodge', name: '冲刺闪避', desc: '假人朝远离攻击的方向冲刺闪避，练习追击与预判。' },
   { id: 'guard', name: '格挡', desc: '假人周期举盾，练习破防时机。' },
   { id: 'block', name: '持续格挡', desc: '假人始终保持防御姿态，练习抓取与破防。' },
   { id: 'attack', name: '攻击', desc: '假人靠近并普攻，练习弹反与立回。' },
@@ -132,4 +133,49 @@ export const TRIAL_VIEW_KEYS = [
 export interface DummyRecording {
   frames: { n: number; i: [number, number, number, number, number, number] }[];
   steps: number;
+}
+
+// ---- configurable dummy targets (COMBAT §8.2) ----
+
+/** Height targets: the dummy hovers at y above the arena floor. */
+export const DUMMY_HEIGHTS = [
+  { id: 'ground', y: 0, label: '地面' },
+  { id: 'low', y: 1.2, label: '低空 1.2m' },
+  { id: 'high', y: 2.4, label: '高空 2.4m' },
+] as const;
+export type DummyHeightId = typeof DUMMY_HEIGHTS[number]['id'];
+
+/** Starting states for the dummy: neutral, airborne, knocked down, wall, cover or ledge. */
+export const DUMMY_STATES = [
+  { id: 'none', label: '常规' },
+  { id: 'airborne', label: '浮空' },
+  { id: 'knockdown', label: '倒地' },
+  { id: 'wall', label: '靠墙' },
+  { id: 'corner', label: '靠近掩体' },
+  { id: 'ledge', label: '平台边缘' },
+] as const;
+export type DummyStateId = typeof DUMMY_STATES[number]['id'];
+
+/** Behavior targets exposed by the lab (a subset of DummyMode). */
+export const DUMMY_BEHAVIORS = [
+  { mode: 'stand', label: '静止' },
+  { mode: 'move', label: '横移' },
+  { mode: 'dodge', label: '冲刺闪避' },
+  { mode: 'block', label: '持续格挡' },
+  { mode: 'attack', label: '攻击' },
+  { mode: 'tech', label: '自动受身' },
+] as const;
+
+export interface DummySetup {
+  mode: DummyMode;
+  height: DummyHeightId;
+  state: DummyStateId;
+}
+
+export function createDummySetup(): DummySetup {
+  return { mode: 'stand', height: 'ground', state: 'none' };
+}
+
+export function dummyHeightY(id: DummyHeightId): number {
+  return DUMMY_HEIGHTS.find(h => h.id === id)?.y ?? 0;
 }

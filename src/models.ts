@@ -15,6 +15,79 @@ export type RigClip =
   | 'idle' | 'attack' | 'skill' | 'dash' | 'guard' | 'hurt' | 'dead'
   | 'jump' | 'fall' | 'air_dash' | 'landing' | 'launched';
 
+/** Canonical animation state list (§10.3). `attack_2..n` are derived via template. */
+export const ANIM_STATES = [
+  'idle', 'move', 'dash', 'jump', 'fall', 'land',
+  'attack_1', 'skill_q', 'skill_e', 'skill_r',
+  'guard_start', 'guard_hold', 'parry', 'hit', 'blockstun',
+  'launch', 'air_combo', 'knockdown', 'getup', 'tech',
+  'grab', 'throw', 'overdrive', 'death', 'victory',
+] as const;
+export type AnimState = (typeof ANIM_STATES)[number] | `attack_${number}`;
+
+export interface AnimStateOpts {
+  /** Combo step for 'attack' (1-based, default 1). */
+  step?: number;
+  /** Skill slot for 'skill': 0|1|2 or 'Q'|'E'|'R' (default Q). */
+  slot?: number | string;
+  /** Guard is held rather than just started. */
+  hold?: boolean;
+}
+
+const RIG_STATE_ALIASES: Record<string, AnimState> = {
+  walk: 'move', run: 'move',
+  air_dash: 'dash',
+  hover: 'fall', fastfall: 'fall', fast_fall: 'fall',
+  landing: 'land',
+  hurt: 'hit', launched: 'launch',
+  block: 'blockstun', aircombo: 'air_combo',
+  dead: 'death',
+};
+
+/** Map simplified rig/battle state names onto canonical §10.3 animation states. */
+export function animStateForRigState(state: string, opts: AnimStateOpts = {}): AnimState {
+  const s = state.trim().toLowerCase();
+  if (s === 'attack' || s === 'attack_1') {
+    const step = Math.max(1, Math.floor(opts.step ?? 1));
+    return `attack_${step}`;
+  }
+  const attackMatch = /^attack_(\d+)$/.exec(s);
+  if (attackMatch) return `attack_${Math.max(1, Number(attackMatch[1]))}`;
+  if (s === 'skill') {
+    if (typeof opts.slot === 'number') {
+      const idx = Math.max(0, Math.min(2, Math.floor(opts.slot)));
+      return (['skill_q', 'skill_e', 'skill_r'] as const)[idx];
+    }
+    const letter = String(opts.slot ?? 'q').trim().toLowerCase();
+    if (letter === 'e' || letter === '1' || letter === 'skill_e') return 'skill_e';
+    if (letter === 'r' || letter === '2' || letter === 'skill_r') return 'skill_r';
+    return 'skill_q';
+  }
+  if (s === 'guard' && opts.hold) return 'guard_hold';
+  if (s === 'guard') return 'guard_start';
+  if ((ANIM_STATES as readonly string[]).includes(s)) return s as AnimState;
+  return RIG_STATE_ALIASES[s] ?? 'idle';
+}
+
+/** Canonical node names shared by procedural rigs and GLB assets (§10.1). */
+export const MECH_NODE_NAMES = [
+  'MechRoot', 'Hip', 'Spine', 'Chest', 'Head',
+  'Shoulder.L', 'Shoulder.R',
+  'UpperArm.L', 'UpperArm.R', 'LowerArm.L', 'LowerArm.R', 'Hand.L', 'Hand.R',
+  'WeaponMount.L', 'WeaponMount.R', 'BackPack',
+  'UpperLeg.L', 'UpperLeg.R', 'LowerLeg.L', 'LowerLeg.R', 'Foot.L', 'Foot.R',
+] as const;
+export type MechNodeName = (typeof MECH_NODE_NAMES)[number];
+
+/** Canonical named sockets (§10.1/§10.4). */
+export const MECH_SOCKET_NAMES = [
+  'Socket.Muzzle.L', 'Socket.Muzzle.R',
+  'Socket.BladeTrail.L', 'Socket.BladeTrail.R',
+  'Socket.Thruster.L', 'Socket.Thruster.R',
+  'Socket.Impact', 'Socket.Aura',
+] as const;
+export type MechSocketName = (typeof MECH_SOCKET_NAMES)[number];
+
 export interface RigAnim {
   clip: RigClip;
   stateT: number;
@@ -70,6 +143,11 @@ export class MechRig {
   readonly stats: { tris: number; hullTris: number; meshes: number };
   /** Team side: 0 = P1 cold cyan look, 1 = enemy red look. */
   team: TeamId;
+  /** Canonical animation state (§10.3); set through setAnimState(). */
+  animState: AnimState = 'idle';
+
+  private readonly sockets: Record<string, THREE.Object3D> = {};
+  private readonly nodes: Record<string, THREE.Object3D> = {};
 
   private kit: MechKit;
   private mats: MechMatSet;
@@ -134,8 +212,9 @@ export class MechRig {
     this.kit.mount('landing_fx', this.kit.group, 0, 0.06, 0);
     if (!this.mounts.hammer_head) this.mounts.hammer_head = this.mounts.weapon_tip_r;
 
-    this.group.name = `mech-${id}`;
+    this.group.name = 'MechRoot';
     this.group.add(this.kit.group);
+    this.setupNodeMeta();
     setOutlineTeam(this.kit.outlines, this.team);
     if (this.dyn.belt) this.beltDummy = new THREE.Object3D();
     this.stats = { tris: this.kit.tris, hullTris: this.kit.hullTris, meshes: this.kit.meshes };
@@ -236,6 +315,145 @@ export class MechRig {
   setGroundContact(groundY: number, worldY: number): void {
     this.contactY = groundY;
     this.worldY = worldY;
+  }
+
+  /** Named node lookup (`MechRoot`, `Chest`, `Hand.L`, ...). */
+  getNode(name: string): THREE.Object3D | null {
+    return this.nodes[name] ?? null;
+  }
+
+  get nodeNames(): readonly string[] {
+    return Object.keys(this.nodes);
+  }
+
+  /** Named socket lookup (`Socket.Muzzle.L`, `Socket.Impact`, ...). */
+  getSocket(name: string): THREE.Object3D | null {
+    return this.sockets[name] ?? null;
+  }
+
+  get socketNames(): readonly string[] {
+    return Object.keys(this.sockets);
+  }
+
+  /** Record canonical animation state; procedural update() keeps driving the visible clip. */
+  setAnimState(state: AnimState): void {
+    this.animState = state;
+  }
+
+  /**
+   * Structural naming + pivots + sockets (§10.1). Purely additive: identity pivots and
+   * empty markers keep every mesh transform (and thus the rendered look) unchanged.
+   */
+  private setupNodeMeta(): void {
+    const k = this.kit;
+
+    // Hip = existing body pivot; Spine/Chest wraps torso with an identity transform.
+    k.body.name = 'Hip';
+    const spine = new THREE.Object3D();
+    spine.name = 'Spine';
+    k.body.add(spine);
+    spine.add(k.torso);
+    k.torso.name = 'Chest';
+    k.head.name = 'Head';
+
+    // Shoulder pivots absorb the arm root offset so the arm chain matches §10.1 while motion is identical.
+    const shoulderL = new THREE.Object3D();
+    shoulderL.name = 'Shoulder.L';
+    shoulderL.position.copy(k.armL.position);
+    k.body.add(shoulderL);
+    shoulderL.add(k.armL);
+    k.armL.position.set(0, 0, 0);
+    k.armL.name = 'UpperArm.L';
+
+    const shoulderR = new THREE.Object3D();
+    shoulderR.name = 'Shoulder.R';
+    shoulderR.position.copy(k.armR.position);
+    k.body.add(shoulderR);
+    shoulderR.add(k.armR);
+    k.armR.position.set(0, 0, 0);
+    k.armR.name = 'UpperArm.R';
+
+    k.elbowL.name = 'LowerArm.L';
+    k.elbowR.name = 'LowerArm.R';
+
+    const handL = new THREE.Object3D();
+    handL.name = 'Hand.L';
+    handL.position.set(0, -0.46, 0.04);
+    k.elbowL.add(handL);
+    const weaponMountL = new THREE.Object3D();
+    weaponMountL.name = 'WeaponMount.L';
+    handL.add(weaponMountL);
+
+    const handR = new THREE.Object3D();
+    handR.name = 'Hand.R';
+    handR.position.set(0, -0.46, 0.04);
+    k.elbowR.add(handR);
+    const weaponMountR = new THREE.Object3D();
+    weaponMountR.name = 'WeaponMount.R';
+    handR.add(weaponMountR);
+
+    const backPack = new THREE.Object3D();
+    backPack.name = 'BackPack';
+    const thrusterBack = this.mounts.thruster_back;
+    if (thrusterBack && thrusterBack.parent === k.torso) backPack.position.copy(thrusterBack.position);
+    else backPack.position.set(0, 1.5, -0.5);
+    k.torso.add(backPack);
+
+    k.legL.name = 'UpperLeg.L';
+    k.legR.name = 'UpperLeg.R';
+    k.shinL.name = 'LowerLeg.L';
+    k.shinR.name = 'LowerLeg.R';
+
+    const footL = new THREE.Object3D();
+    footL.name = 'Foot.L';
+    const footMountL = this.mounts.foot_l;
+    footL.position.copy(footMountL ? footMountL.position : new THREE.Vector3(0, -0.48, 0.1));
+    k.shinL.add(footL);
+
+    const footR = new THREE.Object3D();
+    footR.name = 'Foot.R';
+    const footMountR = this.mounts.foot_r;
+    footR.position.copy(footMountR ? footMountR.position : new THREE.Vector3(0, -0.48, 0.1));
+    k.shinR.add(footR);
+
+    const nodeMap: Record<string, THREE.Object3D> = {
+      MechRoot: this.group, Hip: k.body, Spine: spine, Chest: k.torso, Head: k.head,
+      'Shoulder.L': shoulderL, 'Shoulder.R': shoulderR,
+      'UpperArm.L': k.armL, 'UpperArm.R': k.armR,
+      'LowerArm.L': k.elbowL, 'LowerArm.R': k.elbowR,
+      'Hand.L': handL, 'Hand.R': handR,
+      'WeaponMount.L': weaponMountL, 'WeaponMount.R': weaponMountR,
+      BackPack: backPack,
+      'UpperLeg.L': k.legL, 'UpperLeg.R': k.legR,
+      'LowerLeg.L': k.shinL, 'LowerLeg.R': k.shinR,
+      'Foot.L': footL, 'Foot.R': footR,
+    };
+    for (const name of MECH_NODE_NAMES) this.nodes[name] = nodeMap[name];
+
+    const chest = k.torso;
+    this.addSocket('Socket.Muzzle.L', this.mounts.muzzle_l, chest, [-0.3, 0.1, 0.3]);
+    this.addSocket('Socket.Muzzle.R', this.mounts.muzzle_r, chest, [0.3, 0.1, 0.3]);
+    this.addSocket('Socket.BladeTrail.L', this.mounts.weapon_tip_l ?? this.mounts.muzzle_l, chest, [-0.3, 0.1, 0.3]);
+    this.addSocket('Socket.BladeTrail.R', this.mounts.weapon_tip_r ?? this.mounts.muzzle_r, chest, [0.3, 0.1, 0.3]);
+    this.addSocket('Socket.Thruster.L', this.mounts.thruster_l ?? this.mounts.back_thruster_l, chest, [-0.2, 0.1, -0.4]);
+    this.addSocket('Socket.Thruster.R', this.mounts.thruster_r ?? this.mounts.back_thruster_r, chest, [0.2, 0.1, -0.4]);
+    this.addSocket('Socket.Impact', this.mounts.impact_center, chest, [0, 1, 0]);
+    this.addSocket('Socket.Aura', undefined, chest, [0, 1.5, 0]);
+  }
+
+  private addSocket(
+    name: string,
+    anchor: THREE.Object3D | undefined,
+    fallbackParent: THREE.Object3D,
+    fallbackPos: [number, number, number],
+  ): void {
+    const socket = new THREE.Object3D();
+    socket.name = name;
+    const parent = anchor?.parent ?? fallbackParent;
+    if (anchor) socket.position.copy(anchor.position);
+    else socket.position.set(fallbackPos[0], fallbackPos[1], fallbackPos[2]);
+    parent.add(socket);
+    this.sockets[name] = socket;
   }
 
   mountWorld(name: string, out: THREE.Vector3): THREE.Vector3 | null {

@@ -43,3 +43,6 @@ shots/
 *.tmp
 tmp/
 scratch/
+
+# local concept reference art (large binaries, kept on disk only, never distributed with the repo)
+docs/references/

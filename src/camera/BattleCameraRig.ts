@@ -9,6 +9,168 @@ export interface CameraFighterView {
   state?: string;
   /** seconds spent in the current attack / skill state (drives windup push-in) */
   stateT?: number;
+  /** visual body height override for framing (world units) */
+  height?: number;
+  /** mech id used to resolve visual height when `height` is absent */
+  mech?: string;
+}
+
+export interface BattleCameraRigOptions {
+  /** fixed fighter height for framing; omit to resolve per-fighter height/mech each frame */
+  mechHeight?: number;
+  /** target on-screen fighter height ratio at neutral separation (default 0.25) */
+  framingRatio?: number;
+  minDistance?: number;
+  maxDistance?: number;
+}
+
+export type CameraCueKind = 'parry' | 'slam' | 'finisher' | 'ko' | 'explode';
+
+export interface CameraDebugState {
+  distance: number;
+  targetDistance: number;
+  heightRatio: number;
+  fov: number;
+  biasX: number;
+  biasZ: number;
+  targetY: number;
+  aspect: number;
+}
+
+/** Visual body heights (crest included) tuned for on-screen framing. */
+export const MECH_CAMERA_HEIGHTS: Record<string, number> = {
+  tank: 2.15,
+  blade: 2.3,
+  cannon: 2.35,
+  dash: 2.4,
+};
+export const DEFAULT_MECH_HEIGHT = 2.1;
+
+const DEG = Math.PI / 180;
+
+/** Widest comfortable aspect (16:10); below this the camera widens FOV and adapts framing. */
+const WIDE_ASPECT = 1.6;
+const NARROW_SPAN = 0.7;
+const BASE_FOV = 46;
+const NARROW_FOV_ADD = 10;
+const NARROW_DIST_ADD = 0.18;
+const NEUTRAL_RATIO = 0.25;
+const NARROW_MIN_RATIO = 0.205;
+
+const NEUTRAL_LOOK_Y = 0.85;
+const LOOK_TARGET_RATE = 4.2;
+const CENTER_RATE = 5;
+const RECENTER_RATE = 12;
+const RECENTER_DUR = 0.3;
+const DIST_RATE = Math.log(10) / 0.45;
+const BIAS_RATE = 6;
+const LOCK_BIAS_SHIFT = 1.6;
+
+const LANDING_GRAVITY = 25;
+const LANDING_LOOKAHEAD = 1.5;
+const LANDING_DRIFT_MAX = 5;
+const LANDING_MIN_Y = 0.5;
+const FRAME_MARGIN = 0.9;
+const FIT_SPAN = 1.25;
+const FIT_PAD = 1;
+const FIT_DEPTH_K = 1.15;
+
+const CLOSE_SEP = 4.5;
+const CLOSE_PUSH_DEPTH = 0.88;
+const CLOSE_PUSH_SPAN = 3.5;
+const SEP_PULL_RATE = 0.035;
+const SEP_PULL_MAX = 1.6;
+const AIR_FRAME_START = 1.6;
+const AIR_FRAME_FULL = 6.5;
+const AIR_PULL = 0.5;
+const GAP_PULL_RATE = 0.04;
+const GAP_PULL_MAX = 0.18;
+
+/** Neutral rig geometry (camera at `(center.x, lookY + d*yF, center.z + d*zF)` looking at `center.z - lookBack`). */
+const NEUTRAL_YF = 0.68;
+const NEUTRAL_ZF = 0.86;
+const LOOK_BACK = 0.35;
+
+function smooth01(t: number): number {
+  const x = t < 0 ? 0 : t > 1 ? 1 : t;
+  return x * x * (3 - 2 * x);
+}
+
+function damp(current: number, target: number, rate: number, dt: number): number {
+  return current + (target - current) * (1 - Math.exp(-rate * dt));
+}
+
+function finiteOr(v: number | undefined, fallback: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
+/**
+ * Distance at which a `mechHeight`-tall fighter covers `targetRatio` of the viewport height
+ * under a straight-on pinhole camera: `ratio = h / (2 * d * tan(fov / 2))`.
+ */
+export function framingDistanceForRatio(fovDeg: number, mechHeight: number, targetRatio: number): number {
+  const h = Math.max(0.1, finiteOr(mechHeight, DEFAULT_MECH_HEIGHT));
+  const r = THREE.MathUtils.clamp(finiteOr(targetRatio, NEUTRAL_RATIO), 0.01, 1);
+  const fov = THREE.MathUtils.clamp(finiteOr(fovDeg, BASE_FOV), 10, 150);
+  return h / (2 * r * Math.tan(fov * DEG * 0.5));
+}
+
+const _projFeet = new THREE.Vector3();
+const _projHead = new THREE.Vector3();
+
+/** Fraction of the viewport height (0..1) covered by a mech standing at `fighter` (feet → head). */
+export function projectedFighterHeightRatio(
+  camera: THREE.PerspectiveCamera,
+  fighter: { x: number; y: number; z: number },
+  mechHeight: number,
+): number {
+  camera.updateMatrixWorld();
+  const h = Math.max(0.1, finiteOr(mechHeight, DEFAULT_MECH_HEIGHT));
+  _projFeet.set(fighter.x, fighter.y, fighter.z).project(camera);
+  _projHead.set(fighter.x, fighter.y + h, fighter.z).project(camera);
+  const ratio = Math.abs(_projHead.y - _projFeet.y) * 0.5;
+  return Number.isFinite(ratio) ? ratio : 0;
+}
+
+/** NDC y of a point at neutral rig geometry (no yaw/roll, so x is irrelevant). */
+function neutralNdcY(d: number, lookY: number, fovDeg: number, relZ: number, pointY: number): number {
+  const camY = lookY + d * NEUTRAL_YF;
+  const camZ = d * NEUTRAL_ZF;
+  const dy = d * NEUTRAL_YF;
+  const dz = d * NEUTRAL_ZF + LOOK_BACK;
+  const len = Math.hypot(dy, dz);
+  const sin = dy / len;
+  const cos = dz / len;
+  const vup = cos * (pointY - camY) - sin * (relZ - camZ);
+  const depth = sin * (camY - pointY) + cos * (camZ - relZ);
+  if (!(depth > 0.1)) return 99;
+  return vup / depth / Math.tan(fovDeg * DEG * 0.5);
+}
+
+function centerHeightRatioAt(d: number, fovDeg: number, mechHeight: number): number {
+  const feet = neutralNdcY(d, NEUTRAL_LOOK_Y, fovDeg, 0, 0);
+  const head = neutralNdcY(d, NEUTRAL_LOOK_Y, fovDeg, 0, mechHeight);
+  return Math.abs(head - feet) * 0.5;
+}
+
+/** Solve the rig distance whose actual projected height ratio at screen center equals `ratio`. */
+function solveNeutralDistance(fovDeg: number, mechHeight: number, ratio: number): number {
+  let lo = 0.5;
+  let hi = 160;
+  for (let i = 0; i < 28; i++) {
+    const m = (lo + hi) * 0.5;
+    if (centerHeightRatioAt(m, fovDeg, mechHeight) > ratio) lo = m;
+    else hi = m;
+  }
+  return (lo + hi) * 0.5;
+}
+
+function resolveFighterHeight(f: CameraFighterView, fixedHeight: number): number {
+  if (fixedHeight > 0) return fixedHeight;
+  let h = typeof f.height === 'number' && Number.isFinite(f.height) ? f.height : undefined;
+  if (h === undefined && typeof f.mech === 'string' && f.mech in MECH_CAMERA_HEIGHTS) h = MECH_CAMERA_HEIGHTS[f.mech];
+  if (h === undefined) h = DEFAULT_MECH_HEIGHT;
+  return THREE.MathUtils.clamp(h, 1, 3.5);
 }
 
 interface Envelope {
@@ -37,35 +199,39 @@ function advanceEnv(e: Envelope, dt: number): void {
   if (e.t >= e.dur) { e.amp = 0; e.t = 0; }
 }
 
-/** Widest comfortable aspect (16:10); below this the camera widens FOV and pulls back. */
-const WIDE_ASPECT = 1.6;
-const NARROW_SPAN = 0.7;
-const BASE_FOV = 46;
-const NARROW_FOV_ADD = 10;
-const NARROW_DIST_ADD = 0.20;
-
 /**
- * Battle camera rig: oblique top-down follow tuned for the arena scale
- * (lava r≈19–21, rectangular hw≈20–22 / hd≈12–14). It keeps the mechs readable at ~46° FOV,
- * smoothly rises with fighter altitude, pulls back on large height gaps / separations
- * (bigger pull cap for the larger stages), lowers its pitch and pulls in slightly when a
- * platform occludes the fighters, widens FOV + distance on narrow windows (aspect < 1.6),
- * leads fast movement, and adds a restrained trauma-based shake (smooth noise, decaying, plus
- * optional roll) with short punch-in / push-down envelopes for landings, slams, parries and finishers.
+ * Battle camera rig: oblique top-down follow tuned for fighter readability.
+ * Frames a neutral 16:9 exchange at ~25% fighter height (calibrated per mech height), pushes in on
+ * close combat, pulls back smoothly when separated, widens the vertical frame for aerial combos
+ * (including the projected landing point), widens FOV and adapts distance on narrow windows,
+ * lowers pitch when a platform occludes the fighters, leads fast horizontal movement, low-pass
+ * filters an optional lock-on bias, adds a restrained trauma-based shake with short punch-in /
+ * push-down / recoil envelopes, and exposes `snap(kind)` for a quick re-center after cues.
  * Purely cosmetic: never feeds back into the authoritative simulation.
  */
 export class BattleCameraRig {
   readonly center = new THREE.Vector3();
-  dist = 14.5;
-  lookY = 0.85;
+  dist = 7.35;
+  lookY = NEUTRAL_LOOK_Y;
   /** current window aspect used for FOV / distance compensation */
   aspect = 16 / 9;
-  private baseDist = 14.5;
-  private distMul = 1;
-  private occK = 0;
-
   /** 0..1 trauma accumulator; actual shake scales with trauma². */
   trauma = 0;
+  minDistance: number;
+  maxDistance: number;
+
+  private readonly framingRatio: number;
+  private readonly fixedHeight: number;
+  private baseDist = 14.5;
+  private mechHeight = DEFAULT_MECH_HEIGHT;
+  private frameHeight = -1;
+  private frameFov = -1;
+  private frameDist = 7.35;
+  private floorDist = 8.9;
+  private narrowK = 0;
+  private targetDistance = 7.35;
+  private occK = 0;
+
   private time = 0;
   private rollEnabled = true;
 
@@ -79,31 +245,47 @@ export class BattleCameraRig {
   private fallX = 0;
   private fallZ = 0;
 
+  private biasInputX = 0;
+  private biasInputZ = 0;
+  private biasX = 0;
+  private biasZ = 0;
+  private recenterT = 0;
+  private recenterDur = 0;
+
   private prevGrounded: [boolean, boolean] = [true, true];
   private airborne: [boolean, boolean] = [false, false];
   private fallSpeed: [number, number] = [0, 0];
 
-  constructor(private camera: THREE.PerspectiveCamera) {
+  private readonly fitZ = new Float64Array(8);
+  private readonly fitY = new Float64Array(8);
+
+  constructor(private camera: THREE.PerspectiveCamera, options: BattleCameraRigOptions = {}) {
     const a = camera.aspect;
     this.aspect = a > 0.1 && Number.isFinite(a) ? a : 16 / 9;
+    this.fixedHeight = typeof options.mechHeight === 'number' && Number.isFinite(options.mechHeight) && options.mechHeight > 0
+      ? THREE.MathUtils.clamp(options.mechHeight, 1, 3.5) : 0;
+    this.framingRatio = THREE.MathUtils.clamp(finiteOr(options.framingRatio, NEUTRAL_RATIO), 0.08, 0.6);
+    this.minDistance = Math.max(1, finiteOr(options.minDistance, 4));
+    this.maxDistance = Math.max(this.minDistance + 1, finiteOr(options.maxDistance, 26));
+    this.mechHeight = this.fixedHeight > 0 ? this.fixedHeight : DEFAULT_MECH_HEIGHT;
     this.applyFov();
+    this.reset();
   }
 
   /**
-   * Configure for a map bound radius. The camera frames the fighters first and only uses
-   * map size as a loose upper bound: r≈20 → base ≈ 12.5 (≈31% closer than the old 16.4),
-   * so mechs read larger on screen; separation / altitude still pull back when needed.
+   * Configure for a map bound radius. Framing is fighter-first; map size only bounds how far the
+   * camera may pull back for large stages (capped at the constructor max distance, ~26).
    */
   setMap(boundsRadius: number): void {
-    const r = Number.isFinite(boundsRadius) ? boundsRadius : 20;
+    const r = finiteOr(boundsRadius, 20);
     this.baseDist = THREE.MathUtils.clamp(8.2 + (r - 12) * 0.54, 8.8, 17.2);
     this.reset();
   }
 
   /**
-   * Set the viewport aspect (main.ts onResize). Expands FOV from 46° up to 56° and pulls the
-   * camera back up to +20% as the window narrows below 1.6:1 (capped, never unbounded). If
-   * main.ts never calls this, update() detects `camera.aspect` changes as a fallback.
+   * Set the viewport aspect (main.ts onResize). Expands FOV from 46° up to 56° and adapts the
+   * framing distance as the window narrows below 1.6:1 (capped, never unbounded). If main.ts
+   * never calls this, update() detects `camera.aspect` changes as a fallback.
    */
   setAspect(aspect: number): void {
     if (!(aspect > 0.1) || !Number.isFinite(aspect)) return;
@@ -113,13 +295,20 @@ export class BattleCameraRig {
   }
 
   private applyFov(): void {
-    const narrowK = THREE.MathUtils.clamp((WIDE_ASPECT - this.aspect) / NARROW_SPAN, 0, 1);
-    this.distMul = 1 + narrowK * NARROW_DIST_ADD;
-    const fov = BASE_FOV + narrowK * NARROW_FOV_ADD;
+    this.narrowK = THREE.MathUtils.clamp((WIDE_ASPECT - this.aspect) / NARROW_SPAN, 0, 1);
+    const fov = BASE_FOV + this.narrowK * NARROW_FOV_ADD;
     if (Math.abs(this.camera.fov - fov) > 0.01) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
+  }
+
+  private ensureFraming(height: number, fov: number): void {
+    if (Math.abs(height - this.frameHeight) < 0.002 && Math.abs(fov - this.frameFov) < 0.01) return;
+    this.frameHeight = height;
+    this.frameFov = fov;
+    this.frameDist = solveNeutralDistance(fov, height, this.framingRatio);
+    this.floorDist = solveNeutralDistance(fov, height, NARROW_MIN_RATIO);
   }
 
   /** Toggle cinematic camera roll (settings: 镜头旋转). */
@@ -128,9 +317,12 @@ export class BattleCameraRig {
   }
 
   reset(): void {
+    this.ensureFraming(this.mechHeight, this.camera.fov);
     this.center.set(0, 0, 0);
-    this.dist = this.baseDist * this.distMul;
-    this.lookY = 0.85;
+    const d0 = THREE.MathUtils.clamp(this.frameDist * (1 + this.narrowK * NARROW_DIST_ADD), this.minDistance, this.maxDistance);
+    this.dist = d0;
+    this.targetDistance = d0;
+    this.lookY = NEUTRAL_LOOK_Y;
     this.occK = 0;
     this.trauma = 0;
     this.punch = emptyEnv();
@@ -139,6 +331,12 @@ export class BattleCameraRig {
     this.windupK = 0;
     this.focus = emptyEnv();
     this.fallK = 0;
+    this.biasInputX = 0;
+    this.biasInputZ = 0;
+    this.biasX = 0;
+    this.biasZ = 0;
+    this.recenterT = 0;
+    this.recenterDur = 0;
     this.prevGrounded[0] = this.prevGrounded[1] = true;
     this.airborne[0] = this.airborne[1] = false;
     this.fallSpeed[0] = this.fallSpeed[1] = 0;
@@ -150,7 +348,7 @@ export class BattleCameraRig {
    * explosion/landing 0.22–0.38, finisher/KO 0.35–0.55.
    */
   addShake(magnitude: number): void {
-    if (magnitude <= 0.001) return;
+    if (!(magnitude > 0.001)) return;
     const gain = THREE.MathUtils.clamp(magnitude * 0.42, 0.04, 0.55);
     this.trauma = Math.min(1, this.trauma + gain);
   }
@@ -193,8 +391,114 @@ export class BattleCameraRig {
     this.focus.dur = Math.max(0.15, dur);
   }
 
+  /** Low-pass target for the lock-on bias (unit-disc clamped; smoothed inside update). */
+  setLockBias(x: number, z: number): void {
+    let bx = finiteOr(x, 0);
+    let bz = finiteOr(z, 0);
+    const m = Math.hypot(bx, bz);
+    if (m > 1) { bx /= m; bz /= m; }
+    this.biasInputX = bx;
+    this.biasInputZ = bz;
+  }
+
+  private beginRecenter(dur: number): void {
+    this.recenterT = 0;
+    this.recenterDur = THREE.MathUtils.clamp(finiteOr(dur, RECENTER_DUR), 0.2, 0.35);
+    this.focus.amp = 0;
+  }
+
+  /**
+   * Re-center quickly (~0.25–0.35 s) after a cue, cancelling pan bias and adding a light
+   * kind-specific accent while keeping the existing punch/push envelopes untouched.
+   */
+  snap(kind: CameraCueKind = 'ko', power = 1, dur = RECENTER_DUR): void {
+    this.beginRecenter(dur);
+    const p = Math.max(0, finiteOr(power, 1));
+    if (p <= 0) return;
+    switch (kind) {
+      case 'parry':
+        this.punchIn(Math.min(0.1, 0.08 * p), 0.28);
+        break;
+      case 'slam':
+        this.pushDown(Math.min(1, 0.55 * p), 0.32);
+        this.punchIn(Math.min(0.08, 0.05 * p), 0.28);
+        break;
+      case 'finisher':
+        this.punchIn(Math.min(0.12, 0.065 * p), 0.3);
+        break;
+      case 'ko':
+        this.punchIn(Math.min(0.12, 0.11 * p), 0.3);
+        break;
+      case 'explode':
+        this.punchIn(Math.min(0.09, 0.045 * p), 0.28);
+        break;
+    }
+  }
+
+  /** Re-center without any extra kick (clears pan bias). */
+  snapBack(dur = RECENTER_DUR): void {
+    this.beginRecenter(dur);
+  }
+
+  getDebugState(): CameraDebugState {
+    this.ensureFraming(this.mechHeight, this.camera.fov);
+    return {
+      distance: this.dist,
+      targetDistance: this.targetDistance,
+      heightRatio: projectedFighterHeightRatio(this.camera, { x: this.center.x, y: 0, z: this.center.z }, this.mechHeight),
+      fov: this.camera.fov,
+      biasX: this.biasX,
+      biasZ: this.biasZ,
+      targetY: this.lookY,
+      aspect: this.aspect,
+    };
+  }
+
+  /** Project a fighter's predicted landing point into the frame scratch buffers; returns landing x or NaN. */
+  private pushLanding(f: CameraFighterView, cz: number, idx: number): number {
+    if (!(f.y > LANDING_MIN_Y)) return NaN;
+    const vy = finiteOr(f.vy, 0);
+    const t = Math.min(
+      LANDING_LOOKAHEAD,
+      (Math.max(0, vy) + Math.sqrt(Math.max(0, vy * vy + 2 * LANDING_GRAVITY * f.y))) / LANDING_GRAVITY,
+    );
+    let dx = finiteOr(f.vx, 0) * t;
+    let dz = finiteOr(f.vz, 0) * t;
+    const dl = Math.hypot(dx, dz);
+    if (dl > LANDING_DRIFT_MAX) {
+      const k = LANDING_DRIFT_MAX / dl;
+      dx *= k;
+      dz *= k;
+    }
+    this.fitZ[idx] = f.z + dz - cz;
+    this.fitY[idx] = 0;
+    return f.x + dx;
+  }
+
+  private fitsInFrame(d: number, lookY: number, fov: number, count: number): boolean {
+    for (let i = 0; i < count; i++) {
+      const n = neutralNdcY(d, lookY, fov, this.fitZ[i], this.fitY[i]);
+      if (!(n >= -FRAME_MARGIN && n <= FRAME_MARGIN)) return false;
+    }
+    return true;
+  }
+
+  private fitVertical(base: number, lookY: number, fov: number, count: number): number {
+    if (this.fitsInFrame(base, lookY, fov, count)) return base;
+    if (!this.fitsInFrame(this.maxDistance, lookY, fov, count)) return this.maxDistance;
+    let lo = base;
+    let hi = this.maxDistance;
+    for (let i = 0; i < 14; i++) {
+      const m = (lo + hi) * 0.5;
+      if (this.fitsInFrame(m, lookY, fov, count)) hi = m;
+      else lo = m;
+    }
+    return hi;
+  }
+
   update(dt: number, a: CameraFighterView, b: CameraFighterView, platforms: Collider3D[], _legacyShake = 0): void {
-    this.time += dt;
+    const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0;
+    this.time += step;
 
     // fallback aspect sync: if the host only mutates camera.aspect on resize, adopt it here
     const camAspect = this.camera.aspect;
@@ -234,7 +538,7 @@ export class BattleCameraRig {
         break;
       }
     }
-    this.fallK += ((fallingAtk ? 1 : 0) - this.fallK) * Math.min(1, dt * 5);
+    this.fallK += ((fallingAtk ? 1 : 0) - this.fallK) * Math.min(1, step * 5);
     // attack / skill windup: slight push-in so the startup pose and weapon direction read clearly
     let windup = 0;
     for (const f of views) {
@@ -242,15 +546,25 @@ export class BattleCameraRig {
         windup = Math.max(windup, 1 - (f.stateT ?? 0) / 0.22);
       }
     }
-    this.windupK += ((windup > 0 ? windup : 0) - this.windupK) * Math.min(1, dt * 9);
-    advanceEnv(this.punch, dt);
-    advanceEnv(this.slam, dt);
-    advanceEnv(this.recoilEnv, dt);
-    advanceEnv(this.focus, dt);
+    this.windupK += ((windup > 0 ? windup : 0) - this.windupK) * Math.min(1, step * 9);
+    advanceEnv(this.punch, step);
+    advanceEnv(this.slam, step);
+    advanceEnv(this.recoilEnv, step);
+    advanceEnv(this.focus, step);
     const punchK = this.punch.amp * envValue(this.punch);
     const slamK = this.slam.amp * envValue(this.slam);
     const recoilK = this.recoilEnv.amp * envValue(this.recoilEnv);
     const focusK = this.focus.amp * envValue(this.focus);
+
+    // ---- framing calibration for the current mech height / FOV ----
+    const ha = resolveFighterHeight(a, this.fixedHeight);
+    const hb = resolveFighterHeight(b, this.fixedHeight);
+    this.mechHeight = THREE.MathUtils.clamp((ha + hb) * 0.5, 1, 3.5);
+    const fov = this.camera.fov;
+    this.ensureFraming(this.mechHeight, fov);
+    const frameDist = this.frameDist;
+    const floorDist = this.floorDist;
+    const narrowK = this.narrowK;
 
     const cx = (a.x + b.x) * 0.5;
     const cz = (a.z + b.z) * 0.5;
@@ -269,27 +583,76 @@ export class BattleCameraRig {
     leadX *= leadK;
     leadZ *= leadK;
 
-    // dynamic pull-back: base (map scale × narrow-window compensation) + separation / altitude / gap
-    const base = this.baseDist * this.distMul;
-    const maxPull = Math.max(10, this.baseDist * 0.8);
-    const rawPull = sep * 0.34 + Math.max(0, maxY - 0.4) * 0.30 + gap * 0.42;
-    const targetDist = THREE.MathUtils.clamp(base + rawPull, base, base + maxPull);
-    // fast recovery (≈0.5 s) back to the fighter-first framing once the fighters close in again
-    this.dist += (targetDist - this.dist) * Math.min(1, dt * 4.2);
-    const k = Math.min(1, dt * 5);
+    // ---- target distance: neutral framing scaled by separation / close push / altitude ----
+    let sepF: number;
+    if (sep < CLOSE_SEP) {
+      const t = THREE.MathUtils.clamp((CLOSE_SEP - sep) / CLOSE_PUSH_SPAN, 0, 1);
+      sepF = 1 - (1 - CLOSE_PUSH_DEPTH) * smooth01(t);
+    } else {
+      sepF = Math.min(SEP_PULL_MAX, 1 + (sep - CLOSE_SEP) * SEP_PULL_RATE);
+    }
+    const airK = smooth01((maxY - AIR_FRAME_START) / (AIR_FRAME_FULL - AIR_FRAME_START));
+    const gapF = 1 + Math.min(GAP_PULL_MAX, gap * GAP_PULL_RATE);
+    let targetDist = frameDist * sepF * gapF * (1 + airK * AIR_PULL) * (1 + narrowK * NARROW_DIST_ADD);
+
+    // vertical frame points: both fighters (feet + head) plus projected landing points
+    let fitN = 0;
+    this.fitZ[fitN] = a.z - cz; this.fitY[fitN] = a.y; fitN++;
+    this.fitZ[fitN] = a.z - cz; this.fitY[fitN] = a.y + ha; fitN++;
+    this.fitZ[fitN] = b.z - cz; this.fitY[fitN] = b.y; fitN++;
+    this.fitZ[fitN] = b.z - cz; this.fitY[fitN] = b.y + hb; fitN++;
+    let minX = Math.min(a.x, b.x);
+    let maxX = Math.max(a.x, b.x);
+    const landAx = this.pushLanding(a, cz, fitN);
+    if (Number.isFinite(landAx)) { fitN++; if (landAx < minX) minX = landAx; if (landAx > maxX) maxX = landAx; }
+    const landBx = this.pushLanding(b, cz, fitN);
+    if (Number.isFinite(landBx)) { fitN++; if (landBx < minX) minX = landBx; if (landBx > maxX) maxX = landBx; }
+
+    // horizontal safe framing (lets narrow windows pull back, clamped to the narrow floor framing)
+    const halfTanH = Math.tan(fov * DEG * 0.5) * this.aspect;
+    const needHalfW = (maxX - minX) * 0.5 * FIT_SPAN + FIT_PAD;
+    const fitX = needHalfW / Math.max(0.05, halfTanH * FIT_DEPTH_K);
+    targetDist = Math.max(targetDist, Math.min(fitX, narrowK > 0 ? floorDist : this.maxDistance));
+    targetDist = THREE.MathUtils.clamp(targetDist, this.minDistance, this.maxDistance);
+
+    const targetLookY = NEUTRAL_LOOK_Y + Math.max(0, avgY) * 0.72 + gap * 0.15;
+    targetDist = THREE.MathUtils.clamp(this.fitVertical(targetDist, targetLookY, fov, fitN), this.minDistance, this.maxDistance);
+    this.targetDistance = targetDist;
+
+    // ---- smoothing (faster while a cue snap is recentering) ----
+    const recentering = this.recenterT < this.recenterDur;
+    if (recentering) this.recenterT += step;
+    const recenterK = recentering ? Math.max(0, 1 - this.recenterT / this.recenterDur) : 1;
+    const centerRate = recentering ? RECENTER_RATE : CENTER_RATE;
+    const distRate = recentering ? RECENTER_RATE : DIST_RATE;
+    const lookRate = recentering ? RECENTER_RATE : LOOK_TARGET_RATE;
+
+    this.dist = THREE.MathUtils.clamp(
+      damp(this.dist, targetDist, distRate, step),
+      this.minDistance,
+      this.maxDistance,
+    );
+
+    // lock-on bias low-pass: convex combination of unit-disc inputs stays within magnitude 1
+    const biasK = 1 - Math.exp(-BIAS_RATE * step);
+    this.biasX += (this.biasInputX - this.biasX) * biasK;
+    this.biasZ += (this.biasInputZ - this.biasZ) * biasK;
+
     if (this.fallK > 0.01) {
       leadX += (this.fallX - cx) * 0.16 * this.fallK;
       leadZ += (this.fallZ - cz) * 0.16 * this.fallK;
     }
-    if (focusK > 0.01) {
-      leadX += (this.focusTarget.x - cx) * 0.24 * focusK;
-      leadZ += (this.focusTarget.z - cz) * 0.24 * focusK;
+    const focusFade = focusK > 0.01 ? focusK * recenterK : 0;
+    if (focusFade > 0.01) {
+      leadX += (this.focusTarget.x - cx) * 0.24 * focusFade;
+      leadZ += (this.focusTarget.z - cz) * 0.24 * focusFade;
     }
-    this.center.x += (cx * 0.8 + leadX - this.center.x) * k;
-    this.center.z += (cz * 0.8 + leadZ - this.center.z) * k;
+    const targetCx = cx + leadX + this.biasX * LOCK_BIAS_SHIFT;
+    const targetCz = cz + leadZ + this.biasZ * LOCK_BIAS_SHIFT;
+    this.center.x = damp(this.center.x, targetCx, centerRate, step);
+    this.center.z = damp(this.center.z, targetCz, centerRate, step);
 
-    const targetLookY = 0.85 + Math.max(0, avgY) * 0.72 + gap * 0.15;
-    this.lookY += (targetLookY - this.lookY) * Math.min(1, dt * 4.2);
+    this.lookY = damp(this.lookY, targetLookY, lookRate, step);
 
     // occlusion: a low/mid solid platform hangs between the raised camera and the fighters → lower pitch.
     // High perches (crown ~7u) are still visible from the raised camera, so they must not sink it
@@ -301,7 +664,7 @@ export class BattleCameraRig {
       if (dh < 1.1 || dh > 5.2) continue;
       if (Math.abs(this.center.x - c.curX) < c.hw + 1.35 && Math.abs(this.center.z - c.curZ) < c.hd + 1.35) { occ = 1; break; }
     }
-    this.occK += (occ - this.occK) * Math.min(1, dt * 3.5);
+    this.occK += (occ - this.occK) * Math.min(1, step * 3.5);
 
     // bigger height gap → steeper pitch; slam → momentary downward push; occlusion → lower pitch & pull in
     const yF = THREE.MathUtils.lerp(0.68, 0.3, this.occK) + Math.min(0.16, gap * 0.034) - slamK * 0.11;
@@ -315,7 +678,7 @@ export class BattleCameraRig {
 
     // ---- trauma shake: smooth layered noise, camera offsets only ----
     if (this.trauma > 0.0005) {
-      this.trauma = Math.max(0, this.trauma - dt * 1.5);
+      this.trauma = Math.max(0, this.trauma - step * 1.5);
     }
     const tr = this.trauma * this.trauma;
     if (tr > 0.00002) {

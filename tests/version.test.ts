@@ -6,7 +6,7 @@ import {
 
 describe('Version', () => {
   it('builds a stable build tag from version parts', () => {
-    expect(APP_VERSION).toBe('2.1.0');
+    expect(APP_VERSION).toBe('2.2.0');
     expect(RULESET_SIGNATURE).toBe(`sim3-rules1-maps1-mechs1`);
     expect(BUILD_TAG).toBe(`${APP_VERSION}+${RULESET_SIGNATURE}`);
     expect(REPLAY_PROTOCOL_VERSION).toBe(2);
