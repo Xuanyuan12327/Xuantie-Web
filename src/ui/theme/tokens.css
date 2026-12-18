@@ -81,10 +81,10 @@
 
   /* ---------- 字体：东方神话碑铭 × 硬核科幻几何 × 清晰现代正文 ---------- */
   --font-myth: "NotoSerifSCBundled", "ZCOOL XiaoWei", "Noto Serif SC", "Songti SC", "STSong", "KaiTi", serif;
-  --font-tech: "Orbitron", "Rajdhani", "Bahnschrift", "DIN Alternate", "Segoe UI", sans-serif;
+  --font-tech: "NotoSansSCBundled", "Bahnschrift", "DIN Alternate", "Segoe UI", sans-serif;
   --font-cn: "NotoSansSCBundled", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-display: var(--font-myth);
-  --font-pixel: "Rajdhani", "Bahnschrift", "FusionPixel", ui-monospace, monospace;
+  --font-pixel: "FusionPixel", "NotoSansSCBundled", ui-monospace, monospace;
   --font-num: var(--font-tech);
 
   /* ---------- 间距 / 圆角 ---------- */

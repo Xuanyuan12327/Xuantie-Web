@@ -478,7 +478,7 @@ async function main() {
     // with combat state; the layout baseline only pins structural panels so it stays deterministic.
     // 名称 / 标签的 x 会随像素字体 swap 的字宽变化（CI 软渲染下字体加载时序不稳定），
     // 结构几何由面板容器、血条、技能坞等节点保证，文本叶子节点不纳入基线。
-    const BASELINE_VOLATILE = /^(p[12]-(en|prop|ad|od|hp-text|name|tag)|hud-timer|announcer|combo|feed|.*-feed)$/;
+    const BASELINE_VOLATILE = /^(p[12]-(en|prop|ad|od|hp-text|name|tag)|hud-timer(-label)?|announcer|combo|feed|.*-feed)$/;
     const baselineLayouts = layouts.map((l) => ({
       W: l.W, H: l.H,
       panels: l.panels.filter((p) => !BASELINE_VOLATILE.test(p.id)).map((p) => ({ id: p.id, x: p.x, y: p.y, w: p.w, h: p.h })),
@@ -490,17 +490,22 @@ async function main() {
       console.log('layout baseline written:', baselinePath);
     } else {
       const base = JSON.parse(readFileSync(baselinePath, 'utf8'));
-      let diffs = 0;
+      const diffItems = [];
       for (const l of baselineLayouts) {
         const b = base.find((x) => x.W === l.W && x.H === l.H);
         if (!b) continue;
         for (const p of l.panels) {
           const bp = b.panels.find((x) => x.id === p.id);
           if (!bp) continue;
-          if (['x', 'y', 'w', 'h'].some((k) => Math.abs(bp[k] - p[k]) > 3)) diffs++;
+          if (['x', 'y', 'w', 'h'].some((k) => Math.abs(bp[k] - p[k]) > 3)) {
+            diffItems.push({ res: `${l.W}x${l.H}`, id: p.id, base: bp, got: p });
+          }
         }
       }
-      check('layout matches committed baseline (±3px)', diffs === 0, { diffs });
+      check('layout matches committed baseline (±3px)', diffItems.length === 0, {
+        diffs: diffItems.length,
+        items: diffItems.slice(0, 10),
+      });
     }
   } finally {
     if (s) await s.close();

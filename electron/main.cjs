@@ -71,7 +71,7 @@ ipcMain.handle('desktop:setBorderless', (_ev, borderless) => {
 
 let currentFpsCap = 60;
 ipcMain.handle('desktop:setFpsCap', (_ev, fps) => {
-  // Pitfall #3 fix: never rely on non-functional webContents.setFrameRate() on visible windows;
+  // Pitfall #3 fix: never rely on Electron offscreen frame-rate throttling on visible windows;
   // store normalized cap and let renderer RenderPipeline pace rAF frames precisely.
   const clean = Math.max(0, Math.min(240, Math.round(Number(fps) || 0)));
   currentFpsCap = clean;

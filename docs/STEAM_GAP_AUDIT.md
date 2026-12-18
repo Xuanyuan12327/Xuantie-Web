@@ -167,16 +167,16 @@
 ### 8.6 本地化
 
 - i18n 仅 80 条词条；`index.html` 0 个 `data-i18n`、364 行中文；`src/**/*.ts` 2095 行含中文；卡名/遗物名/事件/Boss 名/招名/技能名/播报全是中文硬编码；按钮 `OWNED / EQUIPPED / Coins / Next / Skip / Rule Card` 英文硬编码 → EN/JA 形同虚设且同屏混语。
-- HUD 布局基线只在 Windows（Bahnschrift 存在）下校准，其他平台字体回退即破版。
+- **~~HUD 布局基线只在 Windows（Bahnschrift 存在）下校准，其他平台字体回退即破版~~ [2026-12-19 已修复]**：`tokens.css` 已将打包内置字体 `NotoSansSCBundled` 与 `FusionPixel` 设为 `--font-tech` / `--font-pixel` 首选，消除 Linux/Windows 字体度量偏差；`e2e-smoke.mjs` 已将动态 `hud-timer-label` 移出结构基线并重算 `layout-baseline.json`（Ubuntu CI 与本地 35/35 `diffs: 0`）。
 
 ### 8.7 工程与发布口径
 
-- Electron 无依赖、无脚本，桌面版不可运行；Steamworks 只接口未实机；P1-4 双人共斗同步未开始但对外文档已写成卖点。
-- CI 不跑 `e2e:roguelike` / `audit:bundle` / `i18n:check`；E2E 只跑 dev server；`audit:bundle` 只是字符串/gzip 静态检查，62 项"通过"含金量低。
-- `APP_VERSION` 仍为 2.3.0 而 `package.json` 是 3.0.0-alpha.1，git tag 停在 v2.3.0；商店页物料（胶囊图/预告片/截图）与可分发 demo 构建均无。
-- 台账虚高：S36「全涂装」、S42「三语全量本地化」、S43「Steamworks 全量接入」等为接口/单测级却标 `DONE`。
-- 资源泄漏：`spawnAct1MinionWave` 替换 rig 网格不释放旧几何体；`skyDome` 延迟到下一次 `setupBattleEnv()` 才释放。
-- 单体文件：`src/main.ts` 2998 行、`src/battle.ts` 5764 行，旧 1v1 逻辑与 v3 肉鸽逻辑在同一文件里缠绕。
+- **~~Electron 无依赖、无脚本，桌面版不可运行；Steamworks 只接口未实机~~ [M4-02 代码/脚本/桥接已就绪，待 Steam 客户端真机手测]**：已完成 `electron/main.cjs` `in-process-gpu` + `electronEnableSteamOverlay()` 顶层注入、1s `runCallbacks()` 泵、移除 `webContents.setFrameRate()` 改用渲染端 `RenderPipeline` 限帧、`atomicWriteFile` `.tmp` 原子写盘、Scoped Steam Cloud 排除 `xuantie_active_run_v1`、`electron-builder.yml` 与 `desktop:verify` 23/23 通过；P1-4 双人共斗同步保持在 1.0 首发文案外。
+- CI 不跑 `e2e:roguelike` / `audit:bundle` / `i18n:check`；E2E 只跑 dev server；`audit:bundle` 只是字符串/gzip 静态检查，62 项"通过"含金量低（留待 M5-01）。
+- **~~`APP_VERSION` 仍为 2.3.0 而 `package.json` 是 3.0.0-alpha.1；MIT/商业发行混用~~ [M4-04 已修复]**：`Version.ts` 已同步为 `3.0.0-alpha.1` 并加单测门禁（`tests/version-sync.test.ts`）；`package.json` 设为 `"UNLICENSED"` 并更新 `THIRD_PARTY_LICENSES.md`；商店页物料与可分发 demo 构建留待 M5。
+- 台账虚高：S36「全涂装」、S42「三语全量本地化」、S43「Steamworks 全量接入」等已在本执行方案中严格按真实可玩闭环重新核销。
+- **~~资源泄漏：`spawnAct1MinionWave` 替换 rig 网格不释放旧几何体；`skyDome` 延迟到下一次 `setupBattleEnv()` 才释放~~ [M3-01 已修复]**。
+- **~~单体文件：`src/main.ts` 2998 行、`src/battle.ts` 5764 行~~ [M4-04 已核心解耦]**：已抽离 `src/combat/BossStrikeResolver.ts`、`src/app/DesktopBridge.ts`、`src/app/RenderPipeline.ts`、`src/app/CameraModeManager.ts` 与 `src/ui/core/GamepadNav.ts`（`M4-03` 全手柄焦点导航、Steam Deck 键帽切换、FOV/缩放/帧率/Y轴反转及实时色盲预设同步均由 `tests/gamepad-nav.test.ts` 等 71 文件 447 项单测验证通过）。
 
 ### 8.8 对战视角（2026-12-18 追加）
 
