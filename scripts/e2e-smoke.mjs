@@ -189,6 +189,7 @@ async function launchChrome(w, h) {
   const chrome = findChrome();
   const profile = join(os.tmpdir(), `xuantie-e2e-profile-${Date.now()}`);
   mkdirSync(profile, { recursive: true });
+  let stderrBuf = '';
   const proc = spawn(chrome, [
     '--headless=new',
     `--remote-debugging-port=${DBG_PORT}`,
@@ -198,6 +199,7 @@ async function launchChrome(w, h) {
     '--mute-audio',
     '--no-first-run',
     '--no-default-browser-check',
+    '--disable-gpu-sandbox',
     '--disable-background-timer-throttling',
     '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows',
@@ -205,17 +207,24 @@ async function launchChrome(w, h) {
     '--enable-unsafe-swiftshader',
     ...(process.platform === 'linux' ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
     'about:blank',
-  ], { stdio: 'ignore' });
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  proc.stderr?.on('data', (chunk) => {
+    stderrBuf = (stderrBuf + String(chunk)).slice(-1200);
+  });
   let page = null;
-  for (let i = 0; i < 100; i++) {
-    await sleep(150);
+  for (let i = 0; i < 160; i++) {
+    await sleep(250);
+    if (proc.exitCode !== null) break;
     try {
       const j = await (await fetch(`http://127.0.0.1:${DBG_PORT}/json/list`)).json();
-      page = j.find((t) => t.type === 'page');
+      page = j.find((t) => t.type === 'page' && t.webSocketDebuggerUrl) || j.find((t) => t.webSocketDebuggerUrl) || null;
       if (page) break;
     } catch { /* starting */ }
   }
-  if (!page) { proc.kill(); throw new Error('Chrome did not expose a debugging target'); }
+  if (!page) {
+    try { proc.kill(); } catch { /* ignore */ }
+    throw new Error(`Chrome did not expose a debugging target (exit=${proc.exitCode}): ${stderrBuf}`);
+  }
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
   const s = new Cdp(ws, proc);
