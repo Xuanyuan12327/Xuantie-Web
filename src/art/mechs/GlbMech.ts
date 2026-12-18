@@ -19,6 +19,7 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MECH_ORDER, type MechId } from '../../config';
 import { publicUrl } from '../../assetUrl';
@@ -95,7 +96,17 @@ interface MechTemplate {
 const GROUP_RE = /^(J_|D_)/;
 const assets = new Map<MechId, THREE.Object3D>();
 const templates = new Map<MechId, MechTemplate | null>();
+const inflightLoads = new Map<MechId, Promise<boolean>>();
 let preloadPromise: Promise<void> | null = null;
+let prefetchPromise: Promise<void> | null = null;
+
+function createMechLoader(): GLTFLoader {
+  const loader = new GLTFLoader();
+  try {
+    loader.setMeshoptDecoder(MeshoptDecoder);
+  } catch { /* ignore in constrained environments */ }
+  return loader;
+}
 
 // ----------------------------------------------------------------------------
 // loading
@@ -109,7 +120,7 @@ function registerAsset(id: MechId, scene: THREE.Object3D): void {
 /** Parse a GLB ArrayBuffer for one mech (used by preload and by node-side tests). */
 export function parseMechGlb(id: MechId, data: ArrayBuffer): Promise<boolean> {
   return new Promise((resolve) => {
-    new GLTFLoader().parse(
+    createMechLoader().parse(
       data,
       '',
       (gltf) => {
@@ -124,21 +135,52 @@ export function parseMechGlb(id: MechId, data: ArrayBuffer): Promise<boolean> {
   });
 }
 
-/** Fetch all four mech GLBs in parallel. Never rejects — failures fall back to procedural mechs. */
-export function preloadMechAssets(): Promise<void> {
+/** Lazy-load a single mech GLB with in-flight promise deduplication. */
+export function loadMechAsset(id: MechId, onLoaded?: (id: MechId) => void): Promise<boolean> {
+  if (assets.has(id)) return Promise.resolve(true);
+  const existing = inflightLoads.get(id);
+  if (existing) return existing;
+  const loader = createMechLoader();
+  const p = loader.loadAsync(publicUrl(`/art/mechs/mech_${id}.glb`))
+    .then((gltf) => {
+      registerAsset(id, gltf.scene);
+      onLoaded?.(id);
+      return true;
+    })
+    .catch((err) => {
+      console.warn(`[glb-mech] 无法加载 mech_${id}.glb，回退程序化模型`, err);
+      return false;
+    })
+    .finally(() => {
+      inflightLoads.delete(id);
+    });
+  inflightLoads.set(id, p);
+  return p;
+}
+
+/**
+ * First-screen lazy preload (S11): awaits ONLY `priorityId` (default `'blade'`, ~1.0MB)
+ * instead of blocking startup on all 7 GLBs (6.9MB).
+ */
+export function preloadMechAssets(priorityId: MechId = 'blade'): Promise<void> {
+  if (assets.has(priorityId)) return Promise.resolve();
   if (preloadPromise) return preloadPromise;
-  preloadPromise = (async () => {
-    const loader = new GLTFLoader();
-    await Promise.all(MECH_ORDER.map(async (id) => {
-      try {
-        const gltf = await loader.loadAsync(publicUrl(`/art/mechs/mech_${id}.glb`));
-        registerAsset(id, gltf.scene);
-      } catch (err) {
-        console.warn(`[glb-mech] 无法加载 mech_${id}.glb，回退程序化模型`, err);
-      }
-    }));
-  })();
+  preloadPromise = loadMechAsset(priorityId).then(() => {});
   return preloadPromise;
+}
+
+/** Asynchronously prefetch the remaining mechs in the background without blocking boot. */
+export function prefetchRemainingMechs(excludeId?: MechId, onEachLoaded?: (id: MechId) => void): Promise<void> {
+  if (prefetchPromise) return prefetchPromise;
+  const rest = MECH_ORDER.filter((id) => id !== excludeId && !assets.has(id));
+  if (rest.length === 0) return Promise.resolve();
+  prefetchPromise = Promise.all(rest.map((id) => loadMechAsset(id, onEachLoaded))).then(() => {});
+  return prefetchPromise;
+}
+
+/** Legacy eager preload of all mechs (for diagnostics or pre-warm tests). */
+export function preloadAllMechAssets(): Promise<void> {
+  return Promise.all(MECH_ORDER.map((id) => loadMechAsset(id))).then(() => {});
 }
 
 export function hasMechAsset(id: MechId): boolean {
@@ -149,7 +191,9 @@ export function hasMechAsset(id: MechId): boolean {
 export function resetMechAssets(): void {
   assets.clear();
   templates.clear();
+  inflightLoads.clear();
   preloadPromise = null;
+  prefetchPromise = null;
 }
 
 // ----------------------------------------------------------------------------

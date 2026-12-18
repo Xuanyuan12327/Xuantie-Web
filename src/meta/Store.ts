@@ -1,6 +1,19 @@
 import { MECH_ORDER, MAP_ORDER, MECHS, MAPS, type MechId, type MapId } from '../config';
 import { pveRewardSummary } from '../pve/Pve';
 import { storage } from '../io/Storage';
+import {
+  buyArmoryItem,
+  computeCodexCompletion,
+  createDefaultArmoryProfile,
+  PREMIUM_PASS_ENABLED,
+  unlockHonorMilestone,
+  upgradeMercyTalent,
+  type ArmoryProfileState,
+  type CodexProgressSummary,
+  type MercyTalentId,
+} from './ArmoryMeta';
+
+export { PREMIUM_PASS_ENABLED };
 
 export type ModeTag = 'single' | 'host' | 'guest' | 'training' | 'pve' | 'replay' | 'ugc' | 'sandbox';
 
@@ -212,6 +225,7 @@ export interface Profile {
   dailyKey: string;
   weeklyKey: string;
   tasks: TaskState[];
+  armory: ArmoryProfileState;
 }
 
 export interface MatchRewards {
@@ -243,6 +257,7 @@ function blankProfile(): Profile {
     titles: ['t_rookie'], avatars: ['core'], plates: ['standard'],
     equip: { title: 't_rookie', avatar: 'core', plate: 'standard' },
     tutorial: false, seasonClaims: [], dailyKey: '', weeklyKey: '', tasks: [],
+    armory: createDefaultArmoryProfile(),
   };
 }
 
@@ -314,6 +329,24 @@ export class MetaStore {
           p.tasks = Array.isArray(s.tasks)
             ? s.tasks.filter(t => t && typeof t.id === 'string').map(t => ({ id: t.id, prog: num(t.prog, 0), claimed: !!t.claimed }))
             : [];
+          if (s.armory && typeof s.armory === 'object') {
+            const defArmory = createDefaultArmoryProfile();
+            const rawA = s.armory as Partial<ArmoryProfileState>;
+            p.armory = {
+              talents: {
+                emergency_armor: num(rawA.talents?.emergency_armor, 0),
+                intermission_discount: num(rawA.talents?.intermission_discount, 0),
+                revive_charge: num(rawA.talents?.revive_charge, 0),
+              },
+              ownedArmoryIds: Array.isArray(rawA.ownedArmoryIds) ? rawA.ownedArmoryIds.filter((x): x is string => typeof x === 'string') : defArmory.ownedArmoryIds,
+              equippedHangar: typeof rawA.equippedHangar === 'string' ? rawA.equippedHangar : defArmory.equippedHangar,
+              unlockedHonors: Array.isArray(rawA.unlockedHonors) ? rawA.unlockedHonors.filter((x): x is string => typeof x === 'string') : [],
+              codexBosses: Array.isArray(rawA.codexBosses) ? rawA.codexBosses.filter((x): x is string => typeof x === 'string') : [],
+              codexCards: Array.isArray(rawA.codexCards) ? rawA.codexCards.filter((x): x is string => typeof x === 'string') : [],
+              codexRelics: Array.isArray(rawA.codexRelics) ? rawA.codexRelics.filter((x): x is string => typeof x === 'string') : [],
+              codexEndings: Array.isArray(rawA.codexEndings) ? rawA.codexEndings.filter((x): x is 'normal' | 'true' => x === 'normal' || x === 'true') : [],
+            };
+          }
           this.profile = p;
         }
       }
@@ -350,6 +383,48 @@ export class MetaStore {
 
   get level(): LevelInfo { return levelInfo(this.profile.xp); }
   get season(): SeasonInfo { return seasonInfo(this.profile.seasonXp); }
+
+  upgradeTalent(talentId: MercyTalentId): boolean {
+    const res = upgradeMercyTalent(this.profile.armory, this.profile.coins, talentId);
+    if (!res.ok) return false;
+    this.profile.coins = res.newCoins;
+    this.save();
+    return true;
+  }
+
+  buyArmory(itemId: string): boolean {
+    const res = buyArmoryItem(this.profile.armory, this.profile.coins, itemId);
+    if (!res.ok) return false;
+    this.profile.coins = res.newCoins;
+    this.save();
+    return true;
+  }
+
+  unlockHonor(honorId: string): boolean {
+    const ok = unlockHonorMilestone(this.profile.armory, honorId);
+    if (ok) this.save();
+    return ok;
+  }
+
+  recordCodexEntry(kind: 'boss' | 'card' | 'relic' | 'ending', id: string): void {
+    const a = this.profile.armory;
+    const arr =
+      kind === 'boss'
+        ? a.codexBosses
+        : kind === 'card'
+          ? a.codexCards
+          : kind === 'relic'
+            ? a.codexRelics
+            : a.codexEndings;
+    if (!arr.includes(id as never)) {
+      (arr as string[]).push(id);
+      this.save();
+    }
+  }
+
+  getCodexProgress(): CodexProgressSummary {
+    return computeCodexCompletion(this.profile.armory);
+  }
 
   setName(name: string): void {
     const n = name.trim().slice(0, 16);

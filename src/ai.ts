@@ -148,6 +148,7 @@ export function updateAI(
   time: number,
   dt: number,
   aoes: { x: number; z: number; r: number; t: number; delay: number; owner: number; selfIdx?: number }[],
+  supply?: { x: number; y: number; z: number; kind: string } | null,
 ): InputState {
   const inp = emptyInput();
   if (!self.alive || !foe.alive) return inp;
@@ -354,6 +355,19 @@ export function updateAI(
     // low-grade residual danger (recovery phase / glancing edge): slide out gently without a panic dash
     if (danger > 0.2) { mx += dangerX * 1.6; mz += dangerZ * 1.6; }
     const l = Math.hypot(mx, mz) || 1; mx /= l; mz /= l;
+    if (supply && danger < 0.35) {
+      const sd = Math.hypot(supply.x - self.x, supply.z - self.z);
+      const wantHeal = supply.kind === 'heal' && self.hp < self.maxHp * 0.65 && sd < 16 * s;
+      const wantOther = sd < 10 * s && Math.abs(supply.y - self.y) < 3.6;
+      if ((wantHeal || wantOther) && sd > 0.6) {
+        const sx = (supply.x - self.x) / sd, sz = (supply.z - self.z) / sd;
+        const w = wantHeal ? 0.72 : 0.45;
+        mx = mx * (1 - w) + sx * w;
+        mz = mz * (1 - w) + sz * w;
+        const ml = Math.hypot(mx, mz) || 1;
+        mx /= ml; mz /= ml;
+      }
+    }
   }
   inp.mx = mx; inp.mz = mz;
 

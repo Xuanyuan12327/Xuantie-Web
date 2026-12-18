@@ -41,6 +41,8 @@ export function createScriptedBattle(opts: HarnessOptions = {}): ScriptedBattle 
     rule: rest.rule,
     record: rest.record,
     p1AI: rest.p1AI,
+    p1Core: rest.p1Core,
+    p2Core: rest.p2Core,
     hooks: {
       sound: (n) => events.push({ k: 'sound', n }),
       shake: (m) => events.push({ k: 'shake', m }),

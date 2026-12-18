@@ -28,16 +28,29 @@ import { CombatTrails } from './art/vfx/CombatTrails';
 import { Rng } from './sim/Rng';
 import { applyVfxPreset } from './art/VfxPresets';
 import { normalizeRule, type BattleRule } from './sim/Rules';
+import { normalizeCoreId, type CoreId } from './sim/TacticalCores';
+import { BuildRuleEngine } from './combat/rules/BuildRuleEngine';
+import type { RuleActionSink } from './combat/rules/EffectPrimitives';
+import type { BossMoveDef } from './pve/boss/BossDefs';
 import { REPLAY_CHECKPOINT_INTERVAL, StateHasher } from './sim/Version';
-import { ReplayRecorder, ReplayCursor, packInput, unpackInput, type PackedInput, type ReplayData } from './meta/Replays';
-import { PVE_RISKS, pveWaveDef, rollPveUpgrades, type PveWaveDef } from './pve/Pve';
+import { ReplayRecorder, ReplayCursor, packInput, unpackInput, type ReplayData } from './meta/Replays';
+import { PVE_RISKS } from './pve/Pve';
+import { PvERunner, type PveHostContext, type PveState } from './sim/PvERunner';
+import {
+  computeDummyInput, serializeTrainingFighter, applyTrainingFighter, TrainingDebugOverlay,
+} from './training/TrainingRunner';
+import {
+  SNAP_OBJ_STATES, SNAP_SUPPLY_STATES, SNAP_SUPPLY_KINDS,
+  encodeFighterSnap, applyFighterSnap,
+  type FighterSnap, type ProjSnap, type AoeSnap, type Snapshot,
+} from './netcode/SnapshotCodec';
 import {
   createDummyState, createTrainingStats,
   type DummyMode, type DummyState, type TrainingStats, type TrainingEvent, type TrainingEventView, type DummyRecording,
 } from './training/Training';
 
+export type { FighterSnap, ProjSnap, AoeSnap, Snapshot } from './netcode/SnapshotCodec';
 export type FighterState = 'idle' | 'attack' | 'skill' | 'dash' | 'hurt' | 'dead';
-const STATE_LIST: FighterState[] = ['idle', 'attack', 'skill', 'dash', 'hurt', 'dead'];
 
 export type DmgKind = 'normal' | 'crit' | 'block' | 'dot' | 'heal' | 'info';
 
@@ -57,7 +70,10 @@ export type GameEvent =
   | { k: 'flash'; c: string; a: number; d: number }
   | { k: 'explode'; x: number; z: number; r: number; c: number; y?: number }
   | { k: 'obj'; n: 'spawn' | 'captured'; o: number; x: number; z: number }
-  | { k: 'ctrl'; b: number; x: number; z: number };
+  | { k: 'ctrl'; b: number; x: number; z: number }
+  | { k: 'supply'; n: 'spawn' | 'pickup'; pk: SupplyKind; by: number; x: number; z: number };
+
+export type SupplyKind = 'heal' | 'charge' | 'fury';
 
 export type CamCue = 'parry' | 'slam' | 'finisher' | 'ko' | 'explode';
 
@@ -141,6 +157,8 @@ export interface BattleHooks {
   onObjective?(kind: 'spawn' | 'captured', owner: number): void;
   /** Control console overloaded: hazards surged (or bonus granted when the map has no timed hazards). */
   onConsole?(by: number): void;
+  /** Tactical supply drop landed or picked up. */
+  onSupply?(kind: 'spawn' | 'pickup', podKind: SupplyKind, by: number): void;
   /** Timer ran out with a close health gap → sudden death started. */
   onSuddenDeath?(): void;
   /** Lightweight gameplay analytics tap. */
@@ -197,7 +215,7 @@ export interface BattleResult {
   rounds: RoundResult[];
 }
 
-export type BattleMode = 'single' | 'sandbox' | 'host' | 'guest' | 'training' | 'pve' | 'replay' | 'ugc';
+export type BattleMode = 'single' | 'sandbox' | 'host' | 'guest' | 'training' | 'pve' | 'replay' | 'ugc' | 'campaign';
 
 export interface BattleOptions {
   p1: MechId;
@@ -226,10 +244,34 @@ export interface BattleOptions {
   hpMul?: number;
   /** Headless balance / demo: drive P1 with its own seeded AI controller (single/ugc modes). */
   p1AI?: boolean;
+  /** Optional tactical core modules for P1 / P2. */
+  p1Core?: CoreId;
+  p2Core?: CoreId;
+}
+
+export type ActorRole = 'player' | 'ally' | 'minion' | 'boss';
+
+export interface SpawnActorSpec {
+  mech: MechId;
+  team: 0 | 1;
+  role: ActorRole;
+  x?: number;
+  z?: number;
+  hpMul?: number;
+  dmgMul?: number;
+  speedMul?: number;
+  scale?: number;
+  elite?: boolean;
+  boss?: boolean;
+  core?: CoreId;
 }
 
 export interface Fighter {
+  id: number;
   idx: number;
+  team: 0 | 1;
+  role: ActorRole;
+  lockedTargetId: number;
   mech: MechId;
   def: MechDef;
   radius: number;
@@ -289,6 +331,10 @@ export interface Fighter {
   huntT: number;
   /** anvil 熔炉加压 heat 0..100 (140 with a_heat_cap) + time since last hit */
   heat: number; heatDecayT: number;
+  /** tactical core module & ranged magazine/overheat & supply fury state */
+  core: CoreId;
+  ammo: number; maxAmmo: number; ammoDelay: number; overheatT: number; overheatMax: number;
+  furyT: number;
   /** falcon 隼眼标记 stored on the marked target (markBy = falcon idx) */
   markSt: number; markBy: number; markT: number; markDecay: number;
   /** wolf 猎杀印记 stored on the marked target (huntBy = wolf idx) */
@@ -339,50 +385,6 @@ interface BurnZone {
   mesh: THREE.Object3D; fill: THREE.Mesh; matFill: THREE.MeshBasicMaterial; matRing: THREE.MeshBasicMaterial;
 }
 
-interface FighterSnap {
-  x: number; z: number; yaw: number; hp: number; en: number;
-  st: number; stT: number; aT: number; cs: number; cT: number; cst: number;
-  sk: number[]; dcd: number; inv: number; sT: number; sM: number; fl: number;
-  dr: number; sp: number; ft: number; al: number; dt: number; g: number; gb: number; dl: number; tk: number;
-  // vertical state
-  y: number; vy: number; gr: number; gi: number; jc: number; adc: number; lt: number; ah: number;
-  pr: number; ff: number; ad: number; hov: number; cm: number;
-  // M1 combat state
-  od: number; odt: number; odu: number; bu: number; pt: number; pc: number; gcd: number; am: number;
-  bc: number; pa: number; bl: number; gbk: number; aih: number; ek: number;
-  // air-slam state (optional for older/partial snapshots)
-  dvU?: number; dvH?: number; dvT?: number; dvG?: number; dvB?: number; sa?: number; ab?: number;
-  aax?: number; aaz?: number; aas?: number;
-  // new mech kit state (optional for older/partial snapshots)
-  hst?: number; hun?: number; ht?: number; mst?: number; mby?: number; hstk?: number;
-}
-
-interface ProjSnap {
-  id: number; o: number; kind: 'bolt' | 'rail' | 'bomb';
-  x: number; y: number; z: number; vx: number; vy: number; vz: number; gv: number; c: number; r: number;
-  t: number; dur: number; sx: number; sz: number; tx: number; tz: number; y0: number; ty: number;
-}
-
-interface AoeSnap { id: number; o: number; x: number; z: number; r: number; delay: number; t: number; c: number }
-
-export interface Snapshot {
-  tm: number; tl: number; over: number; winner: number; reason: string;
-  fs: FighterSnap[];
-  ps: ProjSnap[];
-  as: AoeSnap[];
-  ob: number[];
-  ev: GameEvent[];
-  // match / round state
-  rd: number; ws: [number, number]; mo: number; bo: number; re: number;
-  /** sudden death seconds remaining (0 = inactive) */
-  sd?: number;
-  /** objective [stateIndex, progress*100, owner, t*10, slot] */
-  oc?: number[];
-  /** control console hp (0 = down) */
-  cc?: number;
-  res?: BattleResult;
-}
-
 const FIXED = 1 / 60;
 /** Beat after the round-deciding KO / timeout before the round is scored. */
 const ROUND_END_DELAY = 1.9;
@@ -405,12 +407,19 @@ const OBJ_CAPTURE_RATE = 1 / 3.4;
 const CTRL_HP = 80;
 const CTRL_RESPAWN = 28;
 const TRAIN_RECORD_STEPS = 240;
-const OBJ_STATES: ObjectiveState['state'][] = ['idle', 'warn', 'active', 'captured'];
+const OBJ_STATES = SNAP_OBJ_STATES;
+const SUPPLY_STATES = SNAP_SUPPLY_STATES;
+const SUPPLY_KINDS = SNAP_SUPPLY_KINDS;
+const SUPPLY_FIRST_IDLE = 8;
+const SUPPLY_RESPAWN_IDLE = 13;
+const SUPPLY_FALL_DUR = 2.0;
+const SUPPLY_READY_DUR = 13;
+const SUPPLY_R = 1.85;
 
 type ObjectiveState = { state: 'idle' | 'warn' | 'active' | 'captured'; t: number; x: number; z: number; r: number; prog: number; owner: number; slot: number };
 type CtrlState = { x: number; z: number; hp: number; maxHp: number; alive: boolean; respawnT: number; r: number; hitT: number };
 type SuddenState = { total: number; t: number; r0: number; r1: number };
-type PveState = { risk: number; seed: number; wave: number; upgrades: string[]; clearing: boolean; clearT: number; notified: boolean; kills: number; waveDef: PveWaveDef | null };
+type SupplyState = { state: 'idle' | 'falling' | 'ready'; kind: SupplyKind; t: number; x: number; y: number; z: number; targetY: number; life: number; slot: number };
 
 function disposeObject3D(obj: THREE.Object3D): void {
   obj.traverse((o) => {
@@ -599,7 +608,10 @@ export class Battle {
   root = new THREE.Group();
   arena: ArenaRuntime;
   fx = new FxSystem();
-  fighters: [Fighter, Fighter];
+  actors: Fighter[] = [];
+  get fighters(): [Fighter, Fighter] {
+    return [this.actors[0], this.actors[1]];
+  }
   time = 0;
   timeLeft = BATTLE_TIME;
   over = false;
@@ -622,10 +634,14 @@ export class Battle {
   private projPools: Record<'bolt' | 'rail' | 'bomb', ProjPoolSlot[]> = { bolt: [], rail: [], bomb: [] };
   private aoePool: AoePoolSlot[] = [];
   private nextId = 1;
+  private nextActorId = 1;
   private acc = 0;
-  private inputs: [InputState, InputState] = [emptyInput(), emptyInput()];
+  private actorInputs: InputState[] = [emptyInput(), emptyInput()];
+  private externalActorInputs = new Map<number, InputState>();
+  private get inputs(): InputState[] { return this.actorInputs; }
   private ai!: AIController;
   private ai1: AIController | null = null;
+  private actorAis = new Map<number, AIController>();
   private diff: DiffDef;
   private hitstopT = 0;
   private slowmoT = 0;
@@ -643,6 +659,7 @@ export class Battle {
   // ---- rules / determinism / replay ----
   readonly rule: BattleRule;
   readonly seed: number;
+  readonly rules: BuildRuleEngine;
   private rng: Rng;
   private recorder: ReplayRecorder | null = null;
   private replayCursor: ReplayCursor | null = null;
@@ -687,17 +704,13 @@ export class Battle {
   private lastSlamFollowupDone = false;
   private lastSlamHitT = -100;
   hitboxesOn = false;
-  private debugGroup: THREE.Group | null = null;
-  private debugFoeRing: THREE.Mesh | null = null;
-  private debugPlayerRing: THREE.Mesh | null = null;
-  private debugArc: THREE.Mesh | null = null;
-  private debugArcPivot: THREE.Object3D | null = null;
-  private debugArcKey = '';
-  private debugAimLine: THREE.Line | null = null;
+  private trainingDebug = new TrainingDebugOverlay();
   private lastHitDebug: { x: number; z: number; yaw: number; range: number; arc: number; until: number; y: number } | null = null;
 
   // ---- pve ----
-  private pve: PveState | null = null;
+  private pveRunner = new PvERunner();
+  private get pve(): PveState | null { return this.pveRunner.state; }
+  private set pve(v: PveState | null) { this.pveRunner.state = v; }
 
   // ---- anvil R forge burn zones ----
   private burnZones: BurnZone[] = [];
@@ -717,6 +730,14 @@ export class Battle {
   private suddenGuestT = 0;
   private suddenRing: THREE.Mesh | null = null;
   private suddenWall: THREE.Mesh | null = null;
+  private supply: SupplyState | null = null;
+  private supplyGroup: THREE.Group | null = null;
+  private supplyPod: THREE.Mesh | null = null;
+  private supplyCore: THREE.Mesh | null = null;
+  private supplyRing: THREE.Mesh | null = null;
+  private supplyBeam: THREE.Mesh | null = null;
+  private supplyCoreMat: THREE.MeshBasicMaterial | null = null;
+  private supplyRingMat: THREE.MeshBasicMaterial | null = null;
   private hintCd = 0;
 
   // ---- match / round state (BO3 by default) ----
@@ -736,11 +757,12 @@ export class Battle {
     const seed = opts.replay?.seed ?? opts.seed ?? (((Date.now() & 0x7fffffff) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0);
     this.seed = (seed || 1) >>> 0;
     this.rng = new Rng(this.seed);
+    this.rules = new BuildRuleEngine(this.rng, this.createRuleActionSink());
     this.ai = createAI(this.rng);
     if (opts.p1AI) this.ai1 = createAI(new Rng(((this.seed ^ 0x85ebca6b) || 1) >>> 0));
     let bo = Math.max(1, Math.min(9, Math.round(opts.bestOf ?? 3)));
     if (bo > 1 && bo % 2 === 0) bo += 1;
-    if (opts.mode === 'pve' || opts.mode === 'training') bo = 1;
+    if (opts.mode === 'pve' || opts.mode === 'training' || opts.mode === 'campaign') bo = 1;
     this.bestOf = bo;
     this.winsNeeded = (bo + 1) >> 1;
     this.arena = createArena(opts.mapId);
@@ -753,7 +775,10 @@ export class Battle {
     this.root.add(this.trails.group);
     this.root.add(this.combatTrails.group);
     scene.add(this.root);
-    this.fighters = [this.makeFighter(0, opts.p1), this.makeFighter(1, opts.p2)];
+    this.actors = [
+      this.makeFighter(0, opts.p1, { team: 0, role: 'player' }),
+      this.makeFighter(1, opts.p2, { team: 1, role: opts.mode === 'host' || opts.mode === 'guest' || opts.mode === 'sandbox' ? 'player' : 'minion' }),
+    ];
     this.fx.reset();
     this.decals.reset();
     this.thrusters.reset();
@@ -775,6 +800,9 @@ export class Battle {
     if (this.usesFieldKit()) {
       this.initObjective();
       this.initCtrl();
+    }
+    if (this.usesFieldKit() || opts.mode === 'pve') {
+      this.initSupply();
     }
     this.prepareRenderWarmup();
   }
@@ -838,14 +866,18 @@ export class Battle {
     this.trails.density = d;
     this.combatTrails.setQuality(q);
     this.fx.setQuality(q);
-    for (const f of this.fighters) f.rig.setDetail(q);
+    for (const f of this.actors) f.rig.setDetail(q);
   }
 
-  private makeFighter(idx: number, mech: MechId): Fighter {
+  private makeFighter(idx: number, mech: MechId, spec?: Partial<SpawnActorSpec> & { team?: 0 | 1; role?: ActorRole }): Fighter {
     const def = MECHS[mech];
-    const sp = this.arena.spawns[idx];
-    const rig = new MechRig(def, idx === 0);
-    rig.setTeam(idx === 0 ? 0 : 1);
+    const team: 0 | 1 = spec?.team ?? (idx === 0 ? 0 : 1);
+    const role: ActorRole = spec?.role ?? (team === 0 ? (idx === 0 ? 'player' : 'ally') : 'minion');
+    const sp = this.arena.spawns[team] ?? this.arena.spawns[0];
+    const spawnX = spec?.x ?? sp.x;
+    const spawnZ = spec?.z ?? sp.z;
+    const rig = new MechRig(def, team === 0);
+    rig.setTeam(team);
     // 反壳描边在 GLB 薄片/武器上会穿模成大块青/红色（被误认为武器过曝）；
     // 对战改用脚下阵营光环 + Fresnel 轮廓色区分队伍，不再绘制描边壳。
     rig.setOutlineVisible(false);
@@ -853,13 +885,18 @@ export class Battle {
     rig.setHotGlowBlend(0.55);
     rig.setEnergyGlowScale(0.72);
     rig.setDetail(this.fxQuality);
+    if (spec?.scale && spec.scale !== 1) rig.group.scale.setScalar(spec.scale);
     this.root.add(rig.group);
-    const yaw = idx === 0 ? Math.PI / 2 : -Math.PI / 2;
-    const hpMul = Math.max(0.5, Math.min(3, this.opts.hpMul ?? 1));
-    const maxHp = Math.round(def.hp * hpMul);
+    const yaw = team === 0 ? Math.PI / 2 : -Math.PI / 2;
+    const core = normalizeCoreId(spec?.core ?? (idx === 0 ? this.opts.p1Core : idx === 1 ? this.opts.p2Core : 'none'));
+    const hpMul = Math.max(0.25, Math.min(10, spec?.hpMul ?? this.opts.hpMul ?? 1));
+    const maxHp = Math.round(def.hp * hpMul * (core === 'bulwark' ? 1.12 : 1));
+    const maxAmmo = def.basic.ammoMax ?? 0;
+    const id = this.nextActorId++;
     const f: Fighter = {
-      idx, mech, def, radius: def.radius,
-      x: sp.x, z: sp.z, yaw,
+      id, idx, team, role, lockedTargetId: -1,
+      mech, def, radius: def.radius * (spec?.scale ?? 1),
+      x: spawnX, z: spawnZ, yaw,
       vx: 0, vz: 0,
       y: 0, vy: 0, grounded: true, groundId: -1,
       jumpCount: 0, airDashCount: 0,
@@ -879,7 +916,7 @@ export class Battle {
       attackMove: 0, actionHit: false, actionBlocked: false,
       diveUsed: false, diveHit: false, diveStartT: 0, diveTargetId: -1, diveBuf: 0,
       slamArmor: 0,
-      atkAimX: idx === 0 ? sp.x + 5 : sp.x - 5, atkAimZ: sp.z, atkAssist: false,
+      atkAimX: team === 0 ? spawnX + 5 : spawnX - 5, atkAimZ: spawnZ, atkAssist: false,
       parryT: 0, parryCounterT: 0,
       od: 0, odT: 0, odUsed: false, burstUsed: false, odReadyT: 0,
       grabCd: 0,
@@ -889,26 +926,239 @@ export class Battle {
       slowT: 0, slowMul: 1,
       hitFlash: 0,
       castSkill: -1, castT: 0, castStage: 0,
-      castDirX: 0, castDirZ: 0, castAimX: sp.x, castAimZ: sp.z, castAimY: BODY_CENTER,
+      castDirX: 0, castDirZ: 0, castAimX: spawnX, castAimZ: spawnZ, castAimY: BODY_CENTER,
       guard: false, guardBreakT: 0, regenDelay: 0,
       drT: 0, drVal: 0,
       speedT: 0,
       fortT: 0, fortPulse: 0,
       hasteT: 0, huntT: 0, heat: 0, heatDecayT: 0,
+      core,
+      ammo: maxAmmo, maxAmmo, ammoDelay: 0, overheatT: 0, overheatMax: def.basic.overheatDur ?? 1.25,
+      furyT: 0,
       markSt: 0, markBy: -1, markT: 0, markDecay: 0,
       huntSt: 0, huntBy: -1,
       dashDirX: 0, dashDirZ: 0,
-      aimX: idx === 0 ? sp.x + 5 : sp.x - 5, aimY: BODY_CENTER, aimZ: sp.z,
+      aimX: team === 0 ? spawnX + 5 : spawnX - 5, aimY: BODY_CENTER, aimZ: spawnZ,
       spinActive: false,
       alive: true, deadT: 0,
       dealt: 0, taken: 0,
       dotTick: 0, padCd: 0,
-      dmgMul: 1, speedMul: 1, objBuffT: 0, elite: false, boss: false, sdTick: 0,
-      moveAmt: 0, speed: 0, lastX: sp.x, lastZ: sp.z,
-      netX: sp.x, netY: 0, netZ: sp.z, netYaw: yaw,
+      dmgMul: spec?.dmgMul ?? 1, speedMul: spec?.speedMul ?? 1, objBuffT: 0,
+      elite: Boolean(spec?.elite), boss: Boolean(spec?.boss), sdTick: 0,
+      moveAmt: 0, speed: 0, lastX: spawnX, lastZ: spawnZ,
+      netX: spawnX, netY: 0, netZ: spawnZ, netYaw: yaw,
       rig,
     };
     return f;
+  }
+
+  private createRuleActionSink(): RuleActionSink {
+    return {
+      spawnShockwave: (actorIdx, x, z, radius, damage) => {
+        const f = this.actors[actorIdx];
+        if (f && f.alive) this.instantBlast(f, x, z, radius, damage, 4, { color: f.def.accent, slash: false });
+      },
+      refundSkillCd: (actorIdx, slot, seconds) => {
+        const f = this.actors[actorIdx];
+        if (!f) return;
+        if (slot >= 0 && slot < 3) f.skills[slot] = Math.max(0, f.skills[slot] - seconds);
+        else for (let i = 0; i < 3; i++) f.skills[i] = Math.max(0, f.skills[i] - seconds);
+      },
+      grantHoverThrust: (actorIdx, amount) => {
+        const f = this.actors[actorIdx];
+        if (f) f.prop = Math.min(f.maxProp, f.prop + amount);
+      },
+      restoreHp: (actorIdx, amount) => {
+        const f = this.actors[actorIdx];
+        if (f && f.alive) {
+          const prev = f.hp;
+          f.hp = Math.min(f.maxHp, f.hp + amount);
+          const gained = f.hp - prev;
+          if (gained > 0 && this.rules.getEquipped(actorIdx).length > 0) {
+            this.rules.emit({ hook: 'onHeal', actorIdx, healAmount: gained, x: f.x, y: f.y, z: f.z });
+          }
+        }
+      },
+      grantShield: (actorIdx, amount) => {
+        const f = this.actors[actorIdx];
+        if (f && f.alive) f.drT = Math.max(f.drT, Math.min(3, amount * 0.05));
+      },
+      addOverdrive: (actorIdx, amount) => {
+        const f = this.actors[actorIdx];
+        if (f && f.alive) f.od = Math.min(OD_MAX, f.od + amount);
+      },
+      restoreEnergy: (actorIdx, amount) => {
+        const f = this.actors[actorIdx];
+        if (f && f.alive) f.energy = Math.min(f.maxEnergy, f.energy + amount);
+      },
+      applySlow: (targetIdx, slow, duration) => {
+        const t = this.actors[targetIdx];
+        if (t && t.alive) {
+          t.slowMul = Math.min(t.slowMul, slow);
+          t.slowT = Math.max(t.slowT, duration);
+          if (this.rules.getEquipped(targetIdx).length > 0) {
+            this.rules.emit({ hook: 'onStatusApply', actorIdx: targetIdx, targetIdx, statusId: 'slow', x: t.x, y: t.y, z: t.z });
+          }
+        }
+      },
+      applyBurn: (actorIdx, targetIdx, dps, duration) => {
+        const t = this.actors[targetIdx];
+        if (t && t.alive) {
+          this.spawnBurnZone(actorIdx, t.x, t.z, 2.2, duration, dps, 0xff7a2a);
+          if (this.rules.getEquipped(actorIdx).length > 0) {
+            this.rules.emit({ hook: 'onStatusApply', actorIdx, targetIdx, statusId: 'burn', x: t.x, y: t.y, z: t.z });
+          }
+        }
+      },
+      applyVulnerable: (targetIdx, _amp, duration) => {
+        const t = this.actors[targetIdx];
+        if (t && t.alive) {
+          t.slowT = Math.max(t.slowT, duration * 0.5);
+          if (this.rules.getEquipped(targetIdx).length > 0) {
+            this.rules.emit({ hook: 'onStatusApply', actorIdx: targetIdx, targetIdx, statusId: 'vulnerable', x: t.x, y: t.y, z: t.z });
+          }
+        }
+      },
+      resetDashCd: (actorIdx) => {
+        const f = this.actors[actorIdx];
+        if (f) f.dashCd = 0;
+      },
+      extendBuff: (actorIdx, buffTag, seconds) => {
+        const f = this.actors[actorIdx];
+        if (!f) return;
+        if (buffTag === 'haste') f.hasteT += seconds;
+        else if (buffTag === 'hunt') f.huntT += seconds;
+        else if (buffTag === 'fury') f.furyT += seconds;
+        else if (buffTag === 'od') f.odT += seconds;
+      },
+      spawnDelayedSlash: (actorIdx, x, z, damage, delay) => {
+        const f = this.actors[actorIdx];
+        if (f) this.spawnAoe(actorIdx, x, z, 2.4, delay, damage, 4, f.def.accent, 0, 0);
+      },
+      chainLightning: (actorIdx, targetIdx, damage, bounces) => {
+        const src = this.actors[actorIdx];
+        const primary = this.actors[targetIdx];
+        if (!src || !primary) return;
+        let count = 0;
+        for (const e of this.enemiesOf(src)) {
+          if (e.idx === targetIdx) continue;
+          if (Math.hypot(e.x - primary.x, e.z - primary.z) <= 6) {
+            this.applyDamage(e, actorIdx, damage, 1, 0, 0, { kind: 'dot', ignoreGuard: true });
+            if (++count >= bounces) break;
+          }
+        }
+      },
+      pullEnemies: (actorIdx, x, z, radius, force) => {
+        const src = this.actors[actorIdx];
+        if (!src) return;
+        for (const e of this.enemiesOf(src)) {
+          const dx = x - e.x, dz = z - e.z, d = Math.hypot(dx, dz);
+          if (d > 0.2 && d <= radius) { e.vx += (dx / d) * force; e.vz += (dz / d) * force; }
+        }
+      },
+      knockbackPulse: (actorIdx, x, z, radius, force) => {
+        const src = this.actors[actorIdx];
+        if (!src) return;
+        for (const e of this.enemiesOf(src)) {
+          const dx = e.x - x, dz = e.z - z, d = Math.hypot(dx, dz);
+          if (d <= radius && d > 0.01) { e.vx += (dx / d) * force; e.vz += (dz / d) * force; }
+        }
+      },
+      grantHaste: (actorIdx, duration) => {
+        const f = this.actors[actorIdx];
+        if (f) f.hasteT = Math.max(f.hasteT, duration);
+      },
+      coolHeat: (actorIdx, amount) => {
+        const f = this.actors[actorIdx];
+        if (f) f.heat = Math.max(0, f.heat - amount);
+      },
+      reloadAmmo: (actorIdx, amount) => {
+        const f = this.actors[actorIdx];
+        if (f && f.maxAmmo > 0) f.ammo = Math.min(f.maxAmmo, f.ammo + amount);
+      },
+      grantParryWindow: (actorIdx, bonusSec) => {
+        const f = this.actors[actorIdx];
+        if (f && f.parryT > 0) f.parryT += bonusSec;
+      },
+    };
+  }
+
+  // ================= multi-actor API =================
+
+  enemiesOf(f: Fighter): Fighter[] {
+    return this.actors.filter((a) => a.alive && a.team !== f.team);
+  }
+
+  alliesOf(f: Fighter): Fighter[] {
+    return this.actors.filter((a) => a.alive && a.team === f.team && a.id !== f.id);
+  }
+
+  primaryTargetOf(f: Fighter): Fighter {
+    const enemies = this.enemiesOf(f);
+    if (enemies.length > 0) {
+      if (f.lockedTargetId >= 0) {
+        const locked = enemies.find((e) => e.id === f.lockedTargetId);
+        if (locked) return locked;
+      }
+      let best = enemies[0];
+      let bestDist = Math.hypot(best.x - f.x, best.z - f.z);
+      for (let i = 1; i < enemies.length; i++) {
+        const d = Math.hypot(enemies[i].x - f.x, enemies[i].z - f.z);
+        if (d < bestDist) { bestDist = d; best = enemies[i]; }
+      }
+      return best;
+    }
+    const anyFoe = this.actors.find((a) => a.team !== f.team);
+    return anyFoe ?? this.actors[1 - Math.min(1, f.idx)] ?? f;
+  }
+
+  cycleLockTarget(actorIdx: number, dir: 1 | -1 = 1): number {
+    const actor = this.actors[actorIdx];
+    if (!actor) return -1;
+    const enemies = this.enemiesOf(actor);
+    if (enemies.length === 0) {
+      actor.lockedTargetId = -1;
+      return -1;
+    }
+    const curIdx = enemies.findIndex((e) => e.id === actor.lockedTargetId);
+    const nextIdx = curIdx < 0
+      ? 0
+      : (curIdx + dir + enemies.length) % enemies.length;
+    actor.lockedTargetId = enemies[nextIdx].id;
+    return actor.lockedTargetId;
+  }
+
+  spawnActor(spec: SpawnActorSpec): Fighter {
+    const idx = this.actors.length;
+    const actor = this.makeFighter(idx, spec.mech, spec);
+    this.actors.push(actor);
+    this.actorInputs.push(emptyInput());
+    if (actor.role === 'minion' || actor.role === 'boss') {
+      const subSeed = ((this.seed ^ Math.imul(actor.id, 0x9e3779b1)) >>> 0) || 1;
+      this.actorAis.set(actor.id, createAI(new Rng(subSeed)));
+    }
+    return actor;
+  }
+
+  removeActor(id: number): boolean {
+    const pos = this.actors.findIndex((a) => a.id === id);
+    if (pos < 2) return false; // preserve primary slots 0 and 1
+    const [removed] = this.actors.splice(pos, 1);
+    this.actorInputs.splice(pos, 1);
+    this.actorAis.delete(removed.id);
+    this.externalActorInputs.delete(removed.idx);
+    removed.rig.dispose();
+    removed.rig.group.removeFromParent();
+    for (let i = 0; i < this.actors.length; i++) {
+      this.actors[i].idx = i;
+    }
+    return true;
+  }
+
+  setActorInput(idx: number, inp: InputState): void {
+    if (idx >= 0 && idx < this.actors.length) {
+      this.externalActorInputs.set(idx, inp);
+    }
   }
 
   // ================= public API =================
@@ -961,29 +1211,52 @@ export class Battle {
 
     // gather inputs
     if (this.frozen) {
-      this.inputs[0] = emptyInput();
-      this.inputs[1] = emptyInput();
+      for (let i = 0; i < this.actors.length; i++) this.actorInputs[i] = emptyInput();
       this.clearEdges();
-      for (const f of this.fighters) {
+      for (const f of this.actors) {
         f.bufBasic = 0; f.bufDash = 0; f.bufQ = 0; f.bufE = 0; f.bufR = 0; f.bufJump = 0; f.bufDown = 0; f.bufGrab = 0; f.bufOd = 0; f.diveBuf = 0;
       }
     } else {
-      this.inputs[0] = p1Inp;
+      this.actorInputs[0] = p1Inp;
       const mode = this.opts.mode;
-      if (mode === 'single' || mode === 'ugc' || mode === 'pve') {
-        const f1 = this.fighters[0], f2 = this.fighters[1];
-        if (this.ai1 && f1.alive) this.inputs[0] = updateAI(f1, f2, this.arena.hazards, this.arena, this.diff, this.ai1, this.time, dt, this.aoes);
-        this.inputs[1] = mode === 'pve' && !f2.alive ? emptyInput() : updateAI(f2, f1, this.arena.hazards, this.arena, this.diff, this.ai, this.time, dt, this.aoes);
+      const supReady = this.supply && this.supply.state === 'ready'
+        ? { x: this.supply.x, y: this.supply.y, z: this.supply.z, kind: this.supply.kind }
+        : null;
+      if (mode === 'single' || mode === 'ugc' || mode === 'pve' || mode === 'campaign') {
+        const f1 = this.actors[0], f2 = this.actors[1];
+        if (this.ai1 && f1.alive) this.actorInputs[0] = updateAI(f1, this.primaryTargetOf(f1), this.arena.hazards, this.arena, this.diff, this.ai1, this.time, dt, this.aoes, supReady);
+        if (this.externalActorInputs.has(1)) {
+          this.actorInputs[1] = this.externalActorInputs.get(1)!;
+        } else {
+          this.actorInputs[1] = (mode === 'pve' || mode === 'campaign') && !f2.alive ? emptyInput() : updateAI(f2, this.primaryTargetOf(f2), this.arena.hazards, this.arena, this.diff, this.ai, this.time, dt, this.aoes, supReady);
+        }
       } else if (mode === 'training') {
-        this.inputs[1] = this.dummyInput(dt);
+        this.actorInputs[1] = this.dummyInput(dt);
       } else {
-        // host / sandbox: fighter 1 is driven by remote inputs pushed through pushGuestInput()
-        const ni = this.netInput;
-        const p = this.netPending;
-        ni.basicPress = p.basicPress; ni.dash = p.dash; ni.q = p.q; ni.e = p.e; ni.r = p.r;
-        ni.jump = p.jump; ni.quickFall = p.quickFall; ni.interact = p.interact; ni.overdrive = p.overdrive;
-        p.basicPress = false; p.dash = false; p.q = false; p.e = false; p.r = false; p.jump = false; p.quickFall = false; p.interact = false; p.overdrive = false;
-        this.inputs[1] = ni;
+        // host / sandbox: fighter 1 is driven by remote inputs (or external actor input if injected)
+        if (this.externalActorInputs.has(1)) {
+          this.actorInputs[1] = this.externalActorInputs.get(1)!;
+        } else {
+          const ni = this.netInput;
+          const p = this.netPending;
+          ni.basicPress = p.basicPress; ni.dash = p.dash; ni.q = p.q; ni.e = p.e; ni.r = p.r;
+          ni.jump = p.jump; ni.quickFall = p.quickFall; ni.interact = p.interact; ni.overdrive = p.overdrive;
+          p.basicPress = false; p.dash = false; p.q = false; p.e = false; p.r = false; p.jump = false; p.quickFall = false; p.interact = false; p.overdrive = false;
+          this.actorInputs[1] = ni;
+        }
+      }
+      for (let i = 2; i < this.actors.length; i++) {
+        const actor = this.actors[i];
+        if (!actor.alive) {
+          this.actorInputs[i] = emptyInput();
+        } else if (this.externalActorInputs.has(i)) {
+          this.actorInputs[i] = this.externalActorInputs.get(i)!;
+        } else {
+          const ctrl = this.actorAis.get(actor.id);
+          this.actorInputs[i] = ctrl
+            ? updateAI(actor, this.primaryTargetOf(actor), this.arena.hazards, this.arena, this.diff, ctrl, this.time, dt, this.aoes, supReady)
+            : emptyInput();
+        }
       }
       this.captureEdges();
     }
@@ -1099,7 +1372,7 @@ export class Battle {
     'aimX', 'aimY', 'aimZ', 'deadT', 'dealt', 'taken', 'dotTick', 'padCd',
     'dmgMul', 'speedMul', 'objBuffT', 'sdTick', 'lastHitByIdx', 'lastHitByT',
     'diveStartT', 'diveTargetId', 'slamArmor', 'atkAimX', 'atkAimZ',
-    'hasteT', 'huntT', 'heat', 'heatDecayT', 'markSt', 'markBy', 'markT', 'markDecay', 'huntSt', 'huntBy',
+    'hasteT', 'huntT', 'heat', 'heatDecayT', 'ammo', 'ammoDelay', 'overheatT', 'furyT', 'markSt', 'markBy', 'markT', 'markDecay', 'huntSt', 'huntBy',
   ] as const;
 
   /** Deterministic hash of simulation-relevant state (visuals / presentation FX excluded). */
@@ -1107,8 +1380,9 @@ export class Battle {
     const h = new StateHasher();
     h.num(this.time, 1e4).num(this.timeLeft, 1e4).int(this.round).int(this.wins[0]).int(this.wins[1])
       .bool(this.over).int(this.winner).bool(this.matchOver).int(this.rng.state | 0);
-    for (const f of this.fighters) {
-      h.str(f.mech).str(f.state);
+    for (const f of this.actors) {
+      h.int(f.id).int(f.team).str(f.role).int(f.lockedTargetId);
+      h.str(f.mech).str(f.state).str(f.core);
       h.bool(f.grounded).bool(f.fastFall).bool(f.hovering).bool(f.airDash).bool(f.knockdown)
         .bool(f.attackHitDone).bool(f.actionHit).bool(f.actionBlocked).bool(f.diveUsed).bool(f.diveHit)
         .bool(f.atkAssist).bool(f.odUsed).bool(f.burstUsed)
@@ -1139,6 +1413,8 @@ export class Battle {
     if (this.obj) h.str(this.obj.state).num(this.obj.t, 1000).num(this.obj.prog, 1e4).int(this.obj.owner).int(this.obj.slot);
     if (this.ctrl) h.bool(this.ctrl.alive).num(this.ctrl.hp, 100).num(this.ctrl.respawnT, 1000);
     if (this.sudden) h.num(this.sudden.t, 1000).num(this.sudden.total, 1000);
+    if (this.supply) h.str(this.supply.state).str(this.supply.kind).num(this.supply.t, 1000).num(this.supply.life, 1000).num(this.supply.y, 100).int(this.supply.slot);
+    this.rules.hashState(h);
     return h.value;
   }
 
@@ -1231,8 +1507,8 @@ export class Battle {
 
   /** Reset per-round fighter state; match-long stats (dealt/taken/…) persist. */
   private resetFighter(f: Fighter): void {
-    const sp = this.arena.spawns[f.idx];
-    const yaw = f.idx === 0 ? Math.PI / 2 : -Math.PI / 2;
+    const sp = this.arena.spawns[f.team] ?? this.arena.spawns[0];
+    const yaw = f.team === 0 ? Math.PI / 2 : -Math.PI / 2;
     f.x = sp.x; f.z = sp.z; f.yaw = yaw;
     f.vx = 0; f.vz = 0;
     f.y = 0; f.vy = 0; f.grounded = true; f.groundId = -1;
@@ -1252,7 +1528,7 @@ export class Battle {
     f.prevGuard = false;
     f.attackMove = 0; f.actionHit = false; f.actionBlocked = false;
     f.diveUsed = false; f.diveHit = false; f.diveStartT = 0; f.diveTargetId = -1; f.slamArmor = 0;
-    f.atkAssist = false; f.atkAimX = f.idx === 0 ? sp.x + 5 : sp.x - 5; f.atkAimZ = sp.z;
+    f.atkAssist = false; f.atkAimX = f.team === 0 ? sp.x + 5 : sp.x - 5; f.atkAimZ = sp.z;
     f.parryT = 0; f.parryCounterT = 0;
     f.od = 0; f.odT = 0; f.odUsed = false; f.burstUsed = false; f.odReadyT = 0;
     f.grabCd = 0;
@@ -1268,10 +1544,11 @@ export class Battle {
     f.speedT = 0;
     f.fortT = 0; f.fortPulse = 0;
     f.hasteT = 0; f.huntT = 0; f.heat = 0; f.heatDecayT = 0;
+    f.ammo = f.maxAmmo; f.ammoDelay = 0; f.overheatT = 0; f.overheatMax = f.def.basic.overheatDur ?? 1.25; f.furyT = 0;
     f.markSt = 0; f.markBy = -1; f.markT = 0; f.markDecay = 0;
     f.huntSt = 0; f.huntBy = -1;
     f.dashDirX = 0; f.dashDirZ = 0;
-    f.aimX = f.idx === 0 ? sp.x + 5 : sp.x - 5; f.aimY = BODY_CENTER; f.aimZ = sp.z;
+    f.aimX = f.team === 0 ? sp.x + 5 : sp.x - 5; f.aimY = BODY_CENTER; f.aimZ = sp.z;
     f.spinActive = false;
     f.alive = true; f.deadT = 0;
     f.dotTick = 0; f.padCd = 0;
@@ -1327,7 +1604,7 @@ export class Battle {
     this.snapAcc = 0;
     this.ai = createAI(this.rng);
     this.frozen = this.opts.mode !== 'replay';
-    for (const f of this.fighters) this.resetFighter(f);
+    for (const f of this.actors) this.resetFighter(f);
     this.opts.hooks.onRoundStart?.({
       round: this.round, bestOf: this.bestOf, wins: [this.wins[0], this.wins[1]],
       matchPoint: this.matchPointMask(), replay,
@@ -1344,14 +1621,14 @@ export class Battle {
     for (const s of this.aoePool) disposeObject3D(s.group);
     this.projPools = { bolt: [], rail: [], bomb: [] };
     this.aoePool = [];
-    for (const f of this.fighters) f.rig.dispose();
-    for (const g of [this.debugGroup, this.objGroup, this.ctrlGroup]) {
+    for (const f of this.actors) f.rig.dispose();
+    for (const g of [this.trainingDebug.group, this.objGroup, this.ctrlGroup, this.supplyGroup]) {
       if (g) { disposeObject3D(g); g.removeFromParent(); }
     }
     for (const m of [this.suddenRing, this.suddenWall]) {
       if (m) { disposeObject3D(m); m.removeFromParent(); }
     }
-    this.debugGroup = null; this.objGroup = null; this.ctrlGroup = null;
+    this.trainingDebug.group = null; this.objGroup = null; this.ctrlGroup = null; this.supplyGroup = null;
     this.suddenRing = null; this.suddenWall = null;
     this.fx.dispose();
     this.decals.dispose();
@@ -1437,6 +1714,7 @@ export class Battle {
       }
       case 'obj': this.opts.hooks.onObjective?.(ev.n, ev.o); break;
       case 'ctrl': this.opts.hooks.onConsole?.(ev.b); break;
+      case 'supply': this.opts.hooks.onSupply?.(ev.n, ev.pk, ev.by); break;
     }
   }
 
@@ -1446,7 +1724,7 @@ export class Battle {
     this.inStep = true;
     if (this.over) {
       this.overT += dt;
-      for (const f of this.fighters) {
+      for (const f of this.actors) {
         if (!f.alive) f.deadT += dt;
         f.vx *= Math.exp(-6 * dt); f.vz *= Math.exp(-6 * dt);
         this.moveStep(f, f.vx * dt, f.vz * dt);
@@ -1457,7 +1735,7 @@ export class Battle {
       return;
     }
     this.time += dt;
-    const timed = this.opts.mode !== 'training' && this.opts.mode !== 'pve';
+    const timed = this.opts.mode !== 'training' && this.opts.mode !== 'pve' && this.opts.mode !== 'campaign';
     if (timed) this.timeLeft -= dt;
     this.curveT += dt;
     if (this.curveT >= 1) {
@@ -1466,8 +1744,9 @@ export class Battle {
       this.dmgCurve[1].push(Math.round(this.fighters[1].dealt));
     }
     updateMovingPlatforms(this.arena.platforms, this.time);
+    this.rules.beginTick(dt);
 
-    for (const f of this.fighters) this.updateFighter(f, dt);
+    for (const f of this.actors) this.updateFighter(f, dt);
     if (this.opts.mode === 'training' && this.trainingInfRes) {
       const p = this.fighters[0];
       if (p.alive) {
@@ -1485,6 +1764,9 @@ export class Battle {
     if (this.usesFieldKit() && this.opts.mode !== 'guest') {
       this.updateObjective(dt);
       this.updateCtrl(dt);
+    }
+    if ((this.usesFieldKit() || this.opts.mode === 'pve') && this.opts.mode !== 'guest') {
+      this.updateSupply(dt);
     }
     if (this.sudden) this.updateSudden(dt);
     if (this.pve) this.updatePve(dt);
@@ -1528,9 +1810,9 @@ export class Battle {
   // quantization, hitstop, or recovery frames; they fire as soon as the fighter can act
   private captureEdges(): void {
     const bt = this.bufferT;
-    for (let i = 0; i < 2; i++) {
-      const inp = this.inputs[i];
-      const f = this.fighters[i];
+    for (let i = 0; i < this.actors.length; i++) {
+      const inp = this.inputs[i] ?? emptyInput();
+      const f = this.actors[i];
       const stunned = f.state === 'hurt' || f.knockdown || !f.alive;
       if (inp.basicPress) {
         if (stunned) this.noteBufferRejected(f, 'stunned', 'basic');
@@ -1720,6 +2002,22 @@ export class Battle {
     if (f.sdTick > 0) f.sdTick = Math.max(0, f.sdTick - dt);
     if (f.hasteT > 0) f.hasteT = Math.max(0, f.hasteT - dt);
     if (f.huntT > 0) f.huntT = Math.max(0, f.huntT - dt);
+    if (f.furyT > 0) f.furyT = Math.max(0, f.furyT - dt);
+    // ranged magazine reload / overheat cooling
+    if (f.maxAmmo > 0) {
+      const rateScale = f.core === 'conduit' ? 1.2 : 1;
+      if (f.overheatT > 0) {
+        f.overheatT = Math.max(0, f.overheatT - dt);
+        if (f.overheatT === 0) {
+          f.ammo = f.maxAmmo;
+          f.ammoDelay = 0;
+          this.emit({ k: 'ring', x: f.x, z: f.z, y: f.y + 1.1, c: f.def.accent, r0: 0.3, r1: 1.4, life: 0.22 });
+        }
+      } else if (f.ammo < f.maxAmmo) {
+        if (f.ammoDelay > 0) f.ammoDelay = Math.max(0, f.ammoDelay - dt);
+        else f.ammo = Math.min(f.maxAmmo, f.ammo + (f.def.basic.reloadRate ?? 3) * rateScale * dt);
+      }
+    }
     // anvil 熔炉加压: heat cools down after a few seconds without landing hits
     if (f.mech === 'anvil' && f.heat > 0) {
       if (f.heatDecayT > 0) f.heatDecayT = Math.max(0, f.heatDecayT - dt);
@@ -1727,8 +2025,8 @@ export class Battle {
     }
     // falcon 隼眼标记: holding the aim on the same target exposes weak points stack by stack
     if (f.mech === 'falcon') {
-      const foe = this.fighters[1 - f.idx];
-      if (foe.alive) {
+      const foe = this.primaryTargetOf(f);
+      if (foe.alive && foe.team !== f.team) {
         if (foe.markBy !== f.idx) { foe.markBy = f.idx; foe.markSt = 0; foe.markT = 0; foe.markDecay = 0; }
         const [ax, az] = this.aimDir(f);
         const vx = foe.x - f.x, vz = foe.z - f.z;
@@ -1766,10 +2064,10 @@ export class Battle {
       f.fortPulse -= dt;
       if (f.fortPulse <= 0) {
         f.fortPulse += 0.8;
-        this.emit({ k: 'ring', x: f.x, z: f.z, y: f.y + 0.06, c: 0x3aa7ff, r0: 0.6, r1: 3.0, life: 0.35 });
+        this.emit({ k: 'ring', x: f.x, z: f.z, y: f.y + 0.06, c: 0x3aa7ff, r0: 0.6, r1: 3.4, life: 0.35 });
         this.emit({ k: 'sound', n: 'heavyHit' });
         this.emit({ k: 'shake', m: 0.25 });
-        this.instantBlast(f, f.x, f.z, 3.0, 9, 3, { slow: 0.35, slowDur: 0.8, color: 0x3aa7ff, slash: false, groundLevel: true });
+        this.instantBlast(f, f.x, f.z, 3.2, 11, 3, { slow: 0.35, slowDur: 0.8, color: 0x3aa7ff, slash: false, groundLevel: true });
         if (this.pveHas(f, 't_pulse_heal') && f.hp < f.maxHp) {
           f.hp = Math.min(f.maxHp, f.hp + 5);
           this.emit({ k: 'dmg', x: f.x, y: f.y + 2.35, z: f.z, t: '+5', kind: 'heal' });
@@ -1847,7 +2145,11 @@ export class Battle {
       if (f.propDelay > 0) f.propDelay = Math.max(0, f.propDelay - dt);
       vres = { hovered: false, cut: false, justFastFell: false };
     } else {
+      const propBefore = f.prop;
       vres = integrateVertical(f, mob, { jumpHeld: inp.jumpHeld, quickFall }, dt);
+      if (f.core === 'zephyr' && f.prop > propBefore && f.propDelay <= 0) {
+        f.prop = Math.min(f.maxProp, f.prop + (f.prop - propBefore) * 0.3);
+      }
     }
     if (vres.justFastFell) {
       this.useBuffer(f, 'bufDown');
@@ -1882,7 +2184,7 @@ export class Battle {
     const guardPressed = inp.guard && !f.prevGuard;
     f.prevGuard = inp.guard;
     if (f.state === 'idle' && f.grounded && inp.guard && f.energy > 0 && f.guardBreakT <= 0) {
-      if (guardPressed) f.parryT = PARRY_WINDOW;
+      if (guardPressed) f.parryT = PARRY_WINDOW * (f.core === 'bulwark' ? 1.35 : 1);
       f.guard = true;
       if (f.landingT > 0) f.landingT = 0;
       f.energy -= 18 * dt;
@@ -1917,8 +2219,17 @@ export class Battle {
         if (f.odT > 0) spd *= 1.12;
         if (f.fortT > 0) spd *= 0.7;
         if (f.huntT > 0) spd *= 1.45;
+        if (f.core === 'zephyr') spd *= 1.07;
+        if (f.furyT > 0) spd *= 1.1;
         spd *= f.speedMul;
         if (f.objBuffT > 0) spd *= 1.08;
+        if (this.rules.getEquipped(f.idx).length > 0) {
+          const mvCtx = this.rules.emit({ hook: 'onMoveModifier', actorIdx: f.idx, moveSpeedMul: 1, dt });
+          spd *= mvCtx.moveSpeedMul ?? 1;
+          if (f.hovering && Math.floor(this.time * 4) !== Math.floor((this.time - dt) * 4)) {
+            this.rules.emit({ hook: 'onHoverTick', actorIdx: f.idx, dt: 0.25, x: f.x, y: f.y, z: f.z });
+          }
+        }
         this.moveStep(f, mnx * spd * dt, mnz * spd * dt);
       }
     }
@@ -2067,7 +2378,16 @@ export class Battle {
           }
           this.useBuffer(f, 'diveBuf');
           this.useBuffer(f, 'bufBasic');
-          if (triggeredByBasic) this.startAttack(f);
+          if (triggeredByBasic) {
+            if (f.maxAmmo > 0 && f.overheatT > 0) {
+              if (f.idx === 0 && this.hintCd <= 0 && this.opts.mode !== 'replay' && this.opts.mode !== 'training') {
+                this.hintCd = 0.55;
+                this.opts.hooks.hint?.('武器过热散热中', 'resource');
+              }
+            } else {
+              this.startAttack(f);
+            }
+          }
         }
       }
       if (f.idx === 0 && this.hintCd <= 0 && f.state === 'idle' && this.opts.mode !== 'replay' && this.opts.mode !== 'training') {
@@ -2107,18 +2427,20 @@ export class Battle {
     f.atkAimZ = f.aimZ;
     const def = AIM_ASSIST[f.mech];
     if (!def || def.maxTurn <= 0) return;
-    const foe = this.fighters[1 - f.idx];
-    if (!foe.alive || foe.invuln > 0) return;
-    const locked = this.inputs[f.idx].lockTarget === true;
+    const enemies = this.enemiesOf(f).filter((e) => e.invuln <= 0);
+    if (enemies.length === 0) return;
+    const locked = this.inputs[f.idx]?.lockTarget === true;
+    const primary = this.primaryTargetOf(f);
     const picked = pickAimAssistTarget({
       ax: f.x, az: f.z, yaw: f.yaw, aimX: f.aimX, aimZ: f.aimZ,
       range, arcDeg, mech: f.mech,
-      candidates: [{ id: foe.idx, x: foe.x, z: foe.z, radius: foe.radius, locked }],
+      candidates: enemies.map((e) => ({ id: e.idx, x: e.x, z: e.z, radius: e.radius, locked: locked && e.id === primary.id })),
     });
     if (!picked) return;
+    const targetFoe = this.actors[picked.id] ?? primary;
     const res = aimAssistTurn({
       ax: f.x, az: f.z, yaw: f.yaw, tx: picked.x, tz: picked.z,
-      radiusA: f.radius, radiusT: foe.radius, maxTurn: def.maxTurn, lunge: def.lunge,
+      radiusA: f.radius, radiusT: targetFoe.radius, maxTurn: def.maxTurn, lunge: def.lunge,
     });
     f.yaw = res.yaw;
     if (res.lunge > 0) this.moveStep(f, res.x - f.x, res.z - f.z);
@@ -2154,103 +2476,21 @@ export class Battle {
   // ================= training lab =================
 
   private dummyInput(dt: number): InputState {
-    const inp = emptyInput();
-    const foe = this.fighters[0];
-    const d = this.fighters[1];
-    const st = this.dummyState;
-    st.t += dt;
-    const mode = this.dummyMode;
-    if (mode === 'replay') {
-      const rec = this.trainingRecording;
-      if (rec && rec.frames.length) {
-        let f = rec.frames[this.trainingPlayIdx % rec.frames.length];
-        this.trainingPlayStep++;
-        if (this.trainingPlayStep >= Math.max(1, f.n)) {
-          this.trainingPlayStep = 0;
-          this.trainingPlayIdx = (this.trainingPlayIdx + 1) % rec.frames.length;
-          f = rec.frames[this.trainingPlayIdx];
-        }
-        return unpackInput(f.i as unknown as PackedInput);
-      }
-    }
-    inp.aimX = foe.x; inp.aimZ = foe.z; inp.aimY = BODY_CENTER;
-    const dx = foe.x - d.x, dz = foe.z - d.z;
-    const dist = Math.hypot(dx, dz) || 1;
-    const nx = dx / dist, nz = dz / dist;
-    const toward = (v: number): void => { inp.mx = nx * v; inp.mz = nz * v; };
-    if (mode === 'move') {
-      if (st.t - st.aimT > 2.2) { st.aimT = st.t; st.dir = -st.dir || 1; }
-      if (dist > 5.2) toward(1);
-      else if (dist < 2.4) toward(-1);
-      else { inp.mx = -nz * st.dir; inp.mz = nx * st.dir; }
-    } else if (mode === 'guard') {
-      inp.guard = (st.t % 2.2) < 1.2;
-    } else if (mode === 'block') {
-      inp.guard = true;
-      if (dist > 4.6) toward(0.8);
-    } else if (mode === 'attack') {
-      const reach = d.def.basic.type === 'ranged' ? 11 : foe.radius + d.radius + 1.6;
-      if (dist > reach) toward(1);
-      st.attackCd -= dt;
-      if (dist <= reach + 0.8 && st.attackCd <= 0) {
-        st.attackCd = d.mech === 'tank' ? 1.15 : d.mech === 'cannon' ? 0.8 : 0.52;
-        st.attackHold = 0.34;
-      }
-      if (st.attackHold > 0) {
-        if (st.attackHold > 0.3) inp.basicPress = true;
-        st.attackHold -= dt;
-        inp.basic = true;
-      }
-    } else if (mode === 'jump') {
-      st.jumpCd -= dt;
-      if (st.jumpCd <= 0 && d.grounded) { st.jumpCd = 1.05; inp.jump = true; }
-      if (!d.grounded && d.vy > 0 && d.jumpHoldT > 0) inp.jumpHeld = true;
-    } else if (mode === 'airmove') {
-      if (d.grounded) {
-        st.jumpCd -= dt;
-        if (st.jumpCd <= 0) { st.jumpCd = 0.9; inp.jump = true; }
-      } else {
-        if (st.t - st.aimT > 1.7) { st.aimT = st.t; st.dir = -st.dir || 1; }
-        inp.mx = -nz * st.dir; inp.mz = nx * st.dir;
-        st.dashCd -= dt;
-        if (st.dashCd <= 0 && d.prop >= 20) { st.dashCd = 1.5; inp.dash = true; }
-        if (d.vy > 0 && d.jumpHoldT > 0) inp.jumpHeld = true;
-      }
-    } else if (mode === 'tech') {
-      if (!d.grounded && d.state === 'hurt' && d.airTechCd <= 0) inp.jump = true;
-    } else if (mode === 'dodge') {
-      st.dashCd = Math.max(0, st.dashCd - dt);
-      const adist = Math.hypot(dx, dz);
-      // threat: the player is winding up / swinging / casting while facing the dummy in range
-      const facing = adist > 0.05 ? -(Math.sin(foe.yaw) * dx + Math.cos(foe.yaw) * dz) / adist : 1;
-      const reach = foe.state === 'attack' ? 4.4 : foe.state === 'skill' ? 6.0 : 0;
-      const threat = foe.alive && reach > 0 && dist <= reach && facing > 0.2;
-      if (
-        threat && st.dashCd <= 0 && d.alive && d.state === 'idle' && d.guardBreakT <= 0 &&
-        d.dashCd <= 0 && this.canDash(d, MECH_MOBILITY[d.mech])
-      ) {
-        // dash away from the attacker; near an arena edge, slide along the boundary instead of into it
-        let ex = adist > 0.05 ? -dx / adist : -Math.sin(foe.yaw);
-        let ez = adist > 0.05 ? -dz / adist : -Math.cos(foe.yaw);
-        const b = this.arena.bounds;
-        const margin = d.radius + 0.4;
-        const inside = (px: number, pz: number): boolean => b.type === 'circle'
-          ? Math.hypot(px, pz) <= b.r - margin
-          : Math.abs(px) <= b.hw - margin && Math.abs(pz) <= b.hd - margin;
-        const span = 4.2;
-        if (!inside(d.x + ex * span, d.z + ez * span)) {
-          for (const turn of [0.55, -0.55, 1.1, -1.1, 1.65, -1.65]) {
-            const c = Math.cos(turn), s = Math.sin(turn);
-            const rx = ex * c - ez * s, rz = ex * s + ez * c;
-            if (inside(d.x + rx * span, d.z + rz * span)) { ex = rx; ez = rz; break; }
-          }
-        }
-        inp.mx = ex; inp.mz = ez;
-        inp.dash = true;
-        st.dashCd = 0.75;
-      }
-    }
-    return inp;
+    const res = computeDummyInput({
+      foe: this.fighters[0],
+      dummy: this.fighters[1],
+      dummyState: this.dummyState,
+      dummyMode: this.dummyMode,
+      bounds: this.arena.bounds,
+      dt,
+      canDash: (f, mob) => this.canDash(f, mob),
+      recording: this.trainingRecording,
+      playIdx: this.trainingPlayIdx,
+      playStep: this.trainingPlayStep,
+    });
+    this.trainingPlayIdx = res.playIdx;
+    this.trainingPlayStep = res.playStep;
+    return res.inp;
   }
 
   setDummyMode(mode: DummyMode): void {
@@ -2364,29 +2604,12 @@ export class Battle {
     this.updateVisuals(0);
   }
 
-  private serializeTrainFighter(f: Fighter): Record<string, number> {
-    return {
-      x: f.x, z: f.z, yaw: f.yaw, y: f.y, vy: f.vy, vx: f.vx, vz: f.vz,
-      hp: f.hp, maxHp: f.maxHp, energy: f.energy, od: f.od, prop: f.prop,
-      grounded: f.grounded ? 1 : 0, jumpCount: f.jumpCount, airDashCount: f.airDashCount,
-      s0: f.skills[0], s1: f.skills[1], s2: f.skills[2], dashCd: f.dashCd, basicCd: f.basicCd,
-    };
-  }
-
-  private applyTrainFighter(f: Fighter, d: Record<string, number>): void {
-    this.resetFighter(f);
-    f.x = d.x; f.z = d.z; f.yaw = d.yaw; f.y = d.y; f.vy = d.vy; f.vx = d.vx; f.vz = d.vz;
-    f.maxHp = d.maxHp; f.hp = Math.max(1, Math.min(d.maxHp, d.hp));
-    f.energy = d.energy; f.od = d.od; f.prop = d.prop;
-    f.grounded = d.grounded === 1; f.jumpCount = d.jumpCount; f.airDashCount = d.airDashCount;
-    f.skills[0] = d.s0; f.skills[1] = d.s1; f.skills[2] = d.s2;
-    f.dashCd = d.dashCd; f.basicCd = d.basicCd;
-    f.lastX = f.x; f.lastZ = f.z;
-  }
-
   trainingSaveState(): boolean {
     if (this.opts.mode !== 'training') return false;
-    this.trainingSaved = { p1: this.serializeTrainFighter(this.fighters[0]), p2: this.serializeTrainFighter(this.fighters[1]) };
+    this.trainingSaved = {
+      p1: serializeTrainingFighter(this.fighters[0]),
+      p2: serializeTrainingFighter(this.fighters[1]),
+    };
     return true;
   }
 
@@ -2395,222 +2618,142 @@ export class Battle {
     if (!s || this.opts.mode !== 'training') return false;
     this.clearProjectiles();
     this.clearAoes();
-    this.applyTrainFighter(this.fighters[0], s.p1);
-    this.applyTrainFighter(this.fighters[1], s.p2);
+    applyTrainingFighter(this.fighters[0], s.p1, (f) => this.resetFighter(f));
+    applyTrainingFighter(this.fighters[1], s.p2, (f) => this.resetFighter(f));
     this.over = false; this.overT = 0; this.hitstopT = 0; this.slowmoT = 0; this.acc = 0;
     return true;
   }
 
   trainingSetHitboxes(on: boolean): void {
     this.hitboxesOn = on;
-    if (on) this.buildDebugGroup();
-    if (this.debugGroup) this.debugGroup.visible = on;
+    this.trainingDebug.setVisible(this.root, on);
   }
 
   private buildDebugGroup(): void {
-    if (this.debugGroup) return;
-    const g = new THREE.Group();
-    const mkRing = (color: number): THREE.Mesh => {
-      const m = new THREE.Mesh(
-        new THREE.RingGeometry(0.93, 1.0, 40),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }),
-      );
-      m.rotation.x = -Math.PI / 2;
-      g.add(m);
-      return m;
-    };
-    this.debugFoeRing = mkRing(0xff5a5a);
-    this.debugPlayerRing = mkRing(0x6aff9a);
-    const pivot = new THREE.Object3D();
-    const arcMat = new THREE.MeshBasicMaterial({ color: 0xffe27a, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
-    const arc = new THREE.Mesh(new THREE.CircleGeometry(1, 24, Math.PI / 2 - 0.5, 1), arcMat);
-    arc.rotation.x = Math.PI / 2;
-    arc.visible = false;
-    pivot.add(arc);
-    g.add(pivot);
-    const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
-    const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0x9ff4ff, transparent: true, opacity: 0.75 }));
-    line.frustumCulled = false;
-    g.add(line);
-    g.visible = this.hitboxesOn;
-    this.debugGroup = g;
-    this.debugArcPivot = pivot;
-    this.debugArc = arc;
-    this.debugAimLine = line;
-    this.root.add(g);
+    this.trainingDebug.ensure(this.root, this.hitboxesOn);
   }
 
   private updateTrainingVisuals(): void {
-    if (!this.hitboxesOn) {
-      if (this.debugGroup) this.debugGroup.visible = false;
-      return;
-    }
-    if (!this.debugGroup) this.buildDebugGroup();
-    const g = this.debugGroup!;
-    g.visible = true;
-    const p = this.fighters[0], d = this.fighters[1];
-    if (this.debugFoeRing) {
-      this.debugFoeRing.visible = d.alive;
-      this.debugFoeRing.position.set(d.x, d.y + 0.09, d.z);
-      this.debugFoeRing.scale.setScalar(d.radius + 0.03);
-    }
-    if (this.debugPlayerRing) {
-      this.debugPlayerRing.visible = p.alive;
-      this.debugPlayerRing.position.set(p.x, p.y + 0.09, p.z);
-      this.debugPlayerRing.scale.setScalar(p.radius + 0.03);
-      const m = this.debugPlayerRing.material as THREE.MeshBasicMaterial;
-      m.color.setHex(p.invuln > 0 ? 0x4fd8ff : 0x6aff9a);
-    }
-    const hd = this.lastHitDebug;
-    if (hd && this.time <= hd.until && this.debugArc && this.debugArcPivot) {
-      const key = `${hd.range.toFixed(2)}|${hd.arc.toFixed(0)}`;
-      if (key !== this.debugArcKey) {
-        this.debugArcKey = key;
-        this.debugArc.geometry.dispose();
-        const arc = Math.min(2 * Math.PI, (hd.arc * Math.PI) / 180);
-        this.debugArc.geometry = new THREE.CircleGeometry(1, 28, Math.PI / 2 - arc / 2, arc);
-      }
-      this.debugArcPivot.position.set(hd.x, hd.y, hd.z);
-      this.debugArcPivot.rotation.y = hd.yaw;
-      this.debugArc.scale.setScalar(hd.range);
-      this.debugArc.visible = true;
-    } else if (this.debugArc) {
-      this.debugArc.visible = false;
-    }
-    if (this.debugAimLine) {
-      const pos = this.debugAimLine.geometry.getAttribute('position') as THREE.BufferAttribute;
-      pos.setXYZ(0, p.x, p.y + 1.0, p.z);
-      pos.setXYZ(1, p.aimX, p.aimY, p.aimZ);
-      pos.needsUpdate = true;
-    }
+    this.trainingDebug.update(this.root, this.hitboxesOn, this.fighters[0], this.fighters[1], this.time, this.lastHitDebug);
   }
 
   // ================= pve =================
 
-  getPveInfo(): { wave: number; risk: number; kills: number; upgrades: string[]; clearing: boolean; ready: boolean; waveDef: PveWaveDef | null } | null {
-    const pve = this.pve;
-    if (!pve) return null;
+  private pveCtx(): PveHostContext {
     return {
-      wave: pve.wave, risk: pve.risk, kills: pve.kills, upgrades: pve.upgrades.slice(),
-      clearing: pve.clearing, ready: pve.clearing && pve.notified, waveDef: pve.waveDef,
+      root: this.root,
+      rng: this.rng,
+      fxQuality: this.fxQuality,
+      hooks: this.opts.hooks,
+      getPlayer: () => this.fighters[0],
+      getFoe: () => this.fighters[1],
+      resetFighter: (f) => this.resetFighter(f),
+      setDiff: (d) => { this.diff = d; },
+      setAi: (ai) => { this.ai = ai; },
+      resetRoundState: (wave) => {
+        this.round = wave;
+        this.over = false;
+        this.overT = 0;
+        this.winner = -1;
+        this.reason = 'ko';
+        this.timeLeft = BATTLE_TIME;
+      },
+      clearProjectiles: () => this.clearProjectiles(),
+      clearAoes: () => this.clearAoes(),
+      resetStepTimers: () => { this.hitstopT = 0; this.slowmoT = 0; this.acc = 0; },
+      setFrozen: (frozen) => { this.frozen = frozen; },
+      emit: (ev) => this.emit(ev),
     };
+  }
+
+  getPveInfo() {
+    return this.pveRunner.getInfo();
   }
 
   private pveHas(f: Fighter, id: string): boolean {
-    return !!this.pve && f.idx === 0 && this.pve.upgrades.includes(id);
+    return this.pveRunner.has(f, id);
   }
 
   private setupPveWave(wave: number): void {
-    const pve = this.pve;
-    if (!pve) return;
-    const wd = pveWaveDef(wave, pve.risk, pve.seed);
-    pve.wave = wave;
-    pve.waveDef = wd;
-    pve.clearing = false;
-    pve.clearT = 0;
-    pve.notified = false;
-    const foe = this.fighters[1];
-    const def = MECHS[wd.mech];
-    foe.rig.dispose();
-    foe.rig.group.removeFromParent();
-    foe.rig = new MechRig(def, false);
-    foe.rig.setTeam(1);
-    foe.rig.setOutlineVisible(false);
-    foe.rig.setHotGlowBlend(0.55);
-    foe.rig.setEnergyGlowScale(0.72);
-    foe.rig.setDetail(this.fxQuality);
-    this.root.add(foe.rig.group);
-    foe.mech = wd.mech;
-    foe.def = def;
-    const big = wd.boss ? 1.36 : wd.elite ? 1.14 : 1;
-    foe.rig.group.scale.setScalar(big);
-    this.resetFighter(foe);
-    foe.radius = def.radius * (wd.boss ? 1.25 : wd.elite ? 1.08 : 1);
-    foe.maxHp = Math.max(20, Math.round(def.hp * wd.hpMul));
-    foe.hp = foe.maxHp;
-    foe.dmgMul = wd.dmgMul;
-    foe.speedMul = Math.min(1.5, wd.speedMul);
-    foe.elite = wd.elite;
-    foe.boss = wd.boss;
-    foe.energy = 60;
-    this.diff = DIFFS[wd.diff] ?? DIFFS[1];
-    this.ai = createAI(this.rng);
-    this.round = wave;
-    this.over = false;
-    this.overT = 0;
-    this.winner = -1;
-    this.reason = 'ko';
-    this.timeLeft = BATTLE_TIME;
-    this.emit({ k: 'ring', x: foe.x, z: foe.z, y: 0.08, c: def.color, r0: 0.5, r1: wd.boss ? 4.0 : 2.6, life: 0.45 });
-    this.emit({ k: 'flashfx', x: foe.x, y: 1.2, z: foe.z, c: 0xffe6c4, size: wd.boss ? 2.8 : 1.8, life: 0.16, core: 0.5 });
+    this.pveRunner.setupWave(this.pveCtx(), wave);
   }
 
   applyPveUpgrade(id: string): void {
-    const pve = this.pve;
-    if (!pve || pve.upgrades.includes(id)) return;
-    pve.upgrades.push(id);
-    const p = this.fighters[0];
-    if (id === 'g_vitality') {
-      p.maxHp += 35;
-      p.hp = Math.min(p.maxHp, p.hp + 35);
-    } else if (id === 'g_mobility') {
-      p.speedMul *= 1.08;
-    }
+    this.pveRunner.applyUpgrade(this.fighters[0], id);
   }
 
   nextPveWave(): PveWaveStartInfo | null {
-    const pve = this.pve;
-    if (!pve) return null;
-    this.clearProjectiles();
-    this.clearAoes();
-    this.hitstopT = 0; this.slowmoT = 0; this.acc = 0;
-    this.setupPveWave(pve.wave + 1);
-    const wd = pve.waveDef!;
-    const info: PveWaveStartInfo = {
-      wave: pve.wave, risk: pve.risk, title: wd.title, sub: wd.sub, affix: wd.affix,
-      elite: wd.elite, boss: wd.boss, mech: wd.mech,
-    };
-    this.frozen = false;
-    this.opts.hooks.onPveWaveStart?.(info);
-    return info;
+    return this.pveRunner.nextWave(this.pveCtx());
   }
 
   /** Upgrade ids offered after the current wave was cleared. */
   getPveChoices(): string[] {
-    const pve = this.pve;
-    if (!pve) return [];
-    const p = this.fighters[0];
-    return rollPveUpgrades(p.mech, pve.upgrades, pve.seed, pve.wave).map(u => u.id);
+    return this.pveRunner.getChoices(this.fighters[0]);
   }
 
   private pveOnEnemyDown(): void {
-    const pve = this.pve;
-    if (!pve || pve.clearing) return;
-    pve.clearing = true;
-    pve.clearT = 0;
-    pve.notified = false;
-    pve.kills++;
-    this.clearProjectiles();
-    this.clearAoes();
-    const p = this.fighters[0];
-    if (pve.upgrades.includes('b_kill_haste')) { p.skills[0] = 0; p.dashCd = 0; p.energy = Math.min(p.maxEnergy, p.energy + 20); }
-    if (pve.upgrades.includes('c_blast_haste')) { p.skills[1] = Math.max(0, p.skills[1] - 3); p.energy = Math.min(p.maxEnergy, p.energy + 25); }
-    if (pve.upgrades.includes('d_kill_haste')) { p.skills[0] = 0; p.skills[1] = 0; p.energy = Math.min(p.maxEnergy, p.energy + 20); }
-    if (pve.upgrades.includes('w_kill_dash')) { p.skills[0] = Math.max(0, p.skills[0] - 1.5); p.skills[1] = Math.max(0, p.skills[1] - 1.5); p.skills[2] = Math.max(0, p.skills[2] - 1.5); p.energy = Math.min(p.maxEnergy, p.energy + 15); }
-    this.opts.hooks.onAnalytic?.('pve_kill', { wave: pve.wave });
+    this.pveRunner.onEnemyDown(this.pveCtx());
+  }
+
+  /** Notify rule engine that a PvE/Campaign wave or encounter was cleared (fires onWaveCleared). */
+  notifyWaveCleared(actorIdx = 0): void {
+    const f = this.actors[actorIdx];
+    if (f && this.rules.getEquipped(actorIdx).length > 0) {
+      this.rules.emit({ hook: 'onWaveCleared', actorIdx, x: f.x, y: f.y, z: f.z });
+    }
+  }
+
+  /** Route Boss move strike through real Battle 3D hit geometry, parry, guard, invuln, VFX, and rule hooks. */
+  applyBossStrike(boss: Fighter, move: BossMoveDef, dmgMul = 1): DamageResult[] {
+    const results: DamageResult[] = [];
+    if (!boss.alive) return results;
+    const targets = this.enemiesOf(boss);
+    if (targets.length === 0) return results;
+
+    const lead = targets[0];
+    boss.yaw = Math.atan2(lead.x - boss.x, lead.z - boss.z);
+
+    const fx = Math.sin(boss.yaw);
+    const fz = Math.cos(boss.yaw);
+    const halfCos = Math.cos(((move.arcDeg * Math.PI) / 180) * 0.5);
+    const dmg = Math.max(1, Math.round(move.damage * dmgMul));
+
+    if (move.kind === 'zone') {
+      this.emit({ k: 'ring', x: boss.x, z: boss.z, y: boss.y + 0.08, c: 0xff4a3d, r0: 0.6, r1: move.radius, life: 0.35 });
+    } else {
+      this.emit({ k: 'slash', x: boss.x + fx * 1.4, y: boss.y + 1.2, z: boss.z + fz * 1.4, yaw: boss.yaw, c: move.kind === 'parryable' ? 0xf5f8ff : 0xff3d3d, range: move.range, arc: move.arcDeg, life: 0.24, pitch: 0 });
+    }
+
+    for (const t of targets) {
+      if (!t.alive) continue;
+      const dx = t.x - boss.x;
+      const dz = t.z - boss.z;
+      const dist = Math.hypot(dx, dz) || 0.001;
+      const nx = dx / dist;
+      const nz = dz / dist;
+
+      if (move.kind === 'zone') {
+        if (dist <= move.radius + t.radius && Math.abs(t.y - boss.y) <= 1.35) {
+          results.push(this.applyDamage(t, boss.idx, dmg, 6.0, nx, nz, { ignoreGuard: false, parryable: false }));
+        }
+      } else {
+        const dot = nx * fx + nz * fz;
+        const withinArc = move.arcDeg >= 359 || dot >= halfCos || dist < boss.radius + t.radius + 0.4;
+        if (dist <= move.range + t.radius && withinArc) {
+          results.push(
+            this.applyDamage(t, boss.idx, dmg, 6.5, nx, nz, {
+              ignoreGuard: move.kind === 'unblockable',
+              parryable: move.kind === 'parryable',
+            }),
+          );
+        }
+      }
+    }
+    return results;
   }
 
   private updatePve(dt: number): void {
-    const pve = this.pve;
-    if (!pve || !pve.clearing || pve.notified) return;
-    pve.clearT += dt;
-    if (pve.clearT >= 1.0) {
-      pve.notified = true;
-      const p = this.fighters[0];
-      this.opts.hooks.onPveWave?.({
-        wave: pve.wave, risk: pve.risk, hp: Math.max(0, Math.round(p.hp)), maxHp: p.maxHp, pool: this.getPveChoices(),
-      });
-    }
+    this.pveRunner.update(this.pveCtx(), dt);
   }
 
   // ================= neutral objective & control console =================
@@ -2686,6 +2829,154 @@ export class Battle {
     if (this.ctrl) {
       this.ctrl.alive = true; this.ctrl.hp = this.ctrl.maxHp; this.ctrl.respawnT = 0; this.ctrl.hitT = 0;
     }
+    if (this.supply) {
+      const c = this.supplyCandidates()[0];
+      this.supply.state = 'idle'; this.supply.kind = 'heal'; this.supply.t = 0;
+      this.supply.x = c.x; this.supply.y = c.y; this.supply.z = c.z; this.supply.targetY = c.y;
+      this.supply.life = 0; this.supply.slot = 0;
+    }
+  }
+
+  private supplyCandidates(): { x: number; y: number; z: number }[] {
+    const out: { x: number; y: number; z: number }[] = [];
+    for (const p of this.arena.platforms) {
+      if ((p.type === 'box' || p.type === 'one_way') && p.y >= 1.2 && p.y <= 4.2 && p.hw >= 1.4 && p.hd >= 1.4) {
+        out.push({ x: p.x, y: p.y, z: p.z });
+        if (out.length >= 2) break;
+      }
+    }
+    const b = this.arena.bounds;
+    const offX = (b.type === 'circle' ? b.r : b.hw) * 0.48;
+    const offZ = (b.type === 'circle' ? b.r : b.hd) * 0.36;
+    out.push({ x: -offX, y: 0, z: offZ }, { x: offX, y: 0, z: -offZ });
+    return out;
+  }
+
+  private supplyColor(kind: SupplyKind): number {
+    return kind === 'heal' ? 0x4dff9e : kind === 'charge' ? 0x55e6ff : 0xffb44c;
+  }
+
+  private initSupply(): void {
+    const c = this.supplyCandidates()[0];
+    this.supply = {
+      state: 'idle', kind: 'heal', t: 0,
+      x: c.x, y: c.y, z: c.z, targetY: c.y, life: 0, slot: 0,
+    };
+    const g = new THREE.Group();
+    const podMat = new THREE.MeshBasicMaterial({ color: 0x243040 });
+    const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.56, 0.86, 8), podMat);
+    pod.position.y = 0.58;
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0x4dff9e, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), coreMat);
+    core.position.y = 1.26;
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x4dff9e, transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.84, 1.0, 36), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.06;
+    ring.scale.setScalar(SUPPLY_R);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0x4dff9e, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.55, 8, 16, 1, true), beamMat);
+    beam.position.y = 4;
+    g.add(pod, core, ring, beam);
+    g.visible = false;
+    this.root.add(g);
+    this.supplyGroup = g;
+    this.supplyPod = pod;
+    this.supplyCore = core;
+    this.supplyRing = ring;
+    this.supplyBeam = beam;
+    this.supplyCoreMat = coreMat;
+    this.supplyRingMat = ringMat;
+  }
+
+  private updateSupply(dt: number): void {
+    const s = this.supply;
+    if (!s || this.over) return;
+    s.t += dt;
+    if (s.state === 'idle') {
+      const wait = s.life === 0 && s.slot === 0 ? SUPPLY_FIRST_IDLE : SUPPLY_RESPAWN_IDLE;
+      if (s.t >= wait) {
+        const cands = this.supplyCandidates();
+        s.slot = Math.floor(this.rng.next() * cands.length) % cands.length;
+        const pick = cands[s.slot];
+        s.kind = SUPPLY_KINDS[Math.floor(this.rng.next() * SUPPLY_KINDS.length) % SUPPLY_KINDS.length];
+        s.x = pick.x; s.z = pick.z; s.targetY = pick.y;
+        s.y = pick.y + 14;
+        s.state = 'falling';
+        s.t = 0;
+        s.life = 1;
+        this.emit({ k: 'ring', x: s.x, z: s.z, y: s.targetY + 0.08, c: this.supplyColor(s.kind), r0: 0.4, r1: SUPPLY_R, life: 0.45 });
+      }
+      return;
+    }
+    if (s.state === 'falling') {
+      const k = Math.min(1, s.t / SUPPLY_FALL_DUR);
+      s.y = s.targetY + 14 * (1 - k * k);
+      if (s.t >= SUPPLY_FALL_DUR) {
+        s.state = 'ready';
+        s.t = 0;
+        s.y = s.targetY;
+        const col = this.supplyColor(s.kind);
+        this.emit({ k: 'ring', x: s.x, z: s.z, y: s.y + 0.08, c: col, r0: 0.4, r1: SUPPLY_R + 1.0, life: 0.35 });
+        this.emit({ k: 'burst', x: s.x, y: s.y + 0.6, z: s.z, c: col, n: 12, sp: 4, life: 0.35, sz: 0.14, g: 5 });
+        this.emit({ k: 'sound', n: 'land' });
+        this.emit({ k: 'supply', n: 'spawn', pk: s.kind, by: -1, x: s.x, z: s.z });
+      }
+      return;
+    }
+    if (s.state === 'ready') {
+      for (const f of this.actors) {
+        if (!f.alive) continue;
+        const d = Math.hypot(f.x - s.x, f.z - s.z);
+        if (d <= SUPPLY_R + f.radius * 0.4 && Math.abs(f.y - s.y) <= 1.8) {
+          this.applySupplyPickup(f, s);
+          s.state = 'idle';
+          s.t = 0;
+          return;
+        }
+      }
+      if (s.t >= SUPPLY_READY_DUR) {
+        s.state = 'idle';
+        s.t = 0;
+      }
+    }
+  }
+
+  private applySupplyPickup(f: Fighter, s: SupplyState): void {
+    const col = this.supplyColor(s.kind);
+    if (s.kind === 'heal') {
+      const amt = Math.max(12, Math.round(f.maxHp * 0.22));
+      f.hp = Math.min(f.maxHp, f.hp + amt);
+      f.slowT = 0; f.slowMul = 1;
+      this.emit({ k: 'dmg', x: f.x, y: f.y + 2.4, z: f.z, t: `修复 +${amt}`, kind: 'heal' });
+    } else if (s.kind === 'charge') {
+      f.od = Math.min(OD_MAX, f.od + 40);
+      f.energy = f.maxEnergy;
+      f.skills[0] *= 0.55;
+      f.skills[1] *= 0.55;
+      if (f.maxAmmo > 0) { f.overheatT = 0; f.ammo = f.maxAmmo; }
+      this.emit({ k: 'dmg', x: f.x, y: f.y + 2.4, z: f.z, t: '聚能充沛', kind: 'info' });
+    } else {
+      f.furyT = Math.max(f.furyT, 7.0);
+      this.emit({ k: 'dmg', x: f.x, y: f.y + 2.4, z: f.z, t: '炽炎超频', kind: 'crit' });
+    }
+    this.emit({ k: 'ring', x: s.x, z: s.z, y: s.y + 0.1, c: col, r0: 0.4, r1: SUPPLY_R + 1.2, life: 0.36 });
+    this.emit({ k: 'flashfx', x: f.x, y: f.y + 1.1, z: f.z, c: col, size: 1.8, life: 0.16, core: 0.5 });
+    this.emit({ k: 'sound', n: 'charge' });
+    this.emit({ k: 'supply', n: 'pickup', pk: s.kind, by: f.idx, x: s.x, z: s.z });
+    this.opts.hooks.onAnalytic?.('supply_pickup', { idx: f.idx, kind: s.kind });
+  }
+
+  getSupplyInfo(): { state: SupplyState['state']; kind: SupplyKind; x: number; y: number; z: number } | null {
+    const s = this.supply;
+    if (!s || s.state === 'idle') return null;
+    return { state: s.state, kind: s.kind, x: s.x, y: s.y, z: s.z };
   }
 
   private updateObjective(dt: number): void {
@@ -2824,7 +3115,7 @@ export class Battle {
     if (!s || this.over) return;
     s.t += dt;
     const rad = this.suddenRadius(s);
-    for (const f of this.fighters) {
+    for (const f of this.actors) {
       if (!f.alive) continue;
       if (!this.inSuddenZone(f, rad) && f.sdTick <= 0) {
         f.sdTick = 0.4;
@@ -2883,6 +3174,27 @@ export class Battle {
       if (c.alive) {
         this.ctrlMat.opacity = 0.75 + 0.25 * Math.sin(this.time * 4);
         this.ctrlMat.color.setHex(c.hitT > 0 ? 0xffffff : 0x7df3ff);
+      }
+    }
+    const sup = this.supply;
+    if (sup && this.supplyGroup && this.supplyPod && this.supplyCore && this.supplyRing && this.supplyBeam && this.supplyCoreMat && this.supplyRingMat) {
+      const show = sup.state !== 'idle';
+      this.supplyGroup.visible = show;
+      if (show) {
+        const col = this.supplyColor(sup.kind);
+        this.supplyGroup.position.set(sup.x, sup.targetY, sup.z);
+        const podY = sup.y - sup.targetY;
+        this.supplyPod.position.y = podY + 0.58;
+        this.supplyCore.position.y = podY + 1.26 + Math.sin(this.time * 4) * 0.1;
+        this.supplyCore.rotation.y = this.time * 2.2;
+        this.supplyPod.rotation.y = this.time * 0.7;
+        this.supplyCoreMat.color.setHex(col);
+        this.supplyRingMat.color.setHex(col);
+        this.supplyRingMat.opacity = sup.state === 'falling' ? 0.35 + 0.45 * Math.abs(Math.sin(this.time * 10)) : 0.78;
+        this.supplyRing.scale.setScalar(SUPPLY_R * (sup.state === 'falling' ? 1 + 0.08 * Math.sin(this.time * 10) : 1));
+        const bm = this.supplyBeam.material as THREE.MeshBasicMaterial;
+        bm.color.setHex(col);
+        bm.opacity = sup.state === 'falling' ? 0.22 : 0.12;
       }
     }
     const sActive = !!this.sudden || this.suddenGuestT > 0;
@@ -3132,8 +3444,8 @@ export class Battle {
     f.guard = false;
     f.landingT = 0;
     f.atkAssist = false;
-    const foe = this.fighters[1 - f.idx];
-    const locked = this.inputs[f.idx].lockTarget === true && foe.alive && foe.invuln <= 0;
+    const foe = this.primaryTargetOf(f);
+    const locked = this.inputs[f.idx]?.lockTarget === true && foe.alive && foe.team !== f.team && foe.invuln <= 0;
     f.diveTargetId = locked ? foe.idx : -1;
     let dx = (locked ? foe.x : f.aimX) - f.x;
     let dz = (locked ? foe.z : f.aimZ) - f.z;
@@ -3177,7 +3489,7 @@ export class Battle {
       if (!f.grounded) {
         if (f.attackT >= tuning.startup) {
           // weak early-window tracking toward locked target or aim point
-          const foe = this.fighters[1 - f.idx];
+          const foe = f.diveTargetId >= 0 ? (this.actors[f.diveTargetId] ?? this.primaryTargetOf(f)) : this.primaryTargetOf(f);
           const onLock = f.diveTargetId >= 0 && foe.alive && foe.idx === f.diveTargetId;
           const tx = onLock ? foe.x : f.aimX;
           const tz = onLock ? foe.z : f.aimZ;
@@ -3329,6 +3641,22 @@ export class Battle {
         this.emit({ k: 'lightfx', x: mx, y: my, z: mz, c: boltColor, i: 16 });
         this.emit({ k: 'burst', x: f.x + dx * 1.4, y: f.y + 1.35 + dy * 1.4, z: f.z + dz * 1.4, c: 0xffd76a, n: 5, sp: 3, life: 0.18, sz: 0.12, g: 0 });
         this.cue('projectile_fire', f.x + dx * 1.35, f.z + dz * 1.35, { y: f.y + 1.35, color: 0xffd76a, dirX: dx, dirZ: dz });
+        if (f.maxAmmo > 0) {
+          f.ammo = Math.max(0, f.ammo - 1);
+          f.ammoDelay = b.reloadDelay ?? 0.8;
+          if (f.ammo < 1) {
+            f.ammo = 0;
+            const ohDur = (b.overheatDur ?? 1.25) * (f.core === 'conduit' ? 0.8 : 1);
+            f.overheatT = ohDur;
+            f.overheatMax = ohDur;
+            if (this.rules.getEquipped(f.idx).length > 0) {
+              this.rules.emit({ hook: 'onOverheat', actorIdx: f.idx, x: f.x, y: f.y, z: f.z });
+            }
+            this.emit({ k: 'sound', n: 'dash' });
+            this.emit({ k: 'sparks', x: mx, y: my, z: mz, c: 0xff7a4a, n: 10, sp: 4.5, dx: 0, dy: 0.8, dz: 0, cone: 0.7, life: 0.3, sz: 0.13, g: 2 });
+            this.emit({ k: 'dmg', x: f.x, y: f.y + 2.35, z: f.z, t: '过热散热', kind: 'info' });
+          }
+        }
       }
     }
     if (f.attackT >= f.attackDur) {
@@ -3342,9 +3670,10 @@ export class Battle {
 
   /** Dive-phase contact check: downward melee capsule hit, pogo bounce and recovery timer. */
   private slamDiveStrike(f: Fighter, tuning: SlamTuning): void {
-    const foe = this.fighters[1 - f.idx];
-    if (!foe.alive || foe.invuln > 0) return;
-    if (!downwardMeleeHits(f.x, f.y, f.z, foe.x, foe.y, foe.z, foe.radius, tuning.reach, tuning.hitRadius)) return;
+    const foe = this.enemiesOf(f).find((e) =>
+      e.invuln <= 0 && downwardMeleeHits(f.x, f.y, f.z, e.x, e.y, e.z, e.radius, tuning.reach, tuning.hitRadius),
+    );
+    if (!foe) return;
     const airTarget = !foe.grounded;
     const dx = foe.x - f.x, dz = foe.z - f.z;
     const d = Math.hypot(dx, dz);
@@ -3387,13 +3716,19 @@ export class Battle {
     const px = f.x + dx * 1.05, pz = f.z + dz * 1.05;
     this.emit({ k: 'ring', x: px, z: pz, y: f.y + 0.06, c: 0xffd28a, r0: 0.3, r1: 1.5, life: 0.22 });
     this.emit({ k: 'burst', x: px, y: f.y + 1.1, z: pz, c: 0xffd28a, n: 8, sp: 3.2, life: 0.26, sz: 0.13, g: 3 });
-    const foe = this.fighters[1 - f.idx];
-    if (!foe.alive || foe.invuln > 0 || foe.fortT > 0) return;
+    let foe: Fighter | null = null;
+    let bestD = Infinity;
+    for (const cand of this.enemiesOf(f)) {
+      if (cand.invuln > 0 || cand.fortT > 0) continue;
+      const vx = cand.x - f.x, vz = cand.z - f.z;
+      const d = Math.hypot(vx, vz);
+      const ang = Math.abs(angleDiff(Math.atan2(vx, vz) - yaw));
+      if (d - cand.radius > 2.15 || ang > 0.95 || Math.abs(cand.y - f.y) > 1.8) continue;
+      if (d < bestD) { bestD = d; foe = cand; }
+    }
+    if (!foe) return;
     const vx = foe.x - f.x, vz = foe.z - f.z;
-    const d = Math.hypot(vx, vz);
-    const ang = Math.abs(angleDiff(Math.atan2(vx, vz) - yaw));
-    if (d - foe.radius > 2.15 || ang > 0.95 || Math.abs(foe.y - f.y) > 1.8) return;
-    const nx = d > 0.05 ? vx / d : dx, nz = d > 0.05 ? vz / d : dz;
+    const nx = bestD > 0.05 ? vx / bestD : dx, nz = bestD > 0.05 ? vz / bestD : dz;
     if (foe.guard && foe.guardBreakT <= 0 && foe.energy > 0) {
       // grab crushes sustained guard — beats both blocking and a held parry window
       if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('grab_break', { idx: f.idx, mech: f.mech });
@@ -3420,7 +3755,12 @@ export class Battle {
     if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('skill_use', { idx: f.idx, skill: idx, mech: f.mech });
     const sk = f.def.skills[idx];
     const [dx, dz] = this.aimDir(f);
-    f.skills[idx] = sk.cooldown * this.rule.cdMul * (f.objBuffT > 0 ? 0.7 : 1);
+    let cd = sk.cooldown * this.rule.cdMul * (f.objBuffT > 0 ? 0.7 : 1) * (f.core === 'conduit' ? 0.88 : 1);
+    if (this.rules.getEquipped(f.idx).length > 0) {
+      const cdCtx = this.rules.emit({ hook: 'onCooldownQuery', actorIdx: f.idx, skillSlot: idx, cdMul: 1 });
+      cd *= cdCtx.cdMul ?? 1;
+    }
+    f.skills[idx] = Math.max(0.2, cd);
     f.state = 'skill';
     f.castSkill = idx;
     f.castT = 0;
@@ -3446,12 +3786,16 @@ export class Battle {
     const ry = f.y + 0.06;
     this.cue('skill_cast', f.x, f.z, { y: f.y + 1.2, color: col, power: 1, dirX: dx, dirZ: dz });
     if (idx === 2) {
+      const targetIdx = this.primaryTargetOf(f).idx;
       this.opts.hooks.impact?.({
         kind: 'ult', x: f.x, y: f.y + 1.3, z: f.z, dirX: dx, dirZ: dz, power: 1.6,
-        attackerIdx: f.idx, targetIdx: 1 - f.idx,
+        attackerIdx: f.idx, targetIdx,
         heavy: true, crit: false, ult: true, combo: 0, dmg: 0,
         color: f.def.color, accent: f.def.accent, edged: f.def.basic.type === 'melee', skill: sk.name,
       });
+    }
+    if (this.rules.getEquipped(f.idx).length > 0) {
+      this.rules.emit({ hook: 'onSkillCast', actorIdx: f.idx, skillSlot: idx, x: f.x, y: f.y, z: f.z });
     }
 
     if (f.mech === 'blade') {
@@ -3480,18 +3824,26 @@ export class Battle {
           spots.push([f.castAimX - px * 1.8, f.castAimZ - pz * 1.8, 0.2]);
         }
         for (const [tx, tz, extra] of spots) {
-          this.spawnAoe(f.idx, tx, tz, 3.4, 0.42 + extra, 30, 9, 0xff8a33, 0, 0, 6.2, 0.4);
+          this.spawnAoe(f.idx, tx, tz, 3.6, 0.36 + extra, 37, 9, 0xff8a33, 0, 0, 6.2, 0.4);
           this.spawnProjectile({
             owner: f.idx, kind: 'bomb',
             x: f.x, y: f.y + 1.4, z: f.z, vx: 0, vy: 0, vz: 0, gravity: 0, speed: 0, damage: 0, knock: 0,
-            radius: 0, pierce: false, life: 0.42 + extra, color: 0xff8a33,
-            sx: f.x, sz: f.z, tx, tz, y0: f.y + 1.4, ty: 0.12, dur: 0.42 + extra,
+            radius: 0, pierce: false, life: 0.36 + extra, color: 0xff8a33,
+            sx: f.x, sz: f.z, tx, tz, y0: f.y + 1.4, ty: 0.12, dur: 0.36 + extra,
           });
         }
         this.emit({ k: 'sound', n: 'shoot' });
         this.cue('projectile_fire', f.x, f.z, { y: f.y + 1.4, color: 0xff8a33, dirX: dx, dirZ: dz, power: 1.2 });
+        if (f.maxAmmo > 0) {
+          f.overheatT = 0;
+          f.ammo = Math.min(f.maxAmmo, Math.max(1, f.ammo + 3));
+        }
       } else {
         // orbital barrage: 3 strikes
+        if (f.maxAmmo > 0) {
+          f.overheatT = 0;
+          f.ammo = Math.min(f.maxAmmo, Math.max(1, f.ammo + 3));
+        }
         this.emit({ k: 'sound', n: 'charge' });
         this.emit({ k: 'shake', m: 0.25 });
         const px = -dz, pz = dx;
@@ -3504,9 +3856,10 @@ export class Battle {
         this.emit({ k: 'ring', x: f.x, z: f.z, y: ry, c: col, r0: 0.4, r1: 1.8, life: 0.3 });
       } else if (idx === 1) {
         f.drT = Math.max(f.drT, 2.0);
-        f.drVal = Math.max(f.drVal, 0.4);
+        f.drVal = Math.max(f.drVal, 0.40);
         this.emit({ k: 'sound', n: 'shieldUp' });
-        this.emit({ k: 'ring', x: f.x, z: f.z, y: ry, c: 0x3aa7ff, r0: 0.5, r1: 2.4, life: 0.35 });
+        this.emit({ k: 'ring', x: f.x, z: f.z, y: ry, c: 0x3aa7ff, r0: 0.5, r1: 3.1, life: 0.35 });
+        this.instantBlast(f, f.x, f.z, 3.0, 10, 7, { color: 0x3aa7ff, slash: false, groundLevel: true, airStun: 0.3 });
       } else {
         f.drT = Math.max(f.drT, 3.5);
         f.drVal = Math.max(f.drVal, 0.3);
@@ -3522,8 +3875,12 @@ export class Battle {
         this.emit({ k: 'sound', n: 'charge' });
         this.emit({ k: 'ring', x: f.x + dx * 1.4, z: f.z + dz * 1.4, y: ry, c: 0xffa630, r0: 0.2, r1: 1.1, life: 0.34 });
       } else if (idx === 1) {
-        // 羽披折跃: short feather dash + fire-rate buff
+        // 羽披折跃: short feather dash + fire-rate buff + tactical reload
         f.invuln = Math.max(f.invuln, 0.22);
+        if (f.maxAmmo > 0) {
+          f.overheatT = 0;
+          f.ammo = Math.min(f.maxAmmo, f.ammo + 2);
+        }
         this.emit({ k: 'sound', n: 'dash' });
         this.emit({ k: 'burst', x: f.x, y: f.y + 1.0, z: f.z, c: 0xffa630, n: 10, sp: 3.2, life: 0.3, sz: 0.15, g: 0 });
         this.cue('dash', f.x, f.z, { y: f.y + 0.9, color: 0xffa630, power: 1.1, dirX: dx, dirZ: dz });
@@ -3575,7 +3932,7 @@ export class Battle {
       } else if (idx === 1) {
         f.invuln = Math.max(f.invuln, 0.45);
         f.speedT = Math.max(f.speedT, 1.6);
-        this.spawnAoe(f.idx, f.x, f.z, this.pveHas(f, 'd_e_big') ? 4.35 : 2.9, 0.65, this.pveHas(f, 'd_e_big') ? 33 : 22, 6, 0xa855ff, 0, 0, 4.5, 0.35);
+        this.spawnAoe(f.idx, f.x, f.z, this.pveHas(f, 'd_e_big') ? 4.35 : 3.0, 0.48, this.pveHas(f, 'd_e_big') ? 36 : 26, 6, 0xa855ff, 0, 0, 4.5, 0.35);
         this.emit({ k: 'sound', n: 'teleport' });
         this.emit({ k: 'burst', x: f.x, y: f.y + 1, z: f.z, c: col, n: 12, sp: 3.5, life: 0.35, sz: 0.16, g: 0 });
       } else {
@@ -3590,7 +3947,6 @@ export class Battle {
     f.stateT = f.castT;
     const t = f.castT;
     const dirX = f.castDirX, dirZ = f.castDirZ;
-    const foe = this.fighters[1 - f.idx];
     const col = f.def.color;
     const ry = f.y + 0.06;
 
@@ -3607,7 +3963,7 @@ export class Battle {
           this.emit({ k: 'shake', m: 0.3 });
           this.emit({ k: 'flashfx', x: f.x + dirX * 2.2, y: f.y + 1.2, z: f.z + dirZ * 2.2, c: col, size: 1.6, life: 0.16, core: 0.5 });
           this.emit({ k: 'lightfx', x: f.x + dirX * 2.0, y: f.y + 1.3, z: f.z + dirZ * 2.0, c: col, i: 24 });
-          this.meleeStrike(f, qWide ? 5.7 : 4.9, qWide ? 185 : 165, qWide ? 39 : 30, 8, { kind: 'crit', color: col, isDashHit: false, launch: 6.5, airStun: 0.45, pitch: 0.62 });
+          this.meleeStrike(f, qWide ? 5.7 : 4.9, qWide ? 185 : 165, qWide ? 35 : 27, 8, { kind: 'crit', color: col, isDashHit: false, launch: 6.5, airStun: 0.45, pitch: 0.62 });
         }
         if (t >= 0.44) this.endSkill(f);
       } else if (f.castSkill === 1) {
@@ -3632,7 +3988,7 @@ export class Battle {
           this.emit({ k: 'shake', m: 0.24 });
           this.emit({ k: 'ring', x: f.x, z: f.z, y: ry, c: col, r0: 0.8, r1: 3.8, life: 0.28 });
           this.emit({ k: 'slash', x: f.x, z: f.z, yaw: f.yaw + f.castStage * 1.57, c: col, range: 4.0, arc: 360, life: 0.22, y: f.y + 1.0, pitch: f.castStage % 2 ? 0.32 : -0.28 });
-          this.meleeStrike(f, 4.1, 360, 17, 5, { kind: 'normal', color: col, isDashHit: false, slash: false, airStun: 0.3 });
+          this.meleeStrike(f, 4.1, 360, 15, 5, { kind: 'normal', color: col, isDashHit: false, slash: false, airStun: 0.3 });
         }
         if (t >= 1.42) {
           f.spinActive = false;
@@ -3649,7 +4005,7 @@ export class Battle {
             owner: f.idx, kind: 'rail',
             x: f.x + ax * 1.4, y: f.y + 1.35 + ay * 1.4, z: f.z + az * 1.4,
             vx: ax * 44, vy: ay * 44, vz: az * 44, gravity: 0, speed: 44,
-            damage: railCore ? 46 : 33, knock: railCore ? 11 : 9, launch: 6, airStun: 0.45, radius: railCore ? 0.8 : 0.6, pierce: true, life: 0.95, color: 0x66e8ff,
+            damage: railCore ? 48 : 36, knock: railCore ? 11 : 9, launch: 6, airStun: 0.45, radius: railCore ? 0.8 : 0.6, pierce: true, life: 0.95, color: 0x66e8ff,
           });
           this.emit({ k: 'sound', n: 'rail' });
           this.emit({ k: 'shake', m: 0.5 });
@@ -3668,20 +4024,24 @@ export class Battle {
       }
     } else if (f.mech === 'tank') {
       if (f.castSkill === 0) {
-        if (t >= 0.3 && f.castStage === 0) {
+        if (t >= 0.04 && t <= 0.24) {
+          this.moveStep(f, dirX * 10 * dt, dirZ * 10 * dt);
+          this.emitTrail(f, col, 0.24);
+        }
+        if (t >= 0.28 && f.castStage === 0) {
           f.castStage = 1;
           const cx = f.x + dirX * 2.1, cz = f.z + dirZ * 2.1;
           const qBig = this.pveHas(f, 't_quake_big');
-          const qr = qBig ? 4.2 : 3.3;
+          const qr = qBig ? 4.3 : 3.5;
           this.emit({ k: 'sound', n: 'heavyHit' });
           this.emit({ k: 'shake', m: 0.7 });
           this.emit({ k: 'explode', x: cx, z: cz, r: qr, c: col, y: f.y });
           this.emit({ k: 'flashfx', x: cx, y: f.y + 0.7, z: cz, c: 0xffe6c4, size: 2.4, life: 0.14, core: 0.5 });
           this.opts.hooks.cam?.('slam', cx, cz, 1);
           this.cue('hammer_slam', cx, cz, { y: f.y + 0.6, color: col, power: 1.3 });
-          this.instantBlast(f, cx, cz, qr, qBig ? 26.25 : 21, 11, { color: col, slash: false, slow: 0.5, slowDur: 1.0, groundLevel: true, airStun: 0.3 });
+          this.instantBlast(f, cx, cz, qr, qBig ? 29 : 24, 11, { color: col, slash: false, slow: 0.5, slowDur: 1.0, groundLevel: true, airStun: 0.3 });
         }
-        if (t >= 0.78) this.endSkill(f);
+        if (t >= 0.72) this.endSkill(f);
       } else if (f.castSkill === 1) {
         if (t >= 0.25) this.endSkill(f);
       } else {
@@ -3694,7 +4054,7 @@ export class Battle {
           f.castStage = 1;
           const [ax, ay, az] = this.aimDir3(f);
           const pierceUp = this.pveHas(f, 'f_rail_pierce');
-          const dmgQ = pierceUp ? 36 * 1.35 : 36;
+          const dmgQ = pierceUp ? 50 : 38;
           this.spawnProjectile({
             owner: f.idx, kind: 'rail',
             x: f.x + ax * 1.5, y: f.y + 1.35 + ay * 1.5, z: f.z + az * 1.5,
@@ -3734,7 +4094,7 @@ export class Battle {
             owner: f.idx, kind: 'rail',
             x: f.x + ax * 1.6, y: f.y + 1.4 + ay * 1.6, z: f.z + az * 1.6,
             vx: ax * 70, vy: ay * 70, vz: az * 70, gravity: 0, speed: 70,
-            damage: beamUp ? 37.5 : 30, knock: 7, launch: 4, airStun: 0.4, radius: beamUp ? 1.15 : 0.9,
+            damage: beamUp ? 45 : 36, knock: 7, launch: 4, airStun: 0.4, radius: beamUp ? 1.15 : 0.9,
             pierce: true, life: 1.5, color: 0xffe08a, pierceDecay: 1, pierceHeavyStop: false,
           });
           this.emit({ k: 'sound', n: 'rail' });
@@ -3753,7 +4113,7 @@ export class Battle {
           f.castStage = 1;
           const oct = this.pveHas(f, 'a_octagon');
           const r = oct ? 3.9 : 3.2;
-          const dmgQ = oct ? 28 * 1.2 : 28;
+          const dmgQ = oct ? 32 : 27;
           this.emit({ k: 'sound', n: 'heavyHit' });
           this.emit({ k: 'shake', m: 0.45 });
           this.emit({ k: 'slash', x: f.x, z: f.z, yaw: f.yaw, c: 0xff7a2a, range: r, arc: 150, life: 0.26, y: f.y + 1.1, pitch: 0.1 });
@@ -3775,14 +4135,17 @@ export class Battle {
           this.emit({ k: 'shake', m: 0.4 });
           this.emit({ k: 'slash', x: f.x, z: f.z, yaw: f.yaw, c: 0xffb04a, range: 2.6, arc: 100, life: 0.22, y: f.y + 1.0, pitch: 0.05 });
           const hit = this.meleeStrike(f, 2.6, 100, 21, 12, { kind: 'normal', color: 0xffb04a, launch: 3.5, airStun: 0.4, pitch: 0.05 });
-          const foeRam = this.fighters[1 - f.idx];
-          if (hit && foeRam.alive && this.nearWall(foeRam.x, foeRam.z, foeRam.radius + 1.0)) {
-            const wallDmg = ramUp ? 21 : 14;
-            this.emit({ k: 'sound', n: 'break' });
-            this.emit({ k: 'shake', m: 0.5 });
-            this.emit({ k: 'flashfx', x: foeRam.x, y: foeRam.y + 1.1, z: foeRam.z, c: 0xffe6c4, size: 2.0, life: 0.14, core: 0.5 });
-            this.emit({ k: 'dmg', x: foeRam.x, y: foeRam.y + 2.5, z: foeRam.z, t: '撞墙', kind: 'crit' });
-            this.applyDamage(foeRam, f.idx, wallDmg, 4, dirX, dirZ, { kind: 'crit', airStun: 0.4 });
+          if (hit) {
+            for (const foeRam of this.enemiesOf(f)) {
+              if (Math.hypot(foeRam.x - f.x, foeRam.z - f.z) - foeRam.radius <= 3.1 && this.nearWall(foeRam.x, foeRam.z, foeRam.radius + 1.0)) {
+                const wallDmg = ramUp ? 21 : 14;
+                this.emit({ k: 'sound', n: 'break' });
+                this.emit({ k: 'shake', m: 0.5 });
+                this.emit({ k: 'flashfx', x: foeRam.x, y: foeRam.y + 1.1, z: foeRam.z, c: 0xffe6c4, size: 2.0, life: 0.14, core: 0.5 });
+                this.emit({ k: 'dmg', x: foeRam.x, y: foeRam.y + 2.5, z: foeRam.z, t: '撞墙', kind: 'crit' });
+                this.applyDamage(foeRam, f.idx, wallDmg, 4, dirX, dirZ, { kind: 'crit', airStun: 0.4 });
+              }
+            }
           }
         }
         if (t >= 0.48) this.endSkill(f);
@@ -3803,8 +4166,7 @@ export class Battle {
             color: colSlam, slash: false, groundLevel: true, launch: 0, airStun: 0.4,
             slam: true, fromSlam: true, parryable: false, heavy: true,
           });
-          for (const tgt of this.fighters) {
-            if (tgt.idx === f.idx || !tgt.alive) continue;
+          for (const tgt of this.enemiesOf(f)) {
             const dd = Math.hypot(tgt.x - f.x, tgt.z - f.z);
             if (dd <= r + tgt.radius * 0.3 && tgt.fortT <= 0 && tgt.mech !== 'tank' && tgt.mech !== 'anvil' && tgt.grounded) {
               tgt.state = 'hurt';
@@ -3825,16 +4187,16 @@ export class Battle {
         if (f.castStage === 0 && t >= 0.06) {
           f.castStage = 1;
           this.emit({ k: 'sound', n: 'slash' });
-          this.meleeStrike(f, 2.1, 130, 10, 2.4, { color: 0xb8ff3a, pitch: 0.22, airStun: 0.28 });
+          this.meleeStrike(f, 2.45, 135, 10, 2.4, { color: 0xb8ff3a, pitch: 0.22, airStun: 0.28 });
         } else if (f.castStage === 1 && t >= 0.16) {
           f.castStage = 2;
           this.emit({ k: 'sound', n: 'slash' });
-          this.meleeStrike(f, 2.1, 130, 10, 2.4, { color: 0xb8ff3a, pitch: -0.18, airStun: 0.28 });
+          this.meleeStrike(f, 2.45, 135, 10, 2.4, { color: 0xb8ff3a, pitch: -0.18, airStun: 0.28 });
         } else if (f.castStage === 2 && t >= 0.28) {
           f.castStage = 3;
           this.emit({ k: 'sound', n: 'slash' });
           this.emit({ k: 'shake', m: 0.22 });
-          this.meleeStrike(f, 2.3, 140, qEdge ? 22.4 : 16, 6, { color: 0xffd27a, kind: 'crit', launch: 4.5, airStun: 0.4, pitch: 0 });
+          this.meleeStrike(f, 2.65, 145, qEdge ? 20 : 14, 6, { color: 0xffd27a, kind: 'crit', launch: 4.5, airStun: 0.4, pitch: 0 });
         }
         if (t >= 0.28 && t <= 0.40) {
           const lunge = qEdge ? 24 : 17;
@@ -3847,7 +4209,7 @@ export class Battle {
         if (t >= 0.18 && f.castStage === 0) {
           f.castStage = 1;
           const tailUp = this.pveHas(f, 'w_tail_slow');
-          const r = tailUp ? 3.4 : 2.8;
+          const r = tailUp ? 3.5 : 2.95;
           this.emit({ k: 'sound', n: 'slash' });
           this.emit({ k: 'slash', x: f.x, z: f.z, yaw: f.yaw + Math.PI, c: 0xb8ff3a, range: r, arc: 360, life: 0.24, y: f.y + 0.95, pitch: -0.05 });
           this.emit({ k: 'ring', x: f.x, z: f.z, y: ry, c: 0xb8ff3a, r0: 0.5, r1: r, life: 0.26 });
@@ -3879,7 +4241,7 @@ export class Battle {
           this.emit({ k: 'sound', n: 'slash' });
           this.emit({ k: 'slash', x: f.x, z: f.z, yaw: f.yaw, c: col, range: 2.6, arc: 360, life: 0.25, y: f.y + 1.0, pitch: 0.25 });
           this.emit({ k: 'flashfx', x: f.x, y: f.y + 1.1, z: f.z, c: col, size: 1.3, life: 0.11, core: 0.5 });
-          this.instantBlast(f, f.x, f.z, 2.4, this.pveHas(f, 'd_q_edge') ? 32.4 : 24, 3, { color: col, slash: false, isDashHit: true, launch: 4.5, airStun: 0.35 });
+          this.instantBlast(f, f.x, f.z, 2.4, this.pveHas(f, 'd_q_edge') ? 34 : 26, 3, { color: col, slash: false, isDashHit: true, launch: 4.5, airStun: 0.35 });
         }
         if (t >= 0.32) {
           if (f.mech === 'dash') f.speedT = Math.max(f.speedT, 0.9);
@@ -3888,9 +4250,10 @@ export class Battle {
       } else if (f.castSkill === 1) {
         if (t >= 0.25) this.endSkill(f);
       } else {
-        // thousand shadows: teleport around foe and slash
+        // thousand shadows: teleport around primary enemy target and slash
+        const foe = this.primaryTargetOf(f);
         const tickAt = 0.1 + f.castStage * 0.19;
-        if (t >= tickAt && f.castStage < 7 && foe.alive) {
+        if (t >= tickAt && f.castStage < 7 && foe.alive && foe.team !== f.team) {
           f.castStage++;
           const a = this.rng.next() * Math.PI * 2;
           const nx = foe.x + Math.cos(a) * 2.4, nz = foe.z + Math.sin(a) * 2.4;
@@ -3915,7 +4278,7 @@ export class Battle {
             this.emit({ k: 'sound', n: 'slash' });
             this.emit({ k: 'slash', x: f.x, z: f.z, yaw: f.yaw, c: col, range: 2.8, arc: 200, life: 0.2, y: f.y + 1.0, pitch: f.castStage % 2 ? 0.55 : -0.45 });
             this.emit({ k: 'flashfx', x: f.x + (foe.x - f.x) * 0.4, y: f.y + 1.1, z: f.z + (foe.z - f.z) * 0.4, c: 0xe4c2ff, size: 1.3, life: 0.1, core: 0.45 });
-            this.instantBlast(f, f.x + (foe.x - f.x) * 0.5, f.z + (foe.z - f.z) * 0.5, 2.4, 12, 2.5, { color: col, slash: false, isDashHit: true, singleTarget: foe.idx });
+            this.instantBlast(f, f.x + (foe.x - f.x) * 0.5, f.z + (foe.z - f.z) * 0.5, 2.4, 14, 2.5, { color: col, slash: false, isDashHit: true, singleTarget: foe.idx });
           }
         }
         if (t >= 1.55) this.endSkill(f);
@@ -3950,7 +4313,7 @@ export class Battle {
     if (ml > 0.2) { dx = inp.mx / ml; dz = inp.mz / ml; }
     else { const [ax, az] = this.aimDir(f); dx = ax; dz = az; }
     const air = !f.grounded;
-    const dashMul = this.pveHas(f, 'd_dash_cd') ? 0.65 : 1;
+    const dashMul = (this.pveHas(f, 'd_dash_cd') ? 0.65 : 1) * (f.core === 'zephyr' ? 0.82 : 1);
     f.state = 'dash';
     f.stateT = 0;
     f.dashDirX = dx; f.dashDirZ = dz;
@@ -3991,6 +4354,9 @@ export class Battle {
     if (this.pveHas(f, 'b_dash_slash')) {
       this.spawnAoe(f.idx, f.x, f.z, 2.6, 0.25, 14, 3, f.def.color, 0, 0, 4.5, 0.3);
     }
+    if (this.rules.getEquipped(f.idx).length > 0) {
+      this.rules.emit({ hook: 'onDash', actorIdx: f.idx, x: f.x, y: f.y, z: f.z });
+    }
   }
 
   private breakGuard(f: Fighter): void {
@@ -4024,6 +4390,9 @@ export class Battle {
     this.emit({ k: 'dmg', x: f.x, y: f.y + 2.2, z: f.z, t: '破防', kind: 'info' });
     this.emit({ k: 'shake', m: 0.38 });
     this.emit({ k: 'flash', c: '#aee6ff', a: 0.12, d: 0.15 });
+    if (this.rules.getEquipped(f.idx).length > 0) {
+      this.rules.emit({ hook: 'onGuardBreak', actorIdx: f.idx, x: f.x, y: f.y, z: f.z });
+    }
     this.opts.hooks.cam?.('finisher', f.x, f.z, 0.7);
   }
 
@@ -4035,6 +4404,13 @@ export class Battle {
     target.parries++;
     target.energy = Math.min(target.maxEnergy, target.energy + 12);
     target.od = Math.min(OD_MAX, target.od + 15);
+    if (target.core === 'bulwark' && target.hp < target.maxHp) {
+      const heal = Math.min(10, target.maxHp - target.hp);
+      if (heal > 0) {
+        target.hp += heal;
+        this.emit({ k: 'dmg', x: target.x, y: target.y + 2.5, z: target.z, t: `+${Math.round(heal)}`, kind: 'heal' });
+      }
+    }
     if (attacker && attacker.alive) {
       attacker.vx -= dirX * 6;
       attacker.vz -= dirZ * 6;
@@ -4054,7 +4430,10 @@ export class Battle {
         this.lastSlamWasWhiff = false;
       }
     }
-    this.parryBurst(target.x - dirX * target.radius * 0.6, target.y + 1.25, target.z - dirZ * target.radius * 0.6, target, dirX, dirZ);
+    this.parryBurst(target.x - dirX * target.radius * 0.6, target.y + 1.25, target.z - dirZ * target.radius * 0.6, target, attacker, dirX, dirZ);
+    if (this.rules.getEquipped(target.idx).length > 0) {
+      this.rules.emit({ hook: 'onParry', actorIdx: target.idx, targetIdx: attacker?.idx, x: target.x, y: target.y, z: target.z });
+    }
     if (attacker && attacker.alive && this.pveHas(target, 't_parry_wave')) {
       this.instantBlast(target, target.x, target.z, 3.2, 20, 4, {
         color: target.def.color, slash: false, launch: 4, airStun: 0.35, singleTarget: attacker.idx,
@@ -4063,7 +4442,7 @@ export class Battle {
   }
 
   /** Shared parry/deflect feedback burst. `dirX/dirZ` is the incoming attack direction. */
-  private parryBurst(x: number, y: number, z: number, target: Fighter, dirX: number, dirZ: number): void {
+  private parryBurst(x: number, y: number, z: number, target: Fighter, attacker: Fighter | null, dirX: number, dirZ: number): void {
     this.emit({ k: 'ring', x: target.x, z: target.z, y: target.y + 0.06, c: 0x9ff4ff, r0: 0.4, r1: 2.8, life: 0.34 });
     this.emit({ k: 'ring', x: target.x, z: target.z, y: target.y + 0.08, c: 0xffffff, r0: 0.25, r1: 1.7, life: 0.24 });
     this.emit({ k: 'sparks', x, y, z, c: 0x9ff4ff, n: 20, sp: 10, dx: -dirX, dy: 0.5, dz: -dirZ, cone: 1.05, life: 0.45, sz: 0.15, g: 10 });
@@ -4081,7 +4460,7 @@ export class Battle {
     target.rig.setFlash(0.8);
     this.opts.hooks.impact?.({
       kind: 'parry', x, y, z, dirX, dirZ, power: 1.4,
-      attackerIdx: 1 - target.idx, targetIdx: target.idx,
+      attackerIdx: attacker ? attacker.idx : this.primaryTargetOf(target).idx, targetIdx: target.idx,
       heavy: true, crit: false, ult: false, combo: 0, dmg: 0,
       color: 0x9ff4ff, accent: 0xffffff, edged: false,
     });
@@ -4113,7 +4492,7 @@ export class Battle {
     this.opts.hooks.cam?.('finisher', f.x, f.z, 1.1);
     this.opts.hooks.impact?.({
       kind: 'surge', x: f.x, y: f.y + 1.2, z: f.z, dirX: 0, dirZ: 0, power: 1.3,
-      attackerIdx: f.idx, targetIdx: 1 - f.idx, heavy: true, crit: false, ult: false, combo: 0, dmg: 0,
+      attackerIdx: f.idx, targetIdx: this.primaryTargetOf(f).idx, heavy: true, crit: false, ult: false, combo: 0, dmg: 0,
       color: f.def.color, accent: col, edged: false,
     });
   }
@@ -4151,11 +4530,10 @@ export class Battle {
     this.opts.hooks.cam?.('finisher', f.x, f.z, 1.0);
     this.opts.hooks.impact?.({
       kind: 'surge', x: f.x, y: f.y + 1.1, z: f.z, dirX: 0, dirZ: 0, power: 1.2,
-      attackerIdx: f.idx, targetIdx: 1 - f.idx, heavy: true, crit: false, ult: false, combo: 0, dmg: 0,
+      attackerIdx: f.idx, targetIdx: this.primaryTargetOf(f).idx, heavy: true, crit: false, ult: false, combo: 0, dmg: 0,
       color: 0xffffff, accent: col, edged: false,
     });
-    const foe = this.fighters[1 - f.idx];
-    if (foe.alive) {
+    for (const foe of this.enemiesOf(f)) {
       const dx = foe.x - f.x, dz = foe.z - f.z;
       const d = Math.hypot(dx, dz);
       if (d <= 3.4 + foe.radius) {
@@ -4191,8 +4569,7 @@ export class Battle {
       if (opts.finisher) this.emit({ k: 'slash', x: f.x, z: f.z, yaw: yaw + 0.5, c: 0xffffff, range: range * 1.1, arc: arcDeg * 0.7, life: 0.24, y: f.y + 1.0, pitch: -pitch * 0.5 });
     }
     let hit = false;
-    const foe = this.fighters[1 - f.idx];
-    if (foe.alive) {
+    for (const foe of this.enemiesOf(f)) {
       const vx = foe.x - f.x, vz = foe.z - f.z;
       const d = Math.hypot(vx, vz);
       const ang = Math.abs(angleDiff(Math.atan2(vx, vz) - yaw));
@@ -4240,8 +4617,7 @@ export class Battle {
       this.emit({ k: 'burst', x: cx, y: cy, z: cz, c: color, n: 14, sp: 5, life: 0.4, sz: 0.16, g: 6 });
     }
     let hits = 0;
-    for (const tgt of this.fighters) {
-      if (tgt.idx === f.idx || !tgt.alive) continue;
+    for (const tgt of this.enemiesOf(f)) {
       if (opts.singleTarget !== undefined && tgt.idx !== opts.singleTarget) continue;
       const dx = tgt.x - cx, dz = tgt.z - cz;
       const d = Math.hypot(dx, dz);
@@ -4321,9 +4697,11 @@ export class Battle {
     let launch = opts.launch ?? 0;
     let airStun = opts.airStun ?? 0;
     let slam = opts.slam ?? false;
-    const attacker = attackerIdx >= 0 ? this.fighters[attackerIdx] : null;
+    const attacker = attackerIdx >= 0 ? (this.actors[attackerIdx] ?? null) : null;
     if (attacker) {
       dmg *= attacker.dmgMul * this.rule.dmgMul;
+      if (attacker.furyT > 0) dmg *= 1.18;
+      if (attacker.core === 'striker' && (attacker.state === 'skill' || opts.finisher)) dmg *= 1.12;
       // 猎隼被动 隼眼标记: each exposed weak point raises follow-up damage on the marked target
       if (attacker.mech === 'falcon' && target.markBy === attacker.idx && target.markSt > 0) {
         const per = this.pveHas(attacker, 'f_scope') ? 0.08 : 0.06;
@@ -4356,7 +4734,8 @@ export class Battle {
         dmg *= 0.15;
         knock *= 0.2;
         launch = 0; airStun = 0; slam = false;
-        target.energy -= amount * 0.85;
+        const enDrain = attacker && attacker.def.basic.type === 'ranged' && attacker.state !== 'skill' ? 0.6 : 0.85;
+        target.energy -= amount * enDrain;
         if (target.energy <= 0) {
           target.energy = 0;
           broke = true;
@@ -4393,11 +4772,30 @@ export class Battle {
       }
     }
     if (target.drT > 0) dmg *= 1 - target.drVal;
+    if (!isDot && !blocked && attacker && this.rules.getEquipped(attacker.idx).length > 0) {
+      const hook = attacker.state === 'skill' ? 'onSkillHit' : 'onBasicHit';
+      const rCtx = this.rules.emit({
+        hook, actorIdx: attacker.idx, targetIdx: target.idx, damage: dmg,
+        airborne: !target.grounded, x: target.x, y: target.y, z: target.z,
+        dmgMul: 1, bonusDmg: 0,
+      });
+      dmg = dmg * (rCtx.dmgMul ?? 1) + (rCtx.bonusDmg ?? 0);
+      if (!target.grounded) {
+        this.rules.emit({ hook: 'onAirHit', actorIdx: attacker.idx, targetIdx: target.idx, damage: dmg, x: target.x, y: target.y, z: target.z });
+      }
+    }
+    if (!isDot && this.rules.getEquipped(target.idx).length > 0) {
+      const tCtx = this.rules.emit({
+        hook: 'onTakeDamage', actorIdx: target.idx, targetIdx: attackerIdx >= 0 ? attackerIdx : undefined,
+        damage: dmg, x: target.x, y: target.y, z: target.z, incomingDmgMul: 1,
+      });
+      dmg *= tCtx.incomingDmgMul ?? 1;
+    }
     dmg = Math.max(1, Math.round(dmg));
     target.hp -= dmg;
     if (this.opts.mode === 'training' && this.trainingInfinite) target.hp = Math.max(1, target.hp);
     target.taken += dmg;
-    if (attackerIdx >= 0) this.fighters[attackerIdx].dealt += dmg;
+    if (attackerIdx >= 0 && this.actors[attackerIdx]) this.actors[attackerIdx].dealt += dmg;
     if (!isDot && !blocked && attackerIdx >= 0 && attackerIdx !== target.idx) {
       target.lastHitByIdx = attackerIdx;
       target.lastHitByT = this.time;
@@ -4421,7 +4819,11 @@ export class Battle {
           target.blocks++;
         }
         if (broke) attacker.guardBreaks++;
-        if (!blocked) attacker.od = Math.min(OD_MAX, attacker.od + dmg * 0.55);
+        if (!blocked) {
+          const odMult = attacker.core === 'conduit' ? 1.25 : 1;
+          const strikerBonus = attacker.core === 'striker' && comboN === 3 ? 8 : 0;
+          attacker.od = Math.min(OD_MAX, attacker.od + dmg * 0.30 * odMult + strikerBonus);
+        }
       }
       // 炽砧被动 熔炉加压: landing a hit builds heat (slam hits build more)
       if (attacker && attacker.mech === 'anvil' && !blocked) {
@@ -4434,7 +4836,7 @@ export class Battle {
           this.emit({ k: 'dmg', x: attacker.x, y: attacker.y + 2.45, z: attacker.z, t: '熔炉升温', kind: 'info' });
         }
       }
-      target.od = Math.min(OD_MAX, target.od + (blocked ? amount * 0.2 : dmg * 0.5));
+      target.od = Math.min(OD_MAX, target.od + (blocked ? amount * 0.12 : dmg * 0.26) * (target.core === 'conduit' ? 1.25 : 1));
     }
 
     const kind: DmgKind = blocked ? 'block' : isDot ? 'dot' : forceCrit ? 'crit' : opts.kind ?? 'normal';
@@ -4630,14 +5032,21 @@ export class Battle {
     if (opts.isDashHit && attacker && attacker.mech === 'dash') {
       attacker.speedT = Math.max(attacker.speedT, 0.9);
     }
-    // 荒狼被动 猎杀印记: hitting wounded targets (below 60% HP) stacks marks; 3 stacks trigger a bonus claw strike
-    if (!isDot && !blocked && attacker && attacker.mech === 'wolf' && !opts.noHuntMark && target.hp > 0 && target.hp <= target.maxHp * 0.6) {
+    // 荒狼被动 猎杀印记: hitting wounded targets (below 65% HP) stacks marks; 3 stacks trigger a bonus claw strike + heal
+    if (!isDot && !blocked && attacker && attacker.mech === 'wolf' && !opts.noHuntMark && target.hp > 0 && target.hp <= target.maxHp * 0.65) {
       if (target.huntBy !== attacker.idx) { target.huntBy = attacker.idx; target.huntSt = 0; }
       target.huntSt++;
       if (target.huntSt >= 3) {
         target.huntSt = 0;
-        const claw = Math.max(1, Math.round(14 * attacker.dmgMul * (attacker.huntT > 0 ? 1.3 : 1)));
+        const claw = Math.max(1, Math.round(13 * attacker.dmgMul * (attacker.huntT > 0 ? 1.3 : 1)));
         target.hp -= claw; target.taken += claw; attacker.dealt += claw; target.hitFlash = 1;
+        if (attacker.alive && attacker.hp < attacker.maxHp) {
+          const heal = Math.min(5, attacker.maxHp - attacker.hp);
+          if (heal > 0) {
+            attacker.hp += heal;
+            this.emit({ k: 'dmg', x: attacker.x, y: attacker.y + 2.4, z: attacker.z, t: `+${Math.round(heal)}`, kind: 'heal' });
+          }
+        }
         this.emit({ k: 'dmg', x: target.x, y: target.y + 2.45, z: target.z, t: '猎杀', kind: 'crit' });
         this.emit({ k: 'dmg', x: target.x, y: target.y + 2.1, z: target.z, t: String(claw), kind: 'crit', dx: dirX, dz: dirZ });
         this.emit({ k: 'slash', x: target.x, z: target.z, yaw: Math.atan2(dirX, dirZ), c: 0xd8ff6a, range: 1.9, arc: 170, life: 0.2, y: target.y + 1.15, pitch: 0.2 });
@@ -4651,8 +5060,8 @@ export class Battle {
     if (target.hp <= 0) {
       // hazard finish: credit the opponent if they damaged this fighter within the last 2.5s
       const by = target.lastHitByIdx;
-      if (isDot && attackerIdx < 0 && by >= 0 && by !== target.idx && this.time - target.lastHitByT <= 2.5) {
-        this.fighters[by].envKills++;
+      if (isDot && attackerIdx < 0 && by >= 0 && by !== target.idx && this.time - target.lastHitByT <= 2.5 && this.actors[by]) {
+        this.actors[by].envKills++;
       }
       this.kill(target);
     }
@@ -4689,8 +5098,8 @@ export class Battle {
     this.emit({ k: 'shake', m: 1.4 });
     this.opts.hooks.cam?.('ko', target.x, target.z, 1);
     this.slowmoT = 0.75;
+    const kb = (target.lastHitByIdx >= 0 ? this.actors[target.lastHitByIdx] : undefined) ?? this.primaryTargetOf(target);
     {
-      const kb = this.fighters[1 - target.idx];
       const kdx = target.x - kb.x, kdz = target.z - kb.z, kl = Math.hypot(kdx, kdz) || 1;
       this.opts.hooks.impact?.({
         kind: 'ko', x: target.x, y: target.y + 1.2, z: target.z, dirX: kdx / kl, dirZ: kdz / kl, power: 2,
@@ -4700,8 +5109,14 @@ export class Battle {
       });
     }
     // 荒狼 月下围猎: each kill refreshes part of the wolf's mobility (dash + part of Q/E cooldowns)
-    const killer = this.fighters[1 - target.idx];
-    if (killer.alive && killer.mech === 'wolf' && killer.huntT > 0) {
+    const killer = kb;
+    if (killer && killer.team !== target.team && this.rules.getEquipped(killer.idx).length > 0) {
+      this.rules.emit({ hook: 'onKill', actorIdx: killer.idx, targetIdx: target.idx, x: target.x, y: target.y, z: target.z });
+    }
+    if (this.rules.getEquipped(target.idx).length > 0) {
+      this.rules.emit({ hook: 'onEnemyDown', actorIdx: target.idx, x: target.x, y: target.y, z: target.z });
+    }
+    if (killer.alive && killer.team !== target.team && killer.mech === 'wolf' && killer.huntT > 0) {
       killer.dashCd = 0;
       killer.skills[0] = Math.max(0, killer.skills[0] - 2);
       killer.skills[1] = Math.max(0, killer.skills[1] - 2);
@@ -4710,6 +5125,21 @@ export class Battle {
       this.emit({ k: 'dmg', x: killer.x, y: killer.y + 2.45, z: killer.z, t: '围猎刷新', kind: 'info' });
     }
     if (this.opts.mode === 'training') return;
+    // Campaign encounters are settled by CampaignController (minion packs / boss brain / HP carry-over),
+    // never by the standard duel round/timer logic.
+    if (this.opts.mode === 'campaign') return;
+    if (this.actors.length > 2) {
+      const team0Alive = this.actors.some((a) => a.team === 0 && a.alive);
+      const team1Alive = this.actors.some((a) => a.team === 1 && a.alive);
+      if (this.pve) {
+        if (!team1Alive) this.pveOnEnemyDown();
+        else if (!team0Alive && !this.over) this.decideRound(1, 'ko');
+        return;
+      }
+      if (!team1Alive && !this.over) this.decideRound(0, 'ko');
+      else if (!team0Alive && !this.over) this.decideRound(1, 'ko');
+      return;
+    }
     if (this.pve) {
       if (target.idx === 1) this.pveOnEnemyDown();
       else if (!this.over) this.decideRound(1, 'ko');
@@ -4813,28 +5243,60 @@ export class Battle {
         const nx = p.x + p.vx * dt, ny = p.y + p.vy * dt, nz = p.z + p.vz * dt;
         if (p.gravity > 0) p.vy -= p.gravity * dt;
         // fighters
-        for (const f of this.fighters) {
-          if (f.idx === p.owner || !f.alive) continue;
+        const ownerActor = this.actors[p.owner];
+        const ownerTeam = ownerActor ? ownerActor.team : (p.owner === 0 ? 0 : 1);
+        for (const f of this.actors) {
+          if (f.team === ownerTeam || !f.alive) continue;
           if (p.hitSet.includes(f.idx)) continue;
           const d = Math.hypot(nx - f.x, nz - f.z);
           if (d <= f.radius + p.radius && ny >= f.y - p.radius && ny <= f.y + BODY_HEIGHT + p.radius) {
             const sp = Math.hypot(p.vx, p.vz) || 1;
             if (f.guard && f.energy > 0 && f.guardBreakT <= 0 && f.parryT > 0 && f.state !== 'hurt') {
-              // perfect parry deflects the shot straight back at its owner
+              // perfect parry deflects the shot straight back at its original shooter with boosted speed & damage
               if (this.opts.mode !== 'replay') this.opts.hooks.onAnalytic?.('perfect_block', { by: f.idx, mech: f.mech });
               f.parryT = 0; f.parryCounterT = 0.6; f.parries++;
-              f.energy = Math.min(f.maxEnergy, f.energy + 12);
-              f.od = Math.min(OD_MAX, f.od + 18);
+              f.energy = Math.min(f.maxEnergy, f.energy + 14);
+              f.od = Math.min(OD_MAX, f.od + 18 * (f.core === 'conduit' ? 1.25 : 1));
+              if (f.core === 'bulwark' && f.hp < f.maxHp) {
+                const heal = Math.min(10, f.maxHp - f.hp);
+                if (heal > 0) {
+                  f.hp += heal;
+                  this.emit({ k: 'dmg', x: f.x, y: f.y + 2.5, z: f.z, t: `+${Math.round(heal)}`, kind: 'heal' });
+                }
+              }
+              const shooter = this.actors[p.owner];
               const inx = p.vx / sp, inz = p.vz / sp;
-              p.vx = -p.vx; p.vy = -p.vy; p.vz = -p.vz;
-              p.owner = f.idx; p.hitSet = []; p.life = Math.max(p.life, 0.7);
-              this.parryBurst(nx, ny, nz, f, inx, inz);
+              const spd3 = Math.max(12, Math.hypot(p.vx, p.vy, p.vz)) * 1.35;
+              if (shooter && shooter.alive) {
+                const rx = shooter.x - nx, ry = (shooter.y + BODY_CENTER) - ny, rz = shooter.z - nz;
+                const rl = Math.max(0.01, Math.hypot(rx, ry, rz));
+                p.vx = (rx / rl) * spd3;
+                p.vy = (ry / rl) * spd3;
+                p.vz = (rz / rl) * spd3;
+              } else {
+                p.vx = -p.vx * 1.35; p.vy = -p.vy * 1.35; p.vz = -p.vz * 1.35;
+              }
+              p.speed = spd3;
+              p.damage = Math.round(p.damage * 1.4);
+              p.color = 0x7df3ff;
+              const slot = this.projPools[p.kind].find(s => s.mesh === p.mesh);
+              if (slot) slot.haloMat.color.setHex(0x7df3ff);
+              p.owner = f.idx; p.hitSet = []; p.life = Math.max(p.life, 1.1);
+              this.parryBurst(nx, ny, nz, f, shooter ?? null, inx, inz);
+              this.emit({ k: 'dmg', x: f.x, y: f.y + 2.55, z: f.z, t: '弹反折射!', kind: 'crit' });
               break;
             }
             this.applyDamage(f, p.owner, p.damage, p.knock, p.vx / sp, p.vz / sp, { launch: p.launch, airStun: p.airStun });
+            const ownerFighter = this.actors[p.owner];
+            if (ownerFighter && this.rules.getEquipped(ownerFighter.idx).length > 0) {
+              this.rules.emit({
+                hook: 'onProjectileHit', actorIdx: ownerFighter.idx, targetIdx: f.idx,
+                damage: p.damage, x: nx, y: ny, z: nz,
+              });
+            }
             if (p.kind === 'bolt') {
-              const own = this.fighters[p.owner];
-              if (own.mech === 'cannon' && own.alive) own.energy = Math.min(own.maxEnergy, own.energy + 5);
+              const own = this.actors[p.owner];
+              if (own && own.mech === 'cannon' && own.alive) own.energy = Math.min(own.maxEnergy, own.energy + 3);
             }
             p.hitSet.push(f.idx);
             if (p.pierce) {
@@ -4936,8 +5398,10 @@ export class Battle {
 
   private explodeAoe(a: Aoe): void {
     this.emit({ k: 'explode', x: a.x, z: a.z, r: a.r, c: a.color });
-    for (const tgt of this.fighters) {
-      if (tgt.idx === a.owner || !tgt.alive) continue;
+    const ownerActor = this.actors[a.owner];
+    const ownerTeam = ownerActor ? ownerActor.team : (a.owner === 0 ? 0 : 1);
+    for (const tgt of this.actors) {
+      if (tgt.team === ownerTeam || !tgt.alive) continue;
       const dx = tgt.x - a.x, dz = tgt.z - a.z;
       const d = Math.hypot(dx, dz);
       if (d <= a.r + tgt.radius * 0.3 && groundAoeHits(a.x, a.z, a.r, tgt.x, tgt.y, tgt.z, tgt.radius)) {
@@ -4990,8 +5454,10 @@ export class Battle {
       if (zn.acc >= 0.5) {
         zn.acc -= 0.5;
         zn.tick++;
-        for (const tgt of this.fighters) {
-          if (tgt.idx === zn.owner || !tgt.alive) continue;
+        const ownerActor = this.actors[zn.owner];
+        const ownerTeam = ownerActor ? ownerActor.team : (zn.owner === 0 ? 0 : 1);
+        for (const tgt of this.actors) {
+          if (tgt.team === ownerTeam || !tgt.alive) continue;
           const d = Math.hypot(tgt.x - zn.x, tgt.z - zn.z);
           if (d <= zn.r + tgt.radius * 0.25 && tgt.y <= 1.6) {
             this.applyDamage(tgt, zn.owner, zn.damage, 0, 0, 0, { kind: 'dot' });
@@ -5015,7 +5481,7 @@ export class Battle {
   private updateHazards(dt: number): void {
     if (this.rule.noHazard) return;
     const hzMul = this.pve ? PVE_RISKS[Math.max(0, Math.min(PVE_RISKS.length - 1, this.pve.risk))].hazardMul : 1;
-    for (const f of this.fighters) {
+    for (const f of this.actors) {
       if (!f.alive) continue;
       f.dotTick -= dt;
       f.padCd -= dt;
@@ -5130,21 +5596,26 @@ export class Battle {
   }
 
   private separateFighters(): void {
-    const [a, b] = this.fighters;
-    if (!a.alive || !b.alive) return;
-    if (Math.abs(a.y - b.y) > BODY_HEIGHT * 0.85) return;
-    const dx = b.x - a.x, dz = b.z - a.z;
-    const d = Math.hypot(dx, dz);
-    const min = a.radius + b.radius;
-    if (d < min && d > 0.001) {
-      const push = (min - d) * 0.5;
-      const nx = dx / d, nz = dz / d;
-      // tank is heavier
-      const wa = a.mech === 'tank' ? 0.25 : b.mech === 'tank' ? 0.75 : 0.5;
-      const wb = 1 - wa;
-      a.x -= nx * push * 2 * wa; a.z -= nz * push * 2 * wa;
-      b.x += nx * push * 2 * wb; b.z += nz * push * 2 * wb;
-      this.resolveCollisions(a); this.resolveCollisions(b);
+    for (let i = 0; i < this.actors.length; i++) {
+      const a = this.actors[i];
+      if (!a.alive) continue;
+      for (let j = i + 1; j < this.actors.length; j++) {
+        const b = this.actors[j];
+        if (!b.alive) continue;
+        if (Math.abs(a.y - b.y) > BODY_HEIGHT * 0.85) continue;
+        const dx = b.x - a.x, dz = b.z - a.z;
+        const d = Math.hypot(dx, dz);
+        const min = a.radius + b.radius;
+        if (d < min && d > 0.001) {
+          const push = (min - d) * 0.5;
+          const nx = dx / d, nz = dz / d;
+          const wa = (a.mech === 'tank' || a.mech === 'anvil') ? 0.25 : (b.mech === 'tank' || b.mech === 'anvil') ? 0.75 : 0.5;
+          const wb = 1 - wa;
+          a.x -= nx * push * 2 * wa; a.z -= nz * push * 2 * wa;
+          b.x += nx * push * 2 * wb; b.z += nz * push * 2 * wb;
+          this.resolveCollisions(a); this.resolveCollisions(b);
+        }
+      }
     }
   }
 
@@ -5165,7 +5636,7 @@ export class Battle {
       ox.warn.position.y = (o.height ?? 2.2) + 0.62 + Math.sin(this.time * 3 + o.id) * 0.06;
       ox.warn.scale.setScalar(0.56 + 0.06 * pulse);
     }
-    for (const f of this.fighters) {
+    for (const f of this.actors) {
       f.hitFlash = Math.max(0, f.hitFlash - dt * 4.5);
       if (this.opts.mode === 'guest') {
         const k = 1 - Math.exp(-16 * dt);
@@ -5305,29 +5776,7 @@ export class Battle {
   // ================= networking =================
 
   private makeSnapshot(): Snapshot {
-    const fs: FighterSnap[] = this.fighters.map(f => ({
-      x: +f.x.toFixed(3), z: +f.z.toFixed(3), yaw: +f.yaw.toFixed(3),
-      hp: Math.round(f.hp), en: Math.round(f.energy),
-      st: STATE_LIST.indexOf(f.state), stT: +f.stateT.toFixed(3),
-      aT: +f.attackT.toFixed(3), cs: f.castSkill, cT: +f.castT.toFixed(3), cst: f.castStage,
-      sk: f.skills.map(s => +s.toFixed(2)),
-      dcd: +f.dashCd.toFixed(2), inv: +f.invuln.toFixed(2),
-      sT: +f.slowT.toFixed(2), sM: +f.slowMul.toFixed(2), fl: +f.hitFlash.toFixed(2),
-      dr: +f.drT.toFixed(2), sp: +f.speedT.toFixed(2), ft: +f.fortT.toFixed(2),
-      al: f.alive ? 1 : 0, dt: +f.deadT.toFixed(2), g: f.guard ? 1 : 0, gb: +f.guardBreakT.toFixed(2),
-      dl: Math.round(f.dealt), tk: Math.round(f.taken),
-      y: +f.y.toFixed(2), vy: +f.vy.toFixed(1), gr: f.grounded ? 1 : 0, gi: f.groundId,
-      jc: f.jumpCount, adc: f.airDashCount, lt: +f.landingT.toFixed(2), ah: +f.airHitstun.toFixed(2),
-      pr: Math.round(f.prop), ff: f.fastFall ? 1 : 0, ad: f.airDash ? 1 : 0, hov: f.hovering ? 1 : 0, cm: f.comboHits,
-      od: Math.round(f.od), odt: +f.odT.toFixed(2), odu: f.odUsed ? 1 : 0, bu: f.burstUsed ? 1 : 0,
-      pt: +f.parryT.toFixed(2), pc: +f.parryCounterT.toFixed(2), gcd: +f.grabCd.toFixed(2), am: f.attackMove,
-      bc: f.bestCombo, pa: f.parries, bl: f.blocks, gbk: f.guardBreaks, aih: f.airHits, ek: f.envKills,
-      dvU: f.diveUsed ? 1 : 0, dvH: f.diveHit ? 1 : 0, dvT: +f.diveStartT.toFixed(3), dvG: f.diveTargetId,
-      dvB: +f.diveBuf.toFixed(2), sa: +f.slamArmor.toFixed(2), ab: f.actionBlocked ? 1 : 0,
-      aax: +f.atkAimX.toFixed(2), aaz: +f.atkAimZ.toFixed(2), aas: f.atkAssist ? 1 : 0,
-      hst: +f.hasteT.toFixed(2), hun: +f.huntT.toFixed(2), ht: Math.round(f.heat),
-      mst: f.markSt, mby: f.markBy, hstk: f.huntSt,
-    }));
+    const fs: FighterSnap[] = this.actors.map((f) => encodeFighterSnap(f));
     const ps: ProjSnap[] = this.projectiles.map(p => ({
       id: p.id, o: p.owner, kind: p.kind,
       x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2),
@@ -5348,6 +5797,7 @@ export class Battle {
       sd: this.sudden ? +Math.max(0, this.timeLeft).toFixed(2) : 0,
       oc: this.obj ? [OBJ_STATES.indexOf(this.obj.state), Math.round(this.obj.prog * 100), this.obj.owner, Math.round(this.obj.t * 10), this.obj.slot] : undefined,
       cc: this.ctrl ? (this.ctrl.alive ? Math.max(1, Math.round(this.ctrl.hp)) : 0) : undefined,
+      sup: this.supply ? [SUPPLY_STATES.indexOf(this.supply.state), SUPPLY_KINDS.indexOf(this.supply.kind), this.supply.slot, Math.round(this.supply.x * 10), Math.round(this.supply.y * 10), Math.round(this.supply.z * 10), Math.round(this.supply.targetY * 10)] : undefined,
       res: this.result ?? undefined,
     };
   }
@@ -5368,41 +5818,11 @@ export class Battle {
     this.roundEndSent = s.re === 1;
     const restarting = !this.over && wasOver;
     const forceSnap = restarting || this.round !== prevRound;
-    for (let i = 0; i < 2; i++) {
-      const f = this.fighters[i];
+    for (let i = 0; i < Math.min(this.actors.length, s.fs.length); i++) {
+      const f = this.actors[i];
       const d = s.fs[i];
       if (!d) continue;
-      f.netX = d.x; f.netZ = d.z; f.netY = d.y; f.netYaw = d.yaw;
-      if (forceSnap || Math.abs(f.x - d.x) > 3 || Math.abs(f.z - d.z) > 3 || Math.abs(f.y - d.y) > 2.5) { f.x = d.x; f.z = d.z; f.y = d.y; f.yaw = d.yaw; }
-      if (f.hp !== d.hp) f.hitFlash = Math.max(f.hitFlash, 0.9);
-      f.hp = d.hp; f.energy = d.en;
-      const prevState = f.state;
-      const prevLanding = f.landingT;
-      f.state = STATE_LIST[d.st] ?? 'idle';
-      if (f.state === 'skill' && prevState !== 'skill') { /* starting cast locally handled by events/anim */ }
-      f.stateT = d.stT; f.attackT = d.aT; f.castSkill = d.cs; f.castT = d.cT; f.castStage = d.cst;
-      f.skills[0] = d.sk[0] ?? 0; f.skills[1] = d.sk[1] ?? 0; f.skills[2] = d.sk[2] ?? 0;
-      f.dashCd = d.dcd; f.invuln = d.inv;
-      f.slowT = d.sT; f.slowMul = d.sM;
-      f.drT = d.dr; f.speedT = d.sp; f.fortT = d.ft;
-      f.alive = d.al === 1; f.deadT = d.dt;
-      f.guard = d.g === 1; f.guardBreakT = d.gb;
-      f.dealt = d.dl; f.taken = d.tk;
-      f.radius = f.def.radius;
-      f.vy = d.vy; f.grounded = d.gr === 1; f.groundId = d.gi;
-      f.jumpCount = d.jc; f.airDashCount = d.adc;
-      if (prevLanding <= 0.01 && d.lt > 0.02) this.decals.impact(f.x, d.y, f.z, 1.3, f.def.accent);
-      f.landingT = d.lt; f.airHitstun = d.ah; f.prop = d.pr;
-      f.fastFall = d.ff === 1; f.airDash = d.ad === 1; f.hovering = d.hov === 1;
-      f.comboHits = d.cm;
-      f.od = d.od; f.odT = d.odt; f.odUsed = d.odu === 1; f.burstUsed = d.bu === 1;
-      f.parryT = d.pt; f.parryCounterT = d.pc; f.grabCd = d.gcd; f.attackMove = d.am;
-      f.bestCombo = d.bc; f.parries = d.pa; f.blocks = d.bl; f.guardBreaks = d.gbk; f.airHits = d.aih; f.envKills = d.ek ?? 0;
-      f.diveUsed = d.dvU === 1; f.diveHit = d.dvH === 1; f.diveStartT = d.dvT ?? 0; f.diveTargetId = d.dvG ?? -1;
-      f.diveBuf = d.dvB ?? 0; f.slamArmor = d.sa ?? 0; f.actionBlocked = d.ab === 1;
-      f.atkAimX = d.aax ?? d.x; f.atkAimZ = d.aaz ?? d.z; f.atkAssist = d.aas === 1;
-      f.hasteT = d.hst ?? 0; f.huntT = d.hun ?? 0; f.heat = d.ht ?? 0;
-      f.markSt = d.mst ?? 0; f.markBy = d.mby ?? -1; f.huntSt = d.hstk ?? 0;
+      applyFighterSnap(f, d, forceSnap, (x, y, z, color) => this.decals.impact(x, y, z, 1.3, color));
     }
     const snapDt = s.tm - this.lastSnapTm;
     this.lastSnapTm = s.tm;
@@ -5524,6 +5944,15 @@ export class Battle {
         }
         c.hp = s.cc;
       }
+    }
+    if (s.sup && this.supply) {
+      this.supply.state = SUPPLY_STATES[s.sup[0]] ?? 'idle';
+      this.supply.kind = SUPPLY_KINDS[s.sup[1]] ?? 'heal';
+      this.supply.slot = s.sup[2] ?? 0;
+      this.supply.x = (s.sup[3] ?? 0) / 10;
+      this.supply.y = (s.sup[4] ?? 0) / 10;
+      this.supply.z = (s.sup[5] ?? 0) / 10;
+      this.supply.targetY = (s.sup[6] ?? 0) / 10;
     }
     // local over countdown for end screen
     if (this.over && !wasOver) {

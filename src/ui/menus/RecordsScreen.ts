@@ -4,7 +4,7 @@
  */
 import { MECHS, MAPS, type MechId } from '../../config';
 import { meta, MetaStore } from '../../meta/Store';
-import { listReplays, listReplayEntries, deleteReplay, replaySizeKB, isLegacyV1 } from '../../meta/Replays';
+import { listReplays, listReplayEntries, deleteReplay, replaySizeKB, isLegacyV1, isLegacyV2 } from '../../meta/Replays';
 import { getAnalyticsSummary, getAnalyticsEvents, resetAnalytics } from '../../sim/Analytics';
 import { $, $$, esc, fmtDate, pct, toggleCls } from '../core/dom';
 import { armConfirm } from '../components/Button';
@@ -211,8 +211,8 @@ export class RecordsScreen {
     }
     box.innerHTML = list.map((e) => {
       const r = e.data;
-      if (isLegacyV1(r) || !e.compatible) {
-        const legacy = isLegacyV1(r);
+      if (isLegacyV1(r) || isLegacyV2(r) || !e.compatible) {
+        const legacy = isLegacyV1(r) || isLegacyV2(r);
         const p1 = legacy ? (r.p1 ?? '?') : (r as { p1: string }).p1;
         const p2 = legacy ? (r.p2 ?? '?') : (r as { p2: string }).p2;
         const a = MECHS[p1 as keyof typeof MECHS]?.name ?? p1;

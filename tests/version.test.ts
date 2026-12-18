@@ -7,10 +7,10 @@ import {
 describe('Version', () => {
   it('builds a stable build tag from version parts', () => {
     expect(APP_VERSION).toBe('2.3.0');
-    expect(RULESET_SIGNATURE).toBe(`sim3-rules1-maps1-mechs1`);
+    expect(RULESET_SIGNATURE).toBe(`sim4-rules1-maps1-mechs1`);
     expect(BUILD_TAG).toBe(`${APP_VERSION}+${RULESET_SIGNATURE}`);
-    expect(REPLAY_PROTOCOL_VERSION).toBe(2);
-    expect(NET_PROTOCOL_VERSION).toBe(3);
+    expect(REPLAY_PROTOCOL_VERSION).toBe(3);
+    expect(NET_PROTOCOL_VERSION).toBe(4);
     expect(REPLAY_CHECKPOINT_INTERVAL).toBe(600);
   });
 
@@ -18,7 +18,7 @@ describe('Version', () => {
     const v = currentReplayVersions();
     expect(v.build).toBe(BUILD_TAG);
     expect(v.protocol).toBe(REPLAY_PROTOCOL_VERSION);
-    expect(v.sim).toBe(3);
+    expect(v.sim).toBe(4);
     expect(v.rules).toBe(1);
     expect(v.maps).toBe(1);
     expect(v.mechs).toBe(1);

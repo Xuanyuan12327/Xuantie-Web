@@ -1,3 +1,6 @@
+import { GamepadAdapter, type InputDeviceMode } from './input/GamepadAdapter';
+export { GamepadAdapter, applyRadialDeadzone, detectGamepadFamily, STICK_DEADZONE, type InputDeviceMode, type GamepadLike, type GamepadSample } from './input/GamepadAdapter';
+
 export interface InputState {
   mx: number; // -1..1
   mz: number; // -1..1 (world z; W = -z)
@@ -114,6 +117,8 @@ export class InputManager {
   lockKeyboardForP1 = true; // false during guest rendering only
   keymap: KeyMap = { ...DEFAULT_KEYMAP };
   lockOn = false;
+  deviceMode: InputDeviceMode = 'kbm';
+  readonly gamepad = new GamepadAdapter();
   private lockHandled = false;
   /**
    * When true (battle, no modal open) gameplay keys are captured and browser-default
@@ -131,6 +136,7 @@ export class InputManager {
       if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable)) return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
+      this.deviceMode = 'kbm';
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => {
@@ -224,20 +230,31 @@ export class InputManager {
 
   p1Buttons(): Pick<InputState, 'basic' | 'basicPress' | 'guard' | 'dash' | 'q' | 'e' | 'r' | 'jump' | 'jumpHeld' | 'down' | 'quickFall' | 'interact' | 'overdrive' | 'lockTarget'> {
     const km = this.keymap;
+    const pad = this.gamepad.poll(this.lockOn);
+    if (pad.connected && (
+      Math.abs(pad.input.mx) > 0.05 || Math.abs(pad.input.mz) > 0.05 ||
+      pad.input.basic || pad.input.guard || pad.input.jump || pad.input.dash ||
+      pad.input.q || pad.input.e || pad.input.r || pad.input.interact || pad.input.overdrive || pad.cycleLock
+    )) {
+      this.deviceMode = pad.device;
+    }
+    if (pad.cycleLock) this.lockOn = true;
+    const padInp = pad.input;
     return {
-      basic: this.mouseHeld(0),
-      basicPress: this.mouseJust(0),
-      guard: this.mouseHeld(2),
-      dash: this.just(km.dash),
-      q: this.just(km.skillQ),
-      e: this.just(km.skillE),
-      r: this.just(km.skillR),
-      jump: this.just(km.jump),
-      jumpHeld: this.held(km.jump),
-      down: this.held('KeyS') || this.held(km.fastFall),
-      quickFall: this.just('KeyS') || this.just(km.fastFall),
-      interact: this.just(km.interact),
-      overdrive: this.just(km.overdrive),
+      basic: this.mouseHeld(0) || padInp.basic,
+      basicPress: this.mouseJust(0) || padInp.basicPress,
+      guard: this.mouseHeld(2) || padInp.guard,
+      dash: this.just(km.dash) || padInp.dash,
+      q: this.just(km.skillQ) || padInp.q,
+      e: this.just(km.skillE) || padInp.e,
+      r: this.just(km.skillR) || padInp.r,
+      jump: this.just(km.jump) || padInp.jump,
+      jumpHeld: this.held(km.jump) || padInp.jumpHeld,
+      // S10 fix: KeyS only moves backward; fastFall is bound solely to km.fastFall (Ctrl) or Gamepad fastFall
+      down: this.held(km.fastFall) || padInp.down,
+      quickFall: this.just(km.fastFall) || padInp.quickFall,
+      interact: this.just(km.interact) || padInp.interact,
+      overdrive: this.just(km.overdrive) || padInp.overdrive,
       lockTarget: this.pollLockToggle(),
     };
   }

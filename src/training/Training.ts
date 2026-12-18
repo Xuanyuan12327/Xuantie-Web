@@ -1,4 +1,5 @@
 import type { MechId } from '../config';
+import { ALL_BOSS_DEFS, type BossId, type BossMoveDef } from '../pve/boss/BossDefs';
 
 export type DummyMode = 'stand' | 'move' | 'dodge' | 'guard' | 'block' | 'attack' | 'jump' | 'airmove' | 'tech' | 'replay';
 
@@ -190,4 +191,87 @@ export function createDummySetup(): DummySetup {
 
 export function dummyHeightY(id: DummyHeightId): number {
   return DUMMY_HEIGHTS.find(h => h.id === id)?.y ?? 0;
+}
+
+// ---- Boss Single-Move Parry / Hazard Drill Mode (S30) ----
+
+export interface BossDrillState {
+  bossId: BossId;
+  move: BossMoveDef;
+  phase: 'windup' | 'active' | 'reset';
+  t: number;
+  parrySuccesses: number;
+  evadeSuccesses: number;
+  hitsTaken: number;
+  parryAttemptedThisCycle: boolean;
+}
+
+export function listDrillMovesForBoss(bossId: BossId): BossMoveDef[] {
+  const def = ALL_BOSS_DEFS[bossId];
+  return def ? Object.values(def.moves) : [];
+}
+
+export function createBossDrillState(bossId: BossId, moveId?: string): BossDrillState {
+  const def = ALL_BOSS_DEFS[bossId] ?? ALL_BOSS_DEFS.zhenyue_remnant;
+  const moves = Object.values(def.moves);
+  const move = (moveId ? def.moves[moveId] : undefined) ?? moves[0];
+  return {
+    bossId: def.id,
+    move,
+    phase: 'windup',
+    t: 0,
+    parrySuccesses: 0,
+    evadeSuccesses: 0,
+    hitsTaken: 0,
+    parryAttemptedThisCycle: false,
+  };
+}
+
+export function stepBossDrill(
+  drill: BossDrillState,
+  dt: number,
+  playerInput: { guardPressed: boolean; parriedTimingOk: boolean; dodgedOutOfRange: boolean },
+): { outcome: 'none' | 'parried' | 'evaded' | 'hit' } {
+  drill.t += dt;
+  if (drill.phase === 'windup') {
+    if (
+      drill.move.kind === 'parryable' &&
+      playerInput.guardPressed &&
+      playerInput.parriedTimingOk &&
+      !drill.parryAttemptedThisCycle
+    ) {
+      drill.parryAttemptedThisCycle = true;
+      drill.parrySuccesses++;
+      drill.phase = 'reset';
+      drill.t = 0;
+      return { outcome: 'parried' };
+    }
+    if (drill.t >= drill.move.windup) {
+      drill.phase = 'active';
+      drill.t = 0;
+    }
+    return { outcome: 'none' };
+  }
+  if (drill.phase === 'active') {
+    let outcome: 'none' | 'evaded' | 'hit' = 'none';
+    if (drill.t >= drill.move.active) {
+      if (playerInput.dodgedOutOfRange) {
+        drill.evadeSuccesses++;
+        outcome = 'evaded';
+      } else {
+        drill.hitsTaken++;
+        outcome = 'hit';
+      }
+      drill.phase = 'reset';
+      drill.t = 0;
+    }
+    return { outcome };
+  }
+  // reset pause before repeating selected move cleanly
+  if (drill.t >= 0.6) {
+    drill.phase = 'windup';
+    drill.t = 0;
+    drill.parryAttemptedThisCycle = false;
+  }
+  return { outcome: 'none' };
 }

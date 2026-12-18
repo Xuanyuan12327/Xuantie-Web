@@ -1,11 +1,12 @@
 {
   "name": "xuantie-web",
   "private": true,
-  "version": "2.3.0",
+  "version": "3.0.0-alpha.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:demo": "node scripts/build-demo.mjs",
     "preview": "vite preview",
     "art": "node scripts/gen-art-assets.mjs",
     "audit": "node scripts/asset-audit.mjs",
@@ -13,8 +14,15 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:e2e": "node scripts/e2e-smoke.mjs",
+    "test:e2e:roguelike": "node scripts/e2e-roguelike.mjs",
+    "audit:bundle": "node scripts/check-bundle-wiring.mjs",
     "audit:assets": "node scripts/asset-audit.mjs --out artifacts/asset-audit.json --manifest artifacts/asset-manifest.json",
-    "signal": "node scripts/signal-server.mjs"
+    "signal": "node scripts/signal-server.mjs",
+    "sim:balance": "node scripts/run-balance-sim.mjs",
+    "sim:act1": "node scripts/run-act1-slice-bench.mjs",
+    "sim:stress": "node scripts/run-m4-perf-stress.mjs",
+    "i18n:check": "node scripts/check-i18n.mjs",
+    "analyze:telemetry": "node scripts/analyze-demo-telemetry.mjs"
   },
   "dependencies": {
     "three": "^0.170.0"

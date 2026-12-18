@@ -41,9 +41,9 @@ export interface ReplayRuleSnapshot {
   noHazard: boolean;
 }
 
-/** Protocol v2 replay (current). */
+/** Protocol v3 replay (current). */
 export interface ReplayData {
-  v: 2;
+  v: 3;
   id: string;
   ts: number;
   p1: MechId;
@@ -81,12 +81,27 @@ export interface LegacyReplayV1 {
   label?: string;
 }
 
+/** Legacy v2 replay kept on disk only so the UI can flag it as incompatible. */
+export interface LegacyReplayV2 {
+  v: 2;
+  id: string;
+  ts: number;
+  p1?: string;
+  p2?: string;
+  mapId?: string;
+  mode?: string;
+  duration?: number;
+  stepCount?: number;
+  frames: unknown[];
+  label?: string;
+}
+
 export interface ReplayEntry {
   id: string;
   ts: number;
   compatible: boolean;
   reason?: string;
-  data: ReplayData | LegacyReplayV1;
+  data: ReplayData | LegacyReplayV1 | LegacyReplayV2;
 }
 
 export type ReplayFinishMeta = Omit<
@@ -159,7 +174,7 @@ export class ReplayRecorder {
 
   finish(meta: ReplayFinishMeta): ReplayData {
     return {
-      v: 2,
+      v: 3,
       id: `r${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`,
       ts: Date.now(),
       ...meta,
@@ -253,11 +268,11 @@ function validVersions(v: unknown): v is VersionSet {
     && isInt(o.sim) && isInt(o.rules) && isInt(o.maps) && isInt(o.mechs) && isInt(o.protocol);
 }
 
-/** Strict structural + numeric validation for protocol v2 replays. */
+/** Strict structural + numeric validation for protocol v3 replays. */
 export function validateReplayData(v: unknown): v is ReplayData {
   if (!v || typeof v !== 'object') return false;
   const r = v as Partial<ReplayData>;
-  if (r.v !== 2) return false;
+  if (r.v !== 3) return false;
   if (typeof r.id !== 'string' || r.id.length === 0 || r.id.length > 64) return false;
   if (!isFiniteNum(r.ts) || r.ts < 0) return false;
   if (typeof r.p1 !== 'string' || !(MECH_ORDER as string[]).includes(r.p1)) return false;
@@ -306,6 +321,12 @@ export function isLegacyV1(v: unknown): v is LegacyReplayV1 {
   return o.v === 1 && typeof o.id === 'string' && o.id.length > 0 && o.id.length <= 64 && Array.isArray(o.frames);
 }
 
+export function isLegacyV2(v: unknown): v is LegacyReplayV2 {
+  if (!v || typeof v !== 'object') return false;
+  const o = v as Partial<LegacyReplayV2>;
+  return o.v === 2 && typeof o.id === 'string' && o.id.length > 0 && o.id.length <= 64 && Array.isArray(o.frames);
+}
+
 /** Protocol / version compatibility of a structurally valid v2 replay against this build. */
 export function replayCompatibility(data: ReplayData): { ok: boolean; reason?: string } {
   const cur = currentReplayVersions();
@@ -330,13 +351,15 @@ function readRawList(): unknown[] {
   }
 }
 
-/** All stored entries: compatible v2 replays plus legacy v1 entries flagged as incompatible. */
+/** All stored entries: compatible v3 replays plus legacy v1/v2 entries flagged as incompatible. */
 export function listReplayEntries(): ReplayEntry[] {
   const out: ReplayEntry[] = [];
   for (const item of readRawList()) {
     if (validateReplayData(item)) {
       const compat = replayCompatibility(item);
       out.push({ id: item.id, ts: item.ts, compatible: compat.ok, reason: compat.reason, data: item });
+    } else if (isLegacyV2(item)) {
+      out.push({ id: item.id, ts: isFiniteNum(item.ts) ? item.ts : 0, compatible: false, reason: '历史归档版本，无法在当前引擎播放', data: item });
     } else if (isLegacyV1(item)) {
       out.push({ id: item.id, ts: isFiniteNum(item.ts) ? item.ts : 0, compatible: false, reason: '旧版本回放，不可播放', data: item });
     }
@@ -385,7 +408,7 @@ export function clearReplays(): void {
   storage.removeRaw(REPLAY_STORAGE_KEY);
 }
 
-export function replaySizeKB(data: ReplayData | LegacyReplayV1): number {
+export function replaySizeKB(data: ReplayData | LegacyReplayV1 | LegacyReplayV2): number {
   try {
     return Math.round(JSON.stringify(data).length / 1024);
   } catch {

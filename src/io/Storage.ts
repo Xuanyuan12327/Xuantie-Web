@@ -31,14 +31,25 @@ export interface StorageExport {
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
+export interface CloudMirror {
+  read(key: string): string | null;
+  write(key: string, value: string): void;
+  remove(key: string): void;
+}
+
 const MAX_FAILURES = 40;
 
 export class StorageService {
   private readonly mem = new Map<string, string>();
   private readonly failureList: StorageFailure[] = [];
   private handler: ((f: StorageFailure) => void) | null = null;
+  private cloudMirror: CloudMirror | null = null;
 
   constructor(private readonly backend: () => StorageLike | null = defaultBackend) {}
+
+  setCloudMirror(mirror: CloudMirror | null): void {
+    this.cloudMirror = mirror;
+  }
 
   onError(cb: ((f: StorageFailure) => void) | null): void {
     this.handler = cb;
@@ -69,11 +80,22 @@ export class StorageService {
         this.fail(key, 'read', e, true);
       }
     }
-    return this.mem.get(key) ?? null;
+    const memVal = this.mem.get(key);
+    if (memVal !== undefined) return memVal;
+    if (this.cloudMirror) {
+      try {
+        const cloudVal = this.cloudMirror.read(key);
+        if (cloudVal !== null) return cloudVal;
+      } catch { /* cloud mirror best-effort */ }
+    }
+    return null;
   }
 
   /** Returns true when persisted to the browser backend, false when only kept in memory. */
   writeRaw(key: string, value: string): boolean {
+    if (this.cloudMirror) {
+      try { this.cloudMirror.write(key, value); } catch { /* best-effort cloud dual-write */ }
+    }
     let b: StorageLike | null = null;
     try { b = this.backend(); } catch (e) { this.fail(key, 'write', e, true); }
     if (b) {
@@ -91,6 +113,9 @@ export class StorageService {
 
   removeRaw(key: string): void {
     this.mem.delete(key);
+    if (this.cloudMirror) {
+      try { this.cloudMirror.remove(key); } catch { /* best-effort cloud delete */ }
+    }
     let b: StorageLike | null = null;
     try { b = this.backend(); } catch (e) { this.fail(key, 'remove', e, true); }
     if (b) {

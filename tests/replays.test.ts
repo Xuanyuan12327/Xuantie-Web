@@ -3,7 +3,7 @@ import { emptyInput } from '../src/input';
 import {
   PACK_AIM_SCALE, PACK_MOVE_SCALE, MAX_REPLAY_STEPS, REPLAY_STORAGE_KEY,
   ReplayCursor, ReplayRecorder, clearReplays, deleteReplay, getReplay, getReplayEntry,
-  isLegacyV1, listReplayEntries, listReplays, packInput, replayCompatibility, replaySizeKB,
+  isLegacyV1, isLegacyV2, listReplayEntries, listReplays, packInput, replayCompatibility, replaySizeKB,
   saveReplay, unpackInput, validateReplayData,
   type ReplayData, type PackedInput,
 } from '../src/meta/Replays';
@@ -68,7 +68,7 @@ describe('Replays v2', () => {
       p1: 'blade', p2: 'tank', mapId: 'dojo', mode: 'single', difficulty: 0, bestOf: 1,
       seed: 7, winner: -1, wins: [0, 0], duration: 1,
     });
-    expect(d.v).toBe(2);
+    expect(d.v).toBe(3);
     expect(d.stepCount).toBe(4);
     expect(d.frames.length).toBe(2);
     expect(d.frames[0].n).toBe(3);
@@ -173,20 +173,27 @@ describe('Replays v2', () => {
     expect(oldSim.reason).toContain('版本不匹配');
   });
 
-  it('flags legacy v1 replays instead of replaying them', () => {
-    const legacy = { v: 1, id: 'legacy-1', ts: 5, p1: 'blade', p2: 'cannon', frames: [{ n: 1 }] };
-    expect(isLegacyV1(legacy)).toBe(true);
+  it('flags legacy v1 and v2 replays instead of replaying them', () => {
+    const legacyV1 = { v: 1, id: 'legacy-1', ts: 5, p1: 'blade', p2: 'cannon', frames: [{ n: 1 }] };
+    const legacyV2 = { v: 2, id: 'legacy-2', ts: 6, p1: 'blade', p2: 'cannon', frames: [{ n: 1 }] };
+    expect(isLegacyV1(legacyV1)).toBe(true);
+    expect(isLegacyV2(legacyV2)).toBe(true);
     expect(isLegacyV1(makeReplay())).toBe(false);
-    storage.writeRaw(REPLAY_STORAGE_KEY, JSON.stringify([legacy, makeReplay({ id: 'fresh', ts: 9999999999999 })]));
+    expect(isLegacyV2(makeReplay())).toBe(false);
+    storage.writeRaw(REPLAY_STORAGE_KEY, JSON.stringify([legacyV1, legacyV2, makeReplay({ id: 'fresh', ts: 9999999999999 })]));
     const entries = listReplayEntries();
-    expect(entries.length).toBe(2);
-    const old = entries.find(e => e.id === 'legacy-1')!;
-    expect(old.compatible).toBe(false);
-    expect(old.reason).toContain('旧版本回放');
+    expect(entries.length).toBe(3);
+    const old1 = entries.find(e => e.id === 'legacy-1')!;
+    const old2 = entries.find(e => e.id === 'legacy-2')!;
+    expect(old1.compatible).toBe(false);
+    expect(old1.reason).toContain('旧版本回放');
+    expect(old2.compatible).toBe(false);
+    expect(old2.reason).toContain('历史归档版本');
     expect(entries[0].id).toBe('fresh');
     expect(listReplays().map(r => r.id)).toEqual(['fresh']);
     expect(getReplay('legacy-1')).toBeNull();
-    expect(getReplayEntry('legacy-1')?.compatible).toBe(false);
+    expect(getReplay('legacy-2')).toBeNull();
+    expect(getReplayEntry('legacy-2')?.compatible).toBe(false);
     expect(getReplay('fresh')?.id).toBe('fresh');
   });
 

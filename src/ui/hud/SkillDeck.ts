@@ -70,6 +70,27 @@ export class SkillDeck {
 
     const wasInit = this.prevReady.init;
 
+    // 普攻（远程弹匣与过热散热进度）
+    const maxAmmo = h.p1MaxAmmo ?? 0;
+    if (maxAmmo > 0) {
+      const oh = h.p1Overheat ?? 0;
+      const ohMax = Math.max(0.1, h.p1OverheatMax ?? 1.25);
+      if (oh > 0) {
+        this.basic.setCooldown((oh / ohMax) * 100, oh.toFixed(1));
+        this.basic.flag('busy', true);
+        this.basic.flag('locked', true);
+      } else {
+        const cur = Math.max(0, Math.floor(h.p1Ammo ?? maxAmmo));
+        this.basic.setCooldown(0, cur < maxAmmo ? `${cur}/${maxAmmo}` : '');
+        this.basic.flag('busy', false);
+        this.basic.flag('locked', false);
+      }
+    } else {
+      this.basic.setCooldown(0, '');
+      this.basic.flag('busy', false);
+      this.basic.flag('locked', false);
+    }
+
     // Q / E / R
     const defs = MECHS[h.p1Mech].skills;
     for (let i = 0; i < 3; i++) {

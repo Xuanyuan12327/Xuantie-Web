@@ -3,6 +3,7 @@
  * 内部委派给 src/ui/** 下的组件化模块（主题 / 核心 / HUD / 菜单 / 弹层）。
  */
 import type { MapId, MechId } from './config';
+import type { CoreId } from './sim/TacticalCores';
 import type { KeyMap } from './input';
 import { $, maybe, setText, toggleCls } from './ui/core/dom';
 import { EventBus } from './ui/core/EventBus';
@@ -45,6 +46,7 @@ export interface UICallbacks {
   onSelectConfirm(): void;
   onSelectBack(): void;
   onDiffCard(idx: number): void;
+  onSelectCore?(core: Exclude<CoreId, 'none'>): void;
   onMapCard(idx: number): void;
   onMapConfirm(): void;
   onMapBack(): void;
@@ -100,6 +102,8 @@ export interface HudData {
   ownOd: number; ownOdT: number; ownOdUsed: boolean; ownBroken: boolean;
   /** best-of match state */
   round: number; bestOf: number; wins: [number, number];
+  /** ranged ammo / overheat & supply buff state */
+  p1Ammo?: number; p1MaxAmmo?: number; p1Overheat?: number; p1OverheatMax?: number; p1FuryT?: number;
 }
 
 export type AnnouncerKind = 'count' | 'go' | 'ko' | 'timeup' | 'round' | 'mp';
@@ -175,6 +179,7 @@ export class UI {
       onSelectCard: (idx) => this.cb.onSelectCard(idx),
       onSelectHover: (idx) => this.cb.onSelectHover(idx),
       onDiffCard: (idx) => this.cb.onDiffCard(idx),
+      onSelectCore: (core) => this.cb.onSelectCore?.(core),
     });
     this.map = new MapScreen({
       onMapCard: (idx) => this.cb.onMapCard(idx),
@@ -392,8 +397,8 @@ export class UI {
     this.select.renderHeader(h);
   }
 
-  renderMechSelect(selectedIdx: number, detailMech: MechId, showCards: boolean): void {
-    this.select.renderMechSelect(selectedIdx, detailMech, showCards);
+  renderMechSelect(selectedIdx: number, detailMech: MechId, showCards: boolean, selectedCore?: Exclude<CoreId, 'none'>): void {
+    this.select.renderMechSelect(selectedIdx, detailMech, showCards, selectedCore);
   }
 
   renderDifficulty(selected: number): void {

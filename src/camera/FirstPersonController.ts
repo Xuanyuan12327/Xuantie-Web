@@ -141,8 +141,7 @@ export interface FirstPersonDeps {
 }
 
 export class FirstPersonController {
-  enabled = !new URLSearchParams(window.location.search).has('tp')
-    && new URLSearchParams(window.location.search).get('fp') !== '0';
+  enabled = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('fp') === '1';
   yaw = 0;
   pitch = 0;
   sens = FP_SENS_DEFAULT;
@@ -187,6 +186,9 @@ export class FirstPersonController {
   private readonly crossEl: HTMLDivElement;
   private readonly crossDistEl: HTMLElement;
   private readonly guardArcEl: HTMLElement;
+  private readonly ammoPipsEl: HTMLElement;
+  private readonly ammoTxtEl: HTMLElement;
+  private ammoCap = -1;
   private readonly hitEl: HTMLDivElement;
   private readonly slashEl: HTMLDivElement;
   private readonly radarEl: HTMLDivElement;
@@ -242,10 +244,13 @@ export class FirstPersonController {
       <span class="fp-melee-arc"></span>
       <span class="fp-lock-box"><i></i><i></i><i></i><i></i></span>
       <span class="fp-guard-arc"></span>
-      <span class="fp-cross-dist"></span>`;
+      <span class="fp-cross-dist"></span>
+      <div class="fp-ammo-bar"><span class="fp-ammo-pips"></span><span class="fp-ammo-txt"></span></div>`;
     document.body.appendChild(this.crossEl);
     this.crossDistEl = this.crossEl.querySelector('.fp-cross-dist')!;
     this.guardArcEl = this.crossEl.querySelector('.fp-guard-arc')!;
+    this.ammoPipsEl = this.crossEl.querySelector('.fp-ammo-pips')!;
+    this.ammoTxtEl = this.crossEl.querySelector('.fp-ammo-txt')!;
 
     // Hit confirm X-marker
     this.hitEl = document.createElement('div');
@@ -801,6 +806,20 @@ export class FirstPersonController {
       this.crossEl.classList.toggle('guarding', own.guard);
       this.crossEl.classList.toggle('parry-win', own.parryT > 0);
       this.crossEl.classList.toggle('charging', charging);
+      const hasAmmo = own.maxAmmo > 0;
+      const overheat = hasAmmo && own.overheatT > 0;
+      this.crossEl.classList.toggle('has-ammo', hasAmmo);
+      this.crossEl.classList.toggle('overheat', overheat);
+      if (hasAmmo) {
+        if (this.ammoCap !== own.maxAmmo) {
+          this.ammoCap = own.maxAmmo;
+          this.ammoPipsEl.innerHTML = '<i></i>'.repeat(own.maxAmmo);
+        }
+        const cur = Math.max(0, Math.floor(own.ammo));
+        const pips = this.ammoPipsEl.children;
+        for (let i = 0; i < pips.length; i++) pips[i].classList.toggle('on', i < cur && !overheat);
+        this.ammoTxtEl.textContent = overheat ? `${own.overheatT.toFixed(1)}s` : `${cur}/${own.maxAmmo}`;
+      }
       this.crossEl.style.setProperty('--fp-spread', `${(this.spread * 14).toFixed(1)}px`);
       const engRatio = Math.max(0, Math.min(1, own.energy / Math.max(1, own.maxEnergy)));
       this.guardArcEl.style.setProperty('--fp-guard-pct', `${Math.round(engRatio * 100)}%`);
@@ -826,12 +845,18 @@ export class FirstPersonController {
       }
 
       // Status pill
-      if (locked) {
+      if (own.maxAmmo > 0 && own.overheatT > 0) {
+        this.statusEl.textContent = `散热冷却 · ${own.overheatT.toFixed(1)}s`;
+        this.statusEl.className = 'show overheat';
+      } else if (locked) {
         this.statusEl.textContent = `锁定追踪 · ${Math.round(this.targetDist)}m`;
         this.statusEl.className = 'show locked';
       } else if (own.parryT > 0) {
         this.statusEl.textContent = '弹反窗口';
         this.statusEl.className = 'show parry';
+      } else if (own.furyT > 0) {
+        this.statusEl.textContent = `炽炎超频 · ${own.furyT.toFixed(1)}s`;
+        this.statusEl.className = 'show fury';
       } else if (isMelee && this.targetInMeleeRange) {
         this.statusEl.textContent = '斩击射程内';
         this.statusEl.className = 'show range';

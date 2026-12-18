@@ -1202,28 +1202,42 @@ export class TitleStageDirector {
   }
 
   // ---------------- 机甲：四台只保留一台可见，按包围盒高度归一化并落位展台 ----------------
+  private buildSingleRig(i: number): MechRig {
+    const c = this.contents[i];
+    const rig = new MechRig(MECHS[c.id], true);
+    rig.setTeam(0);
+    // 标题页展示不画阵营描边（白青色粗边），同时压低 Fresnel 轮廓光避免白甲过曝
+    rig.setOutlineVisible(false);
+    rig.setRimScale(STAGE_RIM_SCALE);
+    rig.setHotGlowBlend(STAGE_HOT_GLOW_BLEND);
+    rig.setEnergyBoost(c.pose.energy);
+    rig.group.updateMatrixWorld(true);
+    const hull = rig.group.getObjectByName('mech') ?? rig.group;
+    const box = new THREE.Box3().setFromObject(hull);
+    const rawH = Math.max(0.4, box.max.y - box.min.y);
+    const sc = H / rawH;
+    rig.group.scale.setScalar(sc);
+    rig.group.position.set(0, TOP_Y - box.min.y * sc, 0);
+    rig.group.rotation.y = -THREE.MathUtils.degToRad(c.pose.yawDeg); // 朝左侧文案微转 8–18°
+    rig.group.visible = i === this.displayIdx;
+    this.scene.add(rig.group);
+    return rig;
+  }
+
+  /** Upgrade a procedural placeholder rig in-place once its GLB finishes lazy-loading. */
+  refreshMechRig(id: string): void {
+    const idx = this.contents.findIndex((c) => c.id === id);
+    if (idx < 0 || idx >= this.rigs.length) return;
+    const old = this.rigs[idx];
+    old.dispose();
+    old.group.removeFromParent();
+    this.rigs[idx] = this.buildSingleRig(idx);
+  }
+
   private buildRigs(): void {
-    for (let i = 0; i < this.contents.length; i++) {
-      const c = this.contents[i];
-      const rig = new MechRig(MECHS[c.id], true);
-      rig.setTeam(0);
-      // 标题页展示不画阵营描边（白青色粗边），同时压低 Fresnel 轮廓光避免白甲过曝
-      rig.setOutlineVisible(false);
-      rig.setRimScale(STAGE_RIM_SCALE);
-      rig.setHotGlowBlend(STAGE_HOT_GLOW_BLEND);
-      rig.setEnergyBoost(c.pose.energy);
-      rig.group.updateMatrixWorld(true);
-      const hull = rig.group.getObjectByName('mech') ?? rig.group;
-      const box = new THREE.Box3().setFromObject(hull);
-      const rawH = Math.max(0.4, box.max.y - box.min.y);
-      const sc = H / rawH;
-      rig.group.scale.setScalar(sc);
-      rig.group.position.set(0, TOP_Y - box.min.y * sc, 0);
-      rig.group.rotation.y = -THREE.MathUtils.degToRad(c.pose.yawDeg); // 朝左侧文案微转 8–18°
-      rig.group.visible = i === 0;
-      this.scene.add(rig.group);
-      this.rigs.push(rig);
-    }
     this.displayIdx = 0;
+    for (let i = 0; i < this.contents.length; i++) {
+      this.rigs.push(this.buildSingleRig(i));
+    }
   }
 }

@@ -3,6 +3,7 @@
  * #screen-select 自身为半透明玻璃，MenuBackdrop 3D 舞台保持可见。
  */
 import { MECHS, DIFFS, MECH_ORDER, type MechDef, type MechId } from '../../config';
+import { CORE_ORDER, TACTICAL_CORES, type CoreId } from '../../sim/TacticalCores';
 import { publicUrl } from '../../assetUrl';
 import { $, esc, toggleCls } from '../core/dom';
 import { statRow } from '../components/StatBar';
@@ -13,6 +14,7 @@ export interface SelectCallbacks {
   onSelectCard(idx: number): void;
   onSelectHover(idx: number): void;
   onDiffCard(idx: number): void;
+  onSelectCore?(core: Exclude<CoreId, 'none'>): void;
 }
 
 const STAT_KEYS = ['atk', 'def', 'spd', 'range'] as const;
@@ -28,6 +30,7 @@ export class SelectScreen {
   private cardsBuilt = false;
   private diffBuilt = false;
   private detailMech: MechId | null = null;
+  private selectedCore: Exclude<CoreId, 'none'> = 'striker';
 
   constructor(private readonly cb: SelectCallbacks) {
     this.cards = $('mech-cards');
@@ -56,7 +59,8 @@ export class SelectScreen {
     this.subEl.textContent = h.sub;
   }
 
-  renderMechSelect(selectedIdx: number, detailMech: MechId, showCards: boolean): void {
+  renderMechSelect(selectedIdx: number, detailMech: MechId, showCards: boolean, selectedCore: Exclude<CoreId, 'none'> = this.selectedCore): void {
+    this.selectedCore = selectedCore;
     toggleCls(this.cards, 'hidden', !showCards);
     toggleCls(this.detail, 'hidden', !showCards);
     toggleCls(this.diff, 'hidden', true);
@@ -79,9 +83,26 @@ export class SelectScreen {
       this.detail.innerHTML = this.detailHtml(detailMech);
       this.detail.style.setProperty('--mc', MECHS[detailMech].ui);
       this.detail.style.setProperty('--mc-2', MECHS[detailMech].ui2);
+      for (const btn of Array.from(this.detail.querySelectorAll<HTMLButtonElement>('.md-core-btn'))) {
+        btn.addEventListener('click', () => {
+          const cid = btn.dataset.core as Exclude<CoreId, 'none'>;
+          if (!cid) return;
+          this.selectedCore = cid;
+          this.syncCoreSelection();
+          this.cb.onSelectCore?.(cid);
+        });
+      }
       this.detail.scrollTop = 0;
       this.updateDetailOverflow();
       requestAnimationFrame(() => this.updateDetailOverflow());
+    } else {
+      this.syncCoreSelection();
+    }
+  }
+
+  private syncCoreSelection(): void {
+    for (const btn of Array.from(this.detail.querySelectorAll<HTMLElement>('.md-core-btn'))) {
+      toggleCls(btn, 'sel', btn.dataset.core === this.selectedCore);
     }
   }
 
@@ -164,6 +185,14 @@ export class SelectScreen {
       </div>
       <div class="md-desc">${esc(m.desc)}</div>
       <div class="md-passive"><span class="md-pill">PASSIVE</span><span><b>${esc(pname)}</b>：${esc(pdesc)}</span></div>
+      <div class="md-sec-title">玄核模块 <em>TACTICAL CORE</em></div>
+      <div class="md-cores">${CORE_ORDER.map((cid) => {
+        const c = TACTICAL_CORES[cid];
+        return `<button type="button" class="md-core-btn${cid === this.selectedCore ? ' sel' : ''}" data-core="${cid}" style="--core-c:${c.color}" title="${esc(c.desc)}">
+          <span class="mc-core-top"><b>${esc(c.name)}</b><em>${esc(c.tag)}</em></span>
+          <span class="mc-core-sub">${esc(c.shortDesc)}</span>
+        </button>`;
+      }).join('')}</div>
       <div class="md-sec-title">技能组 <em>SKILLS</em></div>
       <div class="md-skills">${basic}${skills}</div>
       <div class="md-sec-title">性能参数 <em>PARAMS</em></div>

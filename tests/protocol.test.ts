@@ -5,6 +5,7 @@ import {
   utf8Bytes, freshNetStats,
 } from '../src/netcode/protocol';
 import { NET_PROTOCOL_VERSION, BUILD_TAG } from '../src/sim/Version';
+import { decodeCompactSnapshot, encodeCompactSnapshot } from '../src/netcode/SnapshotCodec';
 import type { Snapshot } from '../src/battle';
 
 function fighterSnap(): Record<string, unknown> {
@@ -183,5 +184,33 @@ describe('net protocol v2', () => {
     expect(st.txMsgs).toBe(0);
     expect(st.handshake).toBe('pending');
     expect(st.lastSnapSeq).toBe(0);
+  });
+
+  it('supports MAX_SNAP_PROJS=128, multi-actor snapshots (up to 16), and compact <4KB encoding', () => {
+    expect(MAX_SNAP_PROJS).toBe(128);
+    const snap = makeSnap();
+    snap.fs = Array.from({ length: 6 }, (_, i) => ({
+      ...(fighterSnap() as unknown as Snapshot['fs'][number]),
+      id: i + 1,
+      tm: i < 2 ? 0 : 1,
+      rl: i < 2 ? 'player' : 'minion',
+      x: i * 1.5,
+      z: -i * 0.5,
+    }));
+    snap.ps = Array.from({ length: 20 }, (_, i) => ({
+      id: i + 1, o: i % 6, kind: 'bolt',
+      x: i, y: 1.2, z: -i, vx: 12, vy: 0, vz: 4, gv: 0, c: 0x55f0ff, r: 0.35,
+      t: 0.1, dur: 1, sx: 0, sz: 0, tx: 10, tz: 10, y0: 1.2, ty: 1.2,
+    }));
+    expect(validateSnapshot(snap)).toBe(true);
+
+    const compact = encodeCompactSnapshot(snap);
+    const bytes = utf8Bytes(JSON.stringify(compact));
+    expect(bytes).toBeLessThan(4096);
+
+    const restored = decodeCompactSnapshot(compact);
+    expect(restored.fs).toHaveLength(6);
+    expect(restored.ps).toHaveLength(20);
+    expect(validateSnapshot(restored)).toBe(true);
   });
 });

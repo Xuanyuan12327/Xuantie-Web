@@ -2,12 +2,12 @@
  * ScreenRouter：全屏界面（title / select / map / result / records / career / editor）
  * 与 UI 自持弹窗（settings / help / online / pause）的显隐路由。
  */
-export type ScreenName = 'title' | 'select' | 'map' | 'result' | 'records' | 'career' | 'editor' | null;
+export type ScreenName = 'title' | 'select' | 'map' | 'result' | 'records' | 'career' | 'editor' | 'ending' | null;
 export type ModalName = 'settings' | 'help' | 'online' | 'pause' | null;
 
 const SCREEN_IDS = [
   'screen-title', 'screen-select', 'screen-map', 'screen-result',
-  'screen-records', 'screen-career', 'screen-editor',
+  'screen-records', 'screen-career', 'screen-editor', 'screen-ending',
 ] as const;
 
 const MODAL_IDS = ['modal-settings', 'modal-help', 'modal-online', 'modal-pause'] as const;

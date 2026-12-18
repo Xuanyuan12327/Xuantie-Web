@@ -113,3 +113,13 @@ export function getBiomePost(mapId: MapId, quality: Quality = 'high'): BiomePost
 export function getBiomeBloom(mapId: MapId, quality: Quality = 'high'): BiomeBloomConfig {
   return getLightingProfile(mapId, quality).bloom;
 }
+
+/** S16 战斗高可读性 Bloom：强制阈值 >= 0.94 并限制强度，防止白金/红危读招光晕糊住视线 */
+export function getCombatReadableBloom(mapId: MapId, quality: Quality = 'high'): BiomeBloomConfig {
+  const b = getBiomeBloom(mapId, quality);
+  return {
+    threshold: Math.max(0.94, b.threshold),
+    strength: Math.min(0.22, b.strength),
+    radius: Math.min(0.38, b.radius),
+  };
+}

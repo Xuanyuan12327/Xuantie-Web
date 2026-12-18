@@ -3,7 +3,44 @@ type SfxName =
   | 'explosion' | 'dash' | 'cast' | 'break' | 'guardBreak' | 'countdown' | 'go'
   | 'ko' | 'win' | 'lose' | 'hazard' | 'heal' | 'teleport' | 'shieldUp' | 'charge'
   | 'jump' | 'airJump' | 'land' | 'landHeavy' | 'launch' | 'slam'
-  | 'parry' | 'crit' | 'overdrive' | 'burst' | 'grab' | 'tech';
+  | 'parry' | 'crit' | 'overdrive' | 'burst' | 'grab' | 'tech'
+  | 'parryCue' | 'hazardCue' | 'staggerBreak' | 'heavySlash' | 'gunfire' | 'impactHit';
+
+export const CORE_SAMPLE_SFX: readonly SfxName[] = [
+  'parryCue', 'hazardCue', 'parry', 'staggerBreak', 'heavySlash', 'gunfire', 'impactHit',
+];
+
+export interface BgmTrackDef {
+  id: string;
+  title: string;
+  bpm: number;
+  biome: string;
+}
+
+export const BGM_TRACKS: readonly BgmTrackDef[] = [
+  { id: 'hangar', title: '天枢整备库 · 静默弦', bpm: 92, biome: 'menu' },
+  { id: 'act1_dojo', title: '山门试剑 · 玄钟', bpm: 122, biome: 'dojo' },
+  { id: 'act2_deepsea', title: '渊海潜坞 · 声呐', bpm: 126, biome: 'deepsea' },
+  { id: 'act3_cyber', title: '灵枢不夜 · 霓虹', bpm: 136, biome: 'cyber' },
+  { id: 'act4_lava', title: '太虚熔炉 · 铸火', bpm: 138, biome: 'lava' },
+  { id: 'boss_zhenyue', title: '镇岳残剑 · 试锋', bpm: 144, biome: 'dojo' },
+  { id: 'boss_yuantong', title: '渊瞳重潜 · 深潜', bpm: 142, biome: 'deepsea' },
+  { id: 'boss_lingshu', title: '灵枢幻影 · 折跃', bpm: 152, biome: 'cyber' },
+  { id: 'boss_taixu', title: '太虚巨像 · 熔核', bpm: 146, biome: 'lava' },
+  { id: 'boss_primordial', title: '原初玄铁 · 星穹终焉', bpm: 160, biome: 'armillary' },
+  { id: 'boss_rush', title: '试炼九关 · 连战', bpm: 150, biome: 'rush' },
+  { id: 'ending_dawn', title: '星穹破晓 · 凯旋', bpm: 88, biome: 'ending' },
+];
+
+export const VOICE_CUES = [
+  'boss_entrance',
+  'parry_break',
+  'overdrive_burst',
+  'act_clear',
+  'ally_down',
+  'ally_revived',
+] as const;
+export type VoiceCueId = typeof VOICE_CUES[number];
 
 export interface AudioStats {
   unlocked: boolean;
@@ -21,6 +58,9 @@ export class AudioEngine {
   private musicBus!: GainNode;
   private sfxBus!: GainNode;
   private noiseBuf: AudioBuffer | null = null;
+  private sampleBuffers = new Map<SfxName, AudioBuffer>();
+  private bgmDuckTimer: number | null = null;
+  private currentBgmId: string | null = null;
   private ambientNodes: AudioNode[] = [];
   private ambientTimer: number | null = null;
   private step = 0;
@@ -168,11 +208,125 @@ export class AudioEngine {
     src.start(t, Math.random() * 0.6, dur + 0.03);
   }
 
+  /** Register a decoded AudioBuffer sample for a given SfxName (used by S16/M4 audio loader & tests). */
+  registerSampleBuffer(name: SfxName, buf: AudioBuffer): void {
+    this.sampleBuffers.set(name, buf);
+  }
+
+  hasSample(name: SfxName): boolean {
+    return this.sampleBuffers.has(name);
+  }
+
+  async loadSample(name: SfxName, url: string): Promise<boolean> {
+    if (!this.ctx || typeof fetch !== 'function') return false;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return false;
+      const arr = await res.arrayBuffer();
+      const buf = await this.ctx.decodeAudioData(arr);
+      this.sampleBuffers.set(name, buf);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async preloadCoreSamples(baseUrl?: string): Promise<number> {
+    let loaded = 0;
+    await Promise.all(CORE_SAMPLE_SFX.map(async (name) => {
+      const url = baseUrl ? `${baseUrl}/${name}.wav` : `/art/audio/sfx/${name}.wav`;
+      if (await this.loadSample(name, url)) loaded++;
+    }));
+    return loaded;
+  }
+
+  private playBufferSample(name: SfxName, pitchJitter = 0.08, outNode?: AudioNode): boolean {
+    const buf = this.sampleBuffers.get(name);
+    if (!buf || !this.ctx || !this.sfxBus) return false;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = 1 + (Math.random() * 2 - 1) * pitchJitter;
+    const g = this.ctx.createGain();
+    g.gain.value = 0.9;
+    src.connect(g);
+    g.connect(outNode ?? this.sfxBus);
+    src.start();
+    return true;
+  }
+
+  /** Duck BGM musicBus briefly on parry / hazard / stagger climax cues (S35). */
+  duckMusic(gainMul = 0.35, durSec = 0.45): void {
+    if (!this.ctx || !this.musicBus) return;
+    const baseGain = this.volMusic * 0.55;
+    const t = this.ctx.currentTime;
+    this.musicBus.gain.cancelScheduledValues?.(t);
+    this.musicBus.gain.setValueAtTime(Math.max(0.01, baseGain * gainMul), t);
+    this.musicBus.gain.linearRampToValueAtTime?.(baseGain, t + durSec);
+    if (this.bgmDuckTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.bgmDuckTimer);
+    }
+    if (typeof window !== 'undefined') {
+      this.bgmDuckTimer = window.setTimeout(() => {
+        if (this.musicBus) this.musicBus.gain.value = this.volMusic * 0.55;
+        this.bgmDuckTimer = null;
+      }, Math.round(durSec * 1000));
+    }
+  }
+
+  setBgmTrack(trackId: string): string {
+    const found = BGM_TRACKS.find((t) => t.id === trackId);
+    this.currentBgmId = found ? found.id : 'hangar';
+    return this.currentBgmId;
+  }
+
+  getBgmTrack(): string | null {
+    return this.currentBgmId;
+  }
+
+  playVoiceCue(cue: VoiceCueId): void {
+    if (!this.unlocked || !VOICE_CUES.includes(cue)) return;
+    this.duckMusic(0.45, 0.65);
+    this.play('go');
+  }
+
+  /** Play 3D spatialized SFX using PannerNode distance attenuation (falls back to stereo play). */
+  playSpatialSfx(
+    name: SfxName,
+    x: number,
+    y: number,
+    z: number,
+    listenerPos: { x: number; y: number; z: number } = { x: 0, y: 1.5, z: 0 },
+  ): void {
+    if (!this.unlocked) { this.dropped++; return; }
+    this.createContext();
+    if (!this.ctx) { this.dropped++; return; }
+    const dist = Math.hypot(x - listenerPos.x, y - listenerPos.y, z - listenerPos.z);
+    if (dist > 45) return;
+    if (typeof this.ctx.createPanner === 'function') {
+      const panner = this.ctx.createPanner();
+      panner.panningModel = 'HRTF';
+      panner.distanceModel = 'inverse';
+      panner.refDistance = 4;
+      panner.maxDistance = 45;
+      panner.rolloffFactor = 1.2;
+      panner.positionX.value = x - listenerPos.x;
+      panner.positionY.value = y - listenerPos.y;
+      panner.positionZ.value = z - listenerPos.z;
+      panner.connect(this.sfxBus);
+      if (this.playBufferSample(name, 0.08, panner)) {
+        this.played++;
+        return;
+      }
+    }
+    this.play(name);
+  }
+
   play(name: SfxName): void {
     if (!this.unlocked) { this.dropped++; return; }
     this.createContext();
     if (!this.ctx) { this.dropped++; return; }
     this.played++;
+    if (this.playBufferSample(name)) return;
     switch (name) {
       case 'uiMove': this.tone(620, 0.06, 'square', 0.05, 760); break;
       case 'uiClick': this.tone(420, 0.09, 'triangle', 0.12, 880); this.tone(880, 0.12, 'sine', 0.08, 1320, 0.04); break;
@@ -209,6 +363,12 @@ export class AudioEngine {
       case 'burst': this.noise(0.35, 0.45, 1400, 0.9, 'bandpass', 0, 5000); this.tone(90, 0.32, 'sine', 0.32, 40); this.tone(520, 0.3, 'triangle', 0.14, 1560, 0.02); break;
       case 'grab': this.tone(180, 0.2, 'square', 0.2, 90); this.noise(0.12, 0.2, 500, 1, 'lowpass'); break;
       case 'tech': this.tone(660, 0.12, 'triangle', 0.12, 990); this.noise(0.1, 0.14, 2600, 1.4, 'bandpass'); break;
+      case 'parryCue': this.tone(2640, 0.11, 'sine', 0.2, 3520); this.tone(3960, 0.08, 'triangle', 0.14, 4400, 0.015); break;
+      case 'hazardCue': this.tone(140, 0.24, 'sawtooth', 0.28, 72); this.tone(196, 0.2, 'square', 0.14, 98, 0.03); break;
+      case 'staggerBreak': this.tone(90, 0.45, 'sawtooth', 0.36, 36); this.noise(0.32, 0.42, 750, 0.9, 'lowpass', 0, 120); break;
+      case 'heavySlash': this.noise(0.22, 0.42, 1900, 1.1, 'bandpass', 0, 480); this.tone(260, 0.16, 'sawtooth', 0.18, 95); break;
+      case 'gunfire': this.tone(760, 0.12, 'sawtooth', 0.2, 190); this.noise(0.07, 0.22, 2800, 1, 'highpass'); break;
+      case 'impactHit': this.tone(110, 0.15, 'square', 0.28, 48); this.noise(0.1, 0.34, 1500, 1, 'bandpass'); break;
     }
   }
 

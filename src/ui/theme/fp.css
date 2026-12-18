@@ -327,3 +327,45 @@ body.fp-mode #fp-status.show { opacity: 0.92; }
 #fp-status.locked { background: rgba(40, 28, 4, 0.78); color: #ffd257; border: 1px solid rgba(255, 210, 87, 0.5); }
 #fp-status.parry { background: rgba(6, 36, 46, 0.82); color: #7df9ff; border: 1px solid rgba(125, 249, 255, 0.65); }
 #fp-status.range { background: rgba(44, 10, 14, 0.76); color: #ff8a94; border: 1px solid rgba(255, 107, 107, 0.45); }
+#fp-status.overheat { background: rgba(58, 12, 8, 0.86); color: #ff8b6b; border: 1px solid rgba(255, 118, 72, 0.7); }
+#fp-status.fury { background: rgba(46, 26, 6, 0.82); color: #ffcb6b; border: 1px solid rgba(255, 180, 76, 0.68); }
+
+/* ---------- 第一人称远程弹匣条 ---------- */
+#fp-crosshair .fp-ammo-bar {
+  position: absolute;
+  left: 0;
+  top: 39px;
+  transform: translateX(-50%);
+  display: none;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  border-radius: 2px;
+  background: rgba(6, 10, 18, 0.64);
+  border: 1px solid rgba(160, 200, 255, 0.24);
+}
+#fp-crosshair.mode-ranged.has-ammo .fp-ammo-bar { display: flex; }
+#fp-crosshair .fp-ammo-pips { display: flex; align-items: center; gap: 2.5px; }
+#fp-crosshair .fp-ammo-pips i {
+  display: block;
+  width: 6px;
+  height: 4px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.18);
+  transition: background-color 0.08s linear;
+}
+#fp-crosshair .fp-ammo-pips i.on {
+  background: #ffd36b;
+  box-shadow: 0 0 4px rgba(255, 211, 107, 0.75);
+}
+#fp-crosshair.overheat .fp-ammo-pips i {
+  background: rgba(255, 92, 64, 0.45);
+}
+#fp-crosshair .fp-ammo-txt {
+  font-family: var(--font-num, monospace);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: rgba(235, 242, 255, 0.88);
+  white-space: nowrap;
+}
+#fp-crosshair.overheat .fp-ammo-txt { color: #ff8e72; }

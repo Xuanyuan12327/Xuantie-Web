@@ -1,0 +1,110 @@
+{
+  "common": {
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "back": "Back",
+    "loading": "Loading…",
+    "shards": "Star Shards",
+    "cores": "Overclock Cores"
+  },
+  "camera": {
+    "tps": "Over-the-Shoulder (TPS)",
+    "fp": "First-Person (FP)",
+    "arena": "Tactical Arena"
+  },
+  "pve": {
+    "act": "Act {act}",
+    "bossNode": "Act Boss",
+    "eliteNode": "Corrupted Phantom",
+    "combatNode": "Skirmish",
+    "eventNode": "Anomaly Event",
+    "supplyNode": "Supply Drop",
+    "blackMarketNode": "Black Market",
+    "shopNode": "Intermission Bay",
+    "choosePath": "Choose Route (Layer {layer})",
+    "intermissionTitle": "Intermission Bay · Act {act}",
+    "eventTitle": "Anomaly Narrative Choice",
+    "readyNext": "Ready · Proceed to Next Act",
+    "victory": "Act 1 Cleared",
+    "defeat": "Unit Disabled · Run Ended",
+    "layer": "Layer {layer}",
+    "hpRatio": "Armor {hp}%"
+  },
+  "shop": {
+    "repair": "Hull Repair ({cost})",
+    "reroll": "Reroll Stock ({cost})",
+    "upgrade": "Upgrade Tier ({cost})",
+    "purge": "Purge Card ({cost})",
+    "buyCard": "Buy Rule Card ({cost})",
+    "buyRelic": "Buy Relic ({cost})",
+    "buyConsumable": "Tactical Consumable ({cost})"
+  },
+  "boss": {
+    "staggered": "STAGGERED!",
+    "parryableHint": "Platinum Star · Parryable",
+    "hazardHint": "Crimson Danger · Evade",
+    "posture": "Posture",
+    "phase": "Phase {phase}",
+    "hp": "Boss HP"
+  },
+  "input": {
+    "lockTarget": "Lock Target",
+    "cycleTarget": "Cycle Target"
+  },
+  "replay": {
+    "legacyBlocked": "Archived legacy replay cannot be played in this build"
+  },
+  "heat": {
+    "title": "Heavenly Pact · Heat Modifiers",
+    "riskBadge": "Heat Risk {risk}",
+    "trueFinaleReady": "Risk 6 True Finale Unlocked: Primordial Xuantie",
+    "hazardAccel": "Surge Hazards (-30% Interval)",
+    "bossFeint": "Deceptive Cadence (Faster Boss Follow-ups)",
+    "twinElite": "Twin Phantoms (+1 Elite Phantom)",
+    "healTax": "Rationed Repair (18% Intermission Heal)",
+    "startCurse": "Iron Curse (Starting Fragility)",
+    "timeLimit": "Burning Clock (180s Overtime Burn)",
+    "postureHard": "Iron Posture (+25% Boss Posture)",
+    "minionArmor": "Shield Link Swarm (Armored Minions)",
+    "shopMarkup": "Black Market Tax (+25% Prices)",
+    "tightParry": "Razor Parry (-30ms Window)",
+    "bossVital": "Overdrive Boss (+30% Boss HP)",
+    "noSupply": "Supply Embargo (No Supply Heal)"
+  },
+  "ending": {
+    "normalTitle": "Campaign Cleared · Standard Ending",
+    "trueTitle": "Astral Dawn · True Ending (Primordial Xuantie)",
+    "buildSummary": "Run Build Summary",
+    "shareExport": "Export Run Summary Card",
+    "credits": "Credits · Thank you for playing XUANTIE",
+    "returnHome": "Finish & Return to Title"
+  },
+  "telemetry": {
+    "title": "Optional Anonymous Telemetry & Crash Reports",
+    "desc": "Only if you opt in, aggregated balance metrics and crash stacks are sent anonymously. Zero PII collected; toggle off anytime in Settings.",
+    "accept": "Opt In",
+    "decline": "Decline (Stay Offline)"
+  },
+  "demo": {
+    "badge": "Free Demo · Act 1 & 3 Starter Mechs",
+    "fullOnly": "Full Version Feature (Demo saves transfer losslessly to 1.0)"
+  },
+  "cardReward": {
+    "title": "Choose a Rule Card",
+    "skip": "Skip Draft (+30 Star Shards)"
+  },
+  "armory": {
+    "title": "Armory & 7-Mech Codex",
+    "codexPct": "Codex {pct}%",
+    "talents": "Mercy Talents (Cap Lv.3)",
+    "shop": "Alloy Armory & Hangar Themes",
+    "skinsAndCodex": "Skin Presets & Codex Dossier"
+  },
+  "titleBar": {
+    "campaign": "Campaign",
+    "bossRush": "Boss Rush",
+    "daily": "Daily Seed",
+    "armory": "Armory",
+    "lang": "Lang: EN"
+  }
+}

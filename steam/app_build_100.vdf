@@ -1,0 +1,13 @@
+"appbuild"
+{
+  "appid" "480" // Replace with final assigned Steam Direct AppID before live upload
+  "desc" "XUANTIE 1.0 Release Candidate"
+  "buildoutput" "../artifacts/steampipe_out"
+  "contentroot" "../dist"
+  "setlive" "release_candidate"
+  "depots"
+  {
+    "481" "depot_build_win.vdf"
+    "482" "depot_build_linux.vdf"
+  }
+}

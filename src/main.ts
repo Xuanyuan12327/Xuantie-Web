@@ -14,6 +14,7 @@ import { audio } from './audio';
 import { UI, type AppSettings, type Quality, type ResultRow } from './ui';
 import { BattleCameraRig } from './camera/BattleCameraRig';
 import { FirstPersonController } from './camera/FirstPersonController';
+import { ThirdPersonActionController } from './camera/ThirdPersonActionController';
 import { BODY_CENTER, MECH_MOBILITY } from './physics/VerticalMovement';
 import { NetSession, type NetRole, SIGNALS, signalLabel } from './net';
 import {
@@ -24,15 +25,16 @@ import {
 import { Menus, esc as escHtml } from './Menus';
 import { TitleStageDirector } from './ui/title/TitleStageDirector';
 import { TitleRosterController } from './ui/title/TitleRosterController';
-import { preloadMechAssets } from './art/mechs/GlbMech';
+import { preloadMechAssets, prefetchRemainingMechs } from './art/mechs/GlbMech';
 import { meta, MetaStore, TITLES, PLATES, type MatchRewards } from './meta/Store';
 import { saveReplay, getReplayEntry, validateReplayData } from './meta/Replays';
 import { PerfMonitor } from './perf/PerfMonitor';
 import { storage } from './io/Storage';
 import { focusTrap } from './ui/core/FocusTrap';
 import { warmHudPaint } from './ui/hud/HudWarmup';
-import { trackAnalytic, trackMatchResult } from './sim/Analytics';
+import { trackAnalytic, trackMatchResult, getTelemetryConsent } from './sim/Analytics';
 import { DEFAULT_RULE, normalizeRule, isDefaultRule, ruleLabel, encodeRuleCode, decodeRuleCode, type BattleRule } from './sim/Rules';
+import { normalizeCoreId, pickAiCore, type CoreId } from './sim/TacticalCores';
 import { PVE_RISKS } from './pve/Pve';
 import { TRIALS } from './training/Training';
 import { InputHistory, INPUT_REJECT_LABEL, type InputRejectReason } from './training/InputHistory';
@@ -49,11 +51,23 @@ import { applyBiomeLighting, fitShadowToBounds } from './art/lighting/BiomeLight
 import { createBiomeEnvTexture, BIOME_ENV_INTENSITY } from './art/lighting/BiomeEnv';
 import type { GradePreset } from './art/types';
 import { bootDone, bootFont, bootPaint, bootReveal } from './boot';
+import { CampaignController, type LaunchCampaignBattleSpec } from './pve/CampaignController';
+import { ensureUiRoot, mountDynamicScreen, type MountedScreenHandle } from './ui/core/MountRoot';
+import { mountArmoryModal } from './ui/pve/ArmoryModal';
+import { mountTelemetryConsentModal } from './ui/pve/TelemetryConsentModal';
+import { createDemoGate } from './platform/DemoConfig';
+import { SteamworksClient, type DesktopSteamApi } from './platform/SteamworksClient';
+import { createBiomeSkyDome, type SkyDomeBuild } from './art/env/SkyDome';
+import { ALL_BOSS_DEFS } from './pve/boss/BossDefs';
+import { MECH_SKIN_PRESETS } from './art/mechs/SkinPresets';
+import { publicUrl } from './assetUrl';
+import { getAvailableLocales, getLocale, setLocale, t as tr } from './i18n';
 
 // ============================================================
 // DOM
 // ============================================================
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
+ensureUiRoot();
 const fontReady = bootFont();
 
 // ============================================================
@@ -236,8 +250,8 @@ function buildPost(q: Quality): void {
 // ============================================================
 // Title 3D hangar stage（M1 首页：TitleStageDirector 替代旧 MenuBackdrop）
 // ============================================================
-// 新机甲 GLB 先于机库舞台与对战创建完成加载；失败时 MechRig 自动回退到程序化模型。
-await preloadMechAssets();
+// 首屏仅阻塞加载主展示机甲 GLB（~1MB），其余 6 机在后台异步预取，失败时自动回退程序化模型。
+await preloadMechAssets('blade');
 const menu = new TitleStageDirector({
   aspect: window.innerWidth / window.innerHeight,
   width: window.innerWidth,
@@ -246,6 +260,7 @@ const menu = new TitleStageDirector({
   renderer,
 });
 bootDone('menu');
+void prefetchRemainingMechs('blade', (id) => menu.refreshMechRig(id));
 
 // ============================================================
 // Battle scene
@@ -274,13 +289,26 @@ function getBiomeEnv(mapId: MapId): THREE.Texture {
   return t;
 }
 
-function setupBattleEnv(mapId: MapId): void {
+let skyDome: SkyDomeBuild | null = null;
+
+function disposeSkyDome(): void {
+  if (!skyDome) return;
+  skyDome.group.removeFromParent();
+  skyDome.dispose();
+  skyDome = null;
+}
+
+function setupBattleEnv(mapId: MapId, finale = false): void {
   for (const l of battleLights) l.removeFromParent();
   battleLights = [];
   const rig = applyBiomeLighting(scene, mapId, quality, getBiomeEnv(mapId), BIOME_ENV_INTENSITY[mapId] ?? 0.6);
   battleKey = rig.key;
   battleLights = rig.lights;
   setBiomePost(mapId);
+  // v3.0 procedural sky dome per biome (Risk 6 true finale swaps in the armillary star-dome)
+  disposeSkyDome();
+  skyDome = createBiomeSkyDome(finale ? 'armillary_finale' : mapId);
+  scene.add(skyDome.group);
 }
 
 function refitBattleShadow(): void {
@@ -308,6 +336,11 @@ interface BattleCfg {
   replay?: ReplayData;
   pveRisk?: number;
   guide?: boolean;
+  p1Core?: CoreId;
+  p2Core?: CoreId;
+  /** v3.0 campaign battles: Heat risk level + true finale flag (drives sky dome / announcer / HUD). */
+  campaignRisk?: number;
+  campaignFinale?: boolean;
 }
 let battleCfg: BattleCfg | null = null;
 let battle: Battle | null = null;
@@ -317,6 +350,9 @@ let selP1: MechId = 'blade';
 let selP2: MechId = 'cannon';
 let selDiff: Difficulty = 1;
 let selMap: MapId = 'lava';
+const CORE_STORE_KEY = 'xuantie_core_v1';
+const savedCore = normalizeCoreId(storage.readRaw(CORE_STORE_KEY));
+let selCore: Exclude<CoreId, 'none'> = savedCore === 'none' ? 'striker' : savedCore;
 let hoverMech: MechId = 'blade';
 /** Custom rule (workshop) being launched through the select flow. */
 let pendingUgc: CustomMapData | null = null;
@@ -458,6 +494,7 @@ function p2TagFor(mode: BattleMode): string {
   if (mode === 'single' || mode === 'ugc') return 'AI';
   if (mode === 'training') return '木桩';
   if (mode === 'pve') return '守阵';
+  if (mode === 'campaign') return '敌';
   if (mode === 'guest') return 'P2 你';
   return 'P2';
 }
@@ -472,11 +509,54 @@ const ndc = new THREE.Vector2();
 // ============================================================
 // First-person combat controller (?fp=1, or press V during battle)
 // ============================================================
+const tpsCtrl = new ThirdPersonActionController({
+  canvas,
+  camera,
+  input,
+  isActive: () => tpsActive(),
+  isBattleState: () => state === 'battle',
+  onPointerUnlockInBattle: () => {
+    if (!battleCfg || !battle || battle.frozen) return;
+    if (battleCfg.mode === 'single' || battleCfg.mode === 'pve' || battleCfg.mode === 'ugc' || battleCfg.mode === 'campaign') {
+      pauseBattle();
+    }
+  },
+  onToast: (msg) => ui.toast(msg),
+});
+function tpsEligible(): boolean {
+  return tpsCtrl.enabled && !!battle && !!battleCfg && battleCfg.mode !== 'guest' && battleCfg.mode !== 'replay';
+}
+function tpsActive(): boolean {
+  return (state === 'battle' || state === 'paused') && tpsEligible();
+}
 function fpEligible(): boolean {
   return fpCtrl.enabled && !!battle && !!battleCfg && battleCfg.mode !== 'guest' && battleCfg.mode !== 'replay';
 }
 function fpActive(): boolean {
   return (state === 'battle' || state === 'paused') && fpEligible();
+}
+function cycleBattleCameraMode(): void {
+  if (!battle || !battleCfg) return;
+  const own = battle.fighters[0];
+  const foe = battle.primaryTargetOf(own) ?? battle.fighters[1];
+  if (tpsCtrl.enabled) {
+    tpsCtrl.enabled = false;
+    tpsCtrl.exitLock();
+    fpCtrl.enabled = true;
+    fpCtrl.faceTarget(own, foe);
+    fpCtrl.resetKicks();
+    fpCtrl.requestLock();
+    ui.toast('第一人称视角（FP）：V 切换俯视视角');
+  } else if (fpCtrl.enabled) {
+    fpCtrl.enabled = false;
+    fpCtrl.exitLock();
+    ui.toast('战术俯视视角（Arena）：V 切换越肩视角');
+  } else {
+    tpsCtrl.enabled = true;
+    tpsCtrl.faceTarget(own, foe);
+    tpsCtrl.requestLock();
+    ui.toast('越肩动作视角（TPS）：V 切换第一人称 / 俯视');
+  }
 }
 const fpCtrl = new FirstPersonController({
   canvas,
@@ -488,7 +568,7 @@ const fpCtrl = new FirstPersonController({
   isBattleState: () => state === 'battle',
   onPointerUnlockInBattle: () => {
     if (!battleCfg || !battle || battle.frozen) return;
-    if (battleCfg.mode === 'single' || battleCfg.mode === 'pve' || battleCfg.mode === 'ugc') {
+    if (battleCfg.mode === 'single' || battleCfg.mode === 'pve' || battleCfg.mode === 'ugc' || battleCfg.mode === 'campaign') {
       pauseBattle();
     }
   },
@@ -498,7 +578,8 @@ const fpCtrl = new FirstPersonController({
 function buildFpInput(idx: number): InputState {
   const f = battle?.fighters[idx];
   if (!f) return emptyInput();
-  return fpCtrl.buildInput(f, battle?.fighters[1 - idx]);
+  const foe = (idx === 0 ? battle?.primaryTargetOf(f) : undefined) ?? battle?.fighters[1 - idx];
+  return fpCtrl.buildInput(f, foe);
 }
 
 function aimPlanePoint(ndcX: number, ndcY: number, planeY: number): [number, number] | null {
@@ -513,6 +594,12 @@ function aimPlanePoint(ndcX: number, ndcY: number, planeY: number): [number, num
 
 function buildMouseInput(idx: number): InputState {
   if (idx === 0 && fpActive()) return buildFpInput(idx);
+  if (idx === 0 && tpsActive()) {
+    const f = battle?.fighters[idx];
+    if (!f) return emptyInput();
+    const foe = battle?.primaryTargetOf(f) ?? battle?.fighters[1];
+    return tpsCtrl.buildInput(f, foe);
+  }
   const inp = emptyInput();
   const mv = input.p1Move();
   inp.mx = mv.x; inp.mz = mv.z;
@@ -523,7 +610,7 @@ function buildMouseInput(idx: number): InputState {
   inp.quickFall = b.quickFall; inp.interact = b.interact; inp.overdrive = b.overdrive; inp.lockTarget = b.lockTarget;
   const f = battle?.fighters[idx];
   if (!f) return inp;
-  const foe = battle?.fighters[1 - idx];
+  const foe = (idx === 0 ? battle?.primaryTargetOf(f) : undefined) ?? battle?.fighters[1 - idx];
   const planeY = f.y + BODY_CENTER;
   let got = false;
   if (foe && foe.alive) {
@@ -566,16 +653,30 @@ function buildMouseInput(idx: number): InputState {
 // ============================================================
 function updateBattleCamera(dt: number): void {
   if (!battle) return;
+  const own = battle.fighters[0];
+  const target = battle.primaryTargetOf(own) ?? battle.fighters[1];
   if (fpActive()) {
-    camRig.trauma = fpCtrl.updateCamera(dt, clockTime, battle.fighters[0], battle.fighters[1], camRig.trauma);
+    camRig.trauma = fpCtrl.updateCamera(dt, clockTime, own, target, camRig.trauma);
     return;
   }
-  const a = battle.fighters[0], b = battle.fighters[1];
-  camRig.update(dt, a, b, battle.arena.platforms);
+  if (tpsActive()) {
+    camRig.trauma = tpsCtrl.updateCamera(
+      dt,
+      clockTime,
+      own,
+      target,
+      battle.arena.platforms,
+      camRig.trauma,
+    );
+    return;
+  }
+  camRig.update(dt, own, target, battle.arena.platforms);
 }
 
 function syncFpView(): void {
-  fpCtrl.syncView(battle?.fighters[0], battle?.fighters[1]);
+  const own = battle?.fighters[0];
+  const target = own && battle ? (battle.primaryTargetOf(own) ?? battle.fighters[1]) : battle?.fighters[1];
+  fpCtrl.syncView(own, target);
   if (battle) battle.fx.setFpCull(fpActive() ? camera.position : null);
 }
 
@@ -639,15 +740,18 @@ function ensureNet(): NetSession {
     onControl: (msg) => {
       if (msg.t === 'start') {
         const rule = msg.rule ? normalizeRule(msg.rule as Partial<BattleRule>) : undefined;
+        const hostCore = msg.p1Core !== undefined ? normalizeCoreId(msg.p1Core) : undefined;
         startBattle({
           p1: msg.p1 as MechId, p2: msg.p2 as MechId, mapId: msg.mapId as MapId,
           mode: 'guest', difficulty: 1,
           bestOf: Number(msg.bestOf) === 5 ? 5 : 3,
           rule,
+          p1Core: hostCore,
+          p2Core: selCore,
         });
       } else if (msg.t === 'again') {
         if (battleCfg && net && net.connected) {
-          net.sendControl({ t: 'start', p1: battleCfg.p1, p2: battleCfg.p2, mapId: battleCfg.mapId, bestOf: battleCfg.bestOf, rule: battleCfg.rule });
+          net.sendControl({ t: 'start', p1: battleCfg.p1, p2: battleCfg.p2, mapId: battleCfg.mapId, bestOf: battleCfg.bestOf, rule: battleCfg.rule, p1Core: battleCfg.p1Core });
           startBattle({ ...battleCfg });
         }
       } else if (msg.t === 'signal') {
@@ -679,7 +783,12 @@ function closeNet(): void {
 const ui = new UI({
   onAction: (action) => {
     audio.play('uiClick');
-    if (action === 'single' || action === 'training' || action === 'pve') {
+    if (action === 'pve') {
+      // v3.0: 破阵试炼统一走 CampaignController 肉鸽主流程（天劫仪 → 分支图 → 实机战斗 → 选牌/事件 → 整备站 → 结局）
+      campaign.startCampaignFlow(titleRoster.selectedId, 'campaign', coreIdForSelCore(), newSeed());
+      return;
+    }
+    if (action === 'single' || action === 'training') {
       startSelect(action);
     } else if (action === 'online') {
       openOnlineModal();
@@ -713,6 +822,11 @@ const ui = new UI({
     selDiff = idx as Difficulty;
     audio.play('uiClick');
     renderSelect();
+  },
+  onSelectCore: (core) => {
+    selCore = core;
+    storage.writeRaw(CORE_STORE_KEY, core);
+    audio.play('uiClick');
   },
   onMapCard: (idx) => {
     selMap = MAP_ORDER[idx];
@@ -876,6 +990,143 @@ const titleRoster = new TitleRosterController({
   onSelect: () => { audio.play('uiMove'); },
 });
 
+// ============================================================
+// v3.0 Campaign / platform wiring (DemoGate · Steamworks · Armory · Title bar)
+// ============================================================
+const demoGate = createDemoGate(
+  import.meta.env.VITE_DEMO_BUILD === 'true' || new URLSearchParams(window.location.search).get('demo') === '1',
+);
+const desktopBridge = (window as unknown as { xuantieDesktop?: { steam?: DesktopSteamApi } }).xuantieDesktop;
+const steam = new SteamworksClient(desktopBridge?.steam);
+steam.attachStorageCloudMirror(storage);
+
+const SKIN_STORE_KEY = 'xuantie_skin_v1';
+let equippedSkinId = storage.readRaw(SKIN_STORE_KEY) || 'skin_blade_obsidian';
+if (!MECH_SKIN_PRESETS.some((p) => p.id === equippedSkinId)) equippedSkinId = 'skin_blade_obsidian';
+
+function coreIdForSelCore(): string {
+  return `core_${selCore}`;
+}
+
+const campaign = new CampaignController({
+  launchCampaignBattle: (spec) => startCampaignBattle(spec),
+  setBattlePaused: (paused) => { if (battle) battle.setPaused(paused); },
+  toast: (msg) => ui.toast(msg),
+  onReturnToTitle: () => goTitle(),
+  onProfileChanged: () => { menus.renderTitleProfile(); },
+}, demoGate, steam);
+campaign.equippedSkinId = equippedSkinId;
+
+let armoryHandle: MountedScreenHandle | null = null;
+let telemetryHandle: MountedScreenHandle | null = null;
+let titleBarHandle: MountedScreenHandle | null = null;
+let titleBarShown: boolean | null = null;
+
+function syncTitleBarChrome(): void {
+  const host = document.querySelector<HTMLElement>('#ui-root [data-screen-id="title-bar"]');
+  if (!host) return;
+  const show = state === 'title' && !campaign.isInRun() && !armoryHandle;
+  if (titleBarShown === show) return;
+  titleBarShown = show;
+  host.style.display = show ? '' : 'none';
+}
+
+function closeArmoryModal(): void {
+  armoryHandle?.unmount();
+  armoryHandle = null;
+}
+
+function openArmoryModal(): void {
+  if (armoryHandle) { closeArmoryModal(); return; }
+  audio.play('uiClick');
+  armoryHandle = mountArmoryModal({
+    selectedMech: titleRoster.selectedId,
+    equippedSkinId,
+    onEquipSkin: (skinId) => {
+      equippedSkinId = skinId;
+      campaign.equippedSkinId = skinId;
+      storage.writeRaw(SKIN_STORE_KEY, skinId);
+      const found = MECH_SKIN_PRESETS.find((p) => p.id === skinId);
+      ui.toast(`已装备涂装：${found?.name ?? skinId}`);
+    },
+    onHangarChange: (theme) => {
+      audio.play('uiClick');
+      ui.toast(`已切换机库主题：${theme}`);
+    },
+    onClose: () => closeArmoryModal(),
+  });
+}
+
+function cycleLocale(): void {
+  const locales = getAvailableLocales();
+  const idx = locales.indexOf(getLocale());
+  const next = locales[(idx + 1) % locales.length];
+  setLocale(next);
+  document.documentElement.lang = next === 'zh' ? 'zh-CN' : next;
+  if (state === 'select') ui.setFormatHint(formatHint());
+  audio.play('uiMove');
+}
+
+function ensureTitleBar(): void {
+  if (titleBarHandle) return;
+  titleBarHandle = mountDynamicScreen('title-bar', (container) => {
+    const doc = container.ownerDocument;
+    container.replaceChildren();
+    container.className = 'sa-title-bar';
+    if (demoGate.isDemo) {
+      const pill = doc.createElement('span');
+      pill.className = 'sa-demo-pill';
+      pill.dataset.role = 'demo-badge';
+      pill.textContent = tr('demo.badge');
+      container.appendChild(pill);
+    }
+    const mk = (key: string, label: string, handler: () => void): HTMLButtonElement => {
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.dataset.tb = key;
+      btn.textContent = label;
+      btn.addEventListener('click', handler);
+      return btn;
+    };
+    container.append(
+      mk('campaign', tr('titleBar.campaign'), () => {
+        audio.play('uiClick');
+        campaign.startCampaignFlow(titleRoster.selectedId, 'campaign', coreIdForSelCore(), newSeed());
+      }),
+      mk('bossRush', tr('titleBar.bossRush'), () => {
+        audio.play('uiClick');
+        campaign.startCampaignFlow(titleRoster.selectedId, 'boss_rush', coreIdForSelCore(), newSeed());
+      }),
+      mk('daily', tr('titleBar.daily'), () => {
+        audio.play('uiClick');
+        campaign.startCampaignFlow(titleRoster.selectedId, 'daily', coreIdForSelCore(), newSeed());
+      }),
+      mk('armory', tr('titleBar.armory'), () => openArmoryModal()),
+      mk('lang', tr('titleBar.lang'), () => cycleLocale()),
+    );
+  });
+}
+
+function maybeMountTelemetryConsent(): void {
+  if (telemetryHandle || getTelemetryConsent() !== 'undecided') return;
+  telemetryHandle = mountTelemetryConsentModal({
+    onDecision: () => {
+      telemetryHandle?.unmount();
+      telemetryHandle = null;
+    },
+  });
+}
+
+// Preload the S16 core SFX samples on the first real user gesture (same gesture that unlocks AudioContext)
+let coreSamplesPreloaded = false;
+function preloadAudioOnFirstGesture(): void {
+  if (coreSamplesPreloaded) return;
+  coreSamplesPreloaded = true;
+  void audio.preloadCoreSamples(publicUrl('art/audio/sfx'));
+}
+window.addEventListener('pointerdown', preloadAudioOnFirstGesture, { capture: true, once: true });
+window.addEventListener('keydown', preloadAudioOnFirstGesture, { capture: true, once: true });
+
 function applySettings(s: AppSettings): void {
   audio.setVolumes(s.master, s.music, s.sfx);
   input.setKeymap(s.keymap);
@@ -896,7 +1147,7 @@ function applySettings(s: AppSettings): void {
   if (s.quality !== quality) {
     buildPost(s.quality);
     if (battleCfg) {
-      setupBattleEnv(battleCfg.mapId);
+      setupBattleEnv(battleCfg.mapId, battleCfg.mode === 'campaign' && !!(battleCfg.campaignFinale || campaign.isFinaleActive()));
       refitBattleShadow();
     }
   }
@@ -1158,6 +1409,8 @@ async function onNetGenAnswer(): Promise<void> {
 // Flow: title / select / map
 // ============================================================
 function goTitle(): void {
+  if (campaign.isInRun() || campaign.hasBlockingOverlay()) campaign.abortToIdle();
+  closeArmoryModal();
   pendingUgc = null;
   replayClean = false;
   menus.closeSignalWheel();
@@ -1239,12 +1492,12 @@ function renderSelect(): void {
       sub = pendingUgc ? `自定义规则「${pendingUgc.name}」· 地图 ${MAPS[pendingUgc.base].name}` : '自定义规则';
     }
     ui.renderSelectHeader({ cur: selStep + 1, total, title, sub });
-    ui.renderMechSelect(idx, hoverMech, true);
+    ui.renderMechSelect(idx, hoverMech, true, selCore);
     menu.setSelected(MECH_ORDER.indexOf(hoverMech));
   } else if (key === 'p2') {
     const idx = MECH_ORDER.indexOf(selP2);
     ui.renderSelectHeader({ cur: selStep + 1, total, title: `选择${p2Label}机甲`, sub: `${selectMode === 'single' ? 'AI 对手' : 'P2'} · 赤刃 / 雷炮 / 铁壁 / 疾影` });
-    ui.renderMechSelect(idx, hoverMech, true);
+    ui.renderMechSelect(idx, hoverMech, true, selCore);
     menu.setSelected(MECH_ORDER.indexOf(hoverMech));
   } else {
     ui.renderSelectHeader({ cur: selStep + 1, total, title: '选择对手强度', sub: DIFFS[selDiff].name + ' · ' + DIFFS[selDiff].desc });
@@ -1288,6 +1541,7 @@ function startUgcBattle(): void {
   startBattle({
     p1: selP1, p2: selP2, mapId: d.base, mode: 'ugc', difficulty: 1,
     bestOf: d.bestOf, rule: { ...d.rule }, hpMul: d.hpMul, seed: d.seed, record: true,
+    p1Core: selCore, p2Core: pickAiCore(selP2),
   });
 }
 
@@ -1335,6 +1589,8 @@ function mapConfirm(): void {
   const cfg: BattleCfg = {
     p1: selP1, p2: selP2, mapId: selMap, mode: selectMode, difficulty: selDiff,
     bestOf: selectMode === 'host' ? netBestOf : isSolo ? 1 : 3,
+    p1Core: selCore,
+    p2Core: (selectMode === 'single' || selectMode === 'pve') ? pickAiCore(selP2) : undefined,
   };
   if (cfg.mode === 'training') {
     startBattle({ ...cfg, bestOf: 1, record: false });
@@ -1352,7 +1608,7 @@ function mapConfirm(): void {
   }
   if (cfg.mode === 'host') {
     cfg.rule = { ...netRule };
-    net?.sendControl({ t: 'start', p1: cfg.p1, p2: cfg.p2, mapId: cfg.mapId, bestOf: cfg.bestOf, rule: cfg.rule });
+    net?.sendControl({ t: 'start', p1: cfg.p1, p2: cfg.p2, mapId: cfg.mapId, bestOf: cfg.bestOf, rule: cfg.rule, p1Core: cfg.p1Core });
   }
   startBattle(cfg);
 }
@@ -1374,6 +1630,9 @@ function startRoundIntro(info: RoundStartInfo): void {
   impactDir.reset();
   hitSparks.reset();
   impactHud.resetCombo();
+  if (tpsActive() && battle) {
+    tpsCtrl.faceTarget(battle.fighters[0], battle.fighters[1]);
+  }
   if (fpActive() && battle) {
     fpCtrl.faceTarget(battle.fighters[0], battle.fighters[1]);
     fpCtrl.resetKicks();
@@ -1530,6 +1789,11 @@ const hooks: BattleHooks = {
   onConsole: (by) => {
     ui.toast(`${by === 0 ? 'P1' : 'P2'} 过载了控制台 · 机关爆发`);
   },
+  onSupply: (kind, podKind, by) => {
+    const label = podKind === 'heal' ? '灵枢修复舱' : podKind === 'charge' ? '太虚聚能舱' : '炽炎超频舱';
+    if (kind === 'spawn') ui.toast(`空投补给已降落：${label}`);
+    else ui.toast(`${by === 0 ? 'P1' : 'P2'} 夺取了 ${label}`);
+  },
   onSuddenDeath: () => {
     ui.announcer('SUDDEN DEATH', 'timeup', '缩圈开始 · 决出胜负', 1500);
   },
@@ -1582,6 +1846,7 @@ function destroyBattle(): void {
   prewarmSeq++;
   pendingEnterBattle = false;
   fpCtrl.exitLock();
+  tpsCtrl.exitLock();
   fpCtrl.disposeViewmodel();
   fpCtrl.resetKicks();
   document.body.classList.remove('fp-mode');
@@ -1611,6 +1876,26 @@ function destroyBattle(): void {
     battle.dispose();
     battle = null;
   }
+}
+
+/** v3.0 Campaign: launch a real-player 3D battle for the encounter picked on the run map / boss rush. */
+function startCampaignBattle(spec: LaunchCampaignBattleSpec): void {
+  const bossId = campaign.activeBossId;
+  const foeMech: MechId = bossId ? ALL_BOSS_DEFS[bossId].baseMech : 'tank';
+  startBattle({
+    p1: spec.mech,
+    p2: foeMech,
+    mapId: spec.mapId,
+    mode: 'campaign',
+    difficulty: 1,
+    bestOf: 1,
+    seed: spec.seed,
+    record: false,
+    p1Core: selCore,
+    p2Core: pickAiCore(foeMech),
+    campaignRisk: spec.risk,
+    campaignFinale: spec.isFinale,
+  });
 }
 
 function startBattle(cfg: BattleCfg): void {
@@ -1663,6 +1948,22 @@ function startBattle(cfg: BattleCfg): void {
       refreshTrainingPanel(true);
       return;
     }
+    if (cfg.mode === 'campaign') {
+      state = 'battle';
+      battle!.frozen = false;
+      ui.showHud(true);
+      audio.startAmbient(cfg.mapId);
+      const boss = campaign.activeBossHandle;
+      const risk = cfg.campaignRisk ?? campaign.heat.riskLevel;
+      if (boss) {
+        ui.announcer(boss.brain.def.name, 'round', `${boss.brain.def.title} · Risk ${risk}`, ROUND_INTRO_HOLD);
+      } else {
+        const kind = campaign.activeNode?.kind;
+        ui.announcer(kind === 'elite' ? '残影精英' : '遭遇战', 'round', `第 ${campaign.graph.currentAct} 幕 · Risk ${risk}`, ROUND_INTRO_HOLD);
+      }
+      input.clearTransient();
+      return;
+    }
     if (cfg.mode === 'pve') {
       state = 'battle';
       battle!.frozen = false;
@@ -1702,7 +2003,7 @@ function startBattle(cfg: BattleCfg): void {
 
   const build = (): void => {
     if (seq !== prewarmSeq) return;
-    setupBattleEnv(cfg.mapId);
+    setupBattleEnv(cfg.mapId, cfg.mode === 'campaign' && cfg.campaignFinale === true);
     battle = new Battle(scene, {
       p1: cfg.p1, p2: cfg.p2, mapId: cfg.mapId,
       mode: cfg.mode, difficulty: cfg.difficulty, bestOf: cfg.bestOf,
@@ -1713,6 +2014,8 @@ function startBattle(cfg: BattleCfg): void {
       replay: cfg.replay,
       pve: cfg.mode === 'pve' ? { risk: cfg.pveRisk ?? 0, seed: pveSeed } : undefined,
       hpMul: cfg.hpMul,
+      p1Core: cfg.p1Core,
+      p2Core: cfg.p2Core,
       net: {
         sendInput: (inp) => net?.sendInput(inp),
         sendSnapshot: (snap) => net?.sendSnapshot(snap),
@@ -1720,6 +2023,9 @@ function startBattle(cfg: BattleCfg): void {
     });
     battle.frozen = true;
     battle.setFxQuality(quality);
+    // v3.0 Campaign: equip rule core/cards/relics, carry HP over, apply skin preset and spawn
+    // the encounter's minion pack or campaign boss on the freshly built arena (before warm-up draw).
+    if (cfg.mode === 'campaign') campaign.onBattleCreated(battle);
     battle.setInputBuffer(settings.extendBuffer ? 0.45 : 0.3);
     battle.reduceSlowmo = !settings.slowmo;
     const bnd = battle.arena.bounds;
@@ -1768,8 +2074,19 @@ function pauseBattle(): void {
   if (state !== 'battle' || !battle) return;
   state = 'paused';
   battle.setPaused(true);
-  const boName = battle.bestOf === 5 ? '五局三胜' : '三局两胜';
-  ui.setPauseMeta(`第 ${battle.round} 回合 · BO${battle.bestOf} ${boName} · 大比分 ${battle.wins[0]} : ${battle.wins[1]}`);
+  const isCampaign = battleCfg?.mode === 'campaign';
+  // Campaign runs can't restart a single encounter or re-pick a mech mid-run: only Resume / Abandon to title.
+  document.getElementById('pause-restart')?.classList.toggle('hidden', isCampaign);
+  document.getElementById('pause-select')?.classList.toggle('hidden', isCampaign);
+  if (isCampaign) {
+    const kindLabel = campaign.activeBossId
+      ? (campaign.activeBossHandle?.brain.def.name ?? '首领战')
+      : '遭遇战';
+    ui.setPauseMeta(`战役第 ${campaign.graph.currentAct} 幕 · Risk ${campaign.heat.riskLevel} · ${kindLabel}`);
+  } else {
+    const boName = battle.bestOf === 5 ? '五局三胜' : '三局两胜';
+    ui.setPauseMeta(`第 ${battle.round} 回合 · BO${battle.bestOf} ${boName} · 大比分 ${battle.wins[0]} : ${battle.wins[1]}`);
+  }
   ui.showModal('pause');
   audio.play('uiClick');
 }
@@ -1782,6 +2099,7 @@ function resumeBattle(): void {
   audio.play('uiClick');
   input.clearTransient();
   if (fpActive()) fpCtrl.requestLock();
+  else if (tpsActive()) tpsCtrl.requestLock();
 }
 
 function againCfg(): BattleCfg {
@@ -1824,6 +2142,7 @@ function onBattleEnd(r: BattleResult): void {
   if (state !== 'battle' && state !== 'paused') return;
   const mode = battleCfg.mode;
   if (mode === 'training' || mode === 'replay') return;
+  if (mode === 'campaign') return; // Campaign encounters are resolved by CampaignController.stepActiveBattle
   if (guide) finishGuide();
   state = 'result';
   ui.showHud(false);
@@ -2181,6 +2500,7 @@ function startPveFromMap(risk: number): void {
   startBattle({
     p1: selP1, p2: 'tank', mapId: selMap, mode: 'pve', difficulty: 1, bestOf: 1,
     pveRisk: Math.max(0, Math.min(PVE_RISKS.length - 1, Math.round(risk))), seed: newSeed(),
+    p1Core: selCore, p2Core: pickAiCore('tank'),
   });
 }
 
@@ -2328,9 +2648,11 @@ function startOnboarding(): void {
 function updateHud(): void {
   if (!battle || !battleCfg) return;
   const ownIdx = battleCfg.mode === 'guest' ? 1 : 0;
-  const a = battle.fighters[0], b = battle.fighters[1];
+  const a = battle.fighters[0];
   const own = battle.fighters[ownIdx];
-  const foe = battle.fighters[1 - ownIdx];
+  const foe = battleCfg.mode === 'campaign' ? battle.primaryTargetOf(own) : battle.fighters[1 - ownIdx];
+  // Campaign multi-enemy encounters mirror the current primary target into the P2 HUD slots.
+  const b = battleCfg.mode === 'campaign' ? foe : battle.fighters[1];
   const mob = MECH_MOBILITY[own.mech];
   ui.updateHud({
     p1Hp: a.hp, p1MaxHp: a.maxHp, p1En: a.energy,
@@ -2354,12 +2676,16 @@ function updateHud(): void {
     p1Parry: a.guard && a.parryT > 0, p2Parry: b.guard && b.parryT > 0,
     p1Broken: a.guardBreakT > 0, p2Broken: b.guardBreakT > 0,
     ownOd: own.od, ownOdT: own.odT, ownOdUsed: own.odUsed, ownBroken: own.guardBreakT > 0,
+    p1Ammo: own.ammo, p1MaxAmmo: own.maxAmmo, p1Overheat: own.overheatT, p1OverheatMax: own.overheatMax, p1FuryT: own.furyT,
   });
   ui.setVignetteLow(own.alive && own.hp / own.maxHp < 0.3);
   if (battleCfg.mode !== 'replay') {
     if (battleCfg.mode === 'pve') {
       const pi = battle.getPveInfo();
       ui.updateFieldHud(null, pi ? { wave: pi.wave, kills: pi.kills, risk: pi.risk } : null, null);
+    } else if (battleCfg.mode === 'campaign') {
+      const left = battle.enemiesOf(own).length;
+      ui.updateFieldHud(null, null, `战役 · 第 ${campaign.graph.currentAct}/4 幕 · Risk ${campaign.heat.riskLevel} · 剩余目标 ${left}`);
     } else if (battleCfg.mode === 'training') {
       ui.updateFieldHud(null, null, null);
     } else {
@@ -2420,6 +2746,17 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape') {
     if (state === 'vs') { skipVs(); return; }
     if (state === 'paused') { resumeBattle(); return; }
+    if (telemetryHandle) return; // privacy consent requires an explicit choice
+    if (armoryHandle) { closeArmoryModal(); return; }
+    if (campaign.hasBlockingOverlay()) {
+      // Esc only backs out of pre-battle staging overlays (Heat Pact / first map before any fight);
+      // mid-run overlays must be resolved through their own buttons (or abandon from the pause menu).
+      if (campaign.phase === 'heat_pact' || (campaign.phase === 'map' && state === 'title')) {
+        audio.play('uiClick');
+        goTitle();
+      }
+      return;
+    }
     if (closeTopModal()) return;
     if (state === 'battle') {
       if (battleCfg?.mode === 'replay') {
@@ -2440,7 +2777,7 @@ window.addEventListener('keydown', (e) => {
     if (state === 'map') { mapBack(); return; }
     return;
   }
-  if (menus.anyOpen() || ui.anyModalOpen()) return;
+  if (menus.anyOpen() || ui.anyModalOpen() || campaign.hasBlockingOverlay() || armoryHandle || telemetryHandle) return;
   if (state === 'battle') {
     if (battleCfg?.mode === 'replay' && e.code === 'KeyC') { onReplayBarAction('clean'); return; }
     if (battleCfg && (battleCfg.mode === 'host' || battleCfg.mode === 'guest') && e.code === 'KeyG') {
@@ -2449,7 +2786,13 @@ window.addEventListener('keydown', (e) => {
       return;
     }
     if (e.code === 'KeyV' && battleCfg && battleCfg.mode !== 'guest' && battleCfg.mode !== 'replay') {
-      fpCtrl.toggle(battle?.fighters[0], battle?.fighters[1]);
+      cycleBattleCameraMode();
+      return;
+    }
+    if (e.code === 'Tab' && battle) {
+      const nextId = battle.cycleLockTarget(0, 1);
+      tpsCtrl.lockedTargetId = nextId;
+      if (nextId >= 0) input.setLockOn(true);
       return;
     }
     if (fpActive() && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
@@ -2474,7 +2817,7 @@ let stageDragX = 0;
 function isStageInteractiveTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   if (!el || typeof el.closest !== 'function') return false;
-  return !!el.closest('button, a, input, select, textarea, .title-left, .mech-cards, .diff-cards, .mech-detail, .panel-head, .panel-foot, .modal-card, .modal-box, .title-topbar, .title-onboard');
+  return !!el.closest('button, a, input, select, textarea, .title-left, .mech-cards, .diff-cards, .mech-detail, .panel-head, .panel-foot, .modal-card, .modal-box, .title-topbar, .title-onboard, #ui-root');
 }
 window.addEventListener('pointerdown', (e) => {
   if (state === 'vs') { skipVs(); return; }
@@ -2563,6 +2906,8 @@ activeScene = menu.scene;
 activeCamera = menu.camera;
 buildPost(initSettings.quality);
 goTitle();
+ensureTitleBar();
+maybeMountTelemetryConsent();
 bootDone('systems');
 
 // Debug handle for automated smoke tests — development builds only; stripped from production.
@@ -2571,6 +2916,10 @@ if (import.meta.env.DEV) {
     getState: () => state,
     getBattle: () => battle,
     getBattleCfg: () => battleCfg,
+    getCampaign: () => campaign,
+    getDemoGate: () => demoGate,
+    getSteam: () => steam,
+    getSkyDome: () => (skyDome ? { biome: skyDome.biome, tris: skyDome.tris } : null),
     getUi: () => ui,
     getInput: () => input,
     getCamRig: () => camRig,
@@ -2655,7 +3004,8 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
   perf.tick(now);
   focusTrap.sync();
-  const modalBlocking = ui.anyModalOpen() || menus.anyOpen() || !!focusTrap.current;
+  const modalBlocking = ui.anyModalOpen() || menus.anyOpen() || !!focusTrap.current
+    || campaign.hasBlockingOverlay() || armoryHandle !== null || telemetryHandle !== null;
   input.setCapture(state === 'battle' && !!battleCfg && battleCfg.mode !== 'replay' && !modalBlocking);
   const dt = Math.min(0.05, Math.max(0.0001, (now - last) / 1000));
   last = now;
@@ -2688,7 +3038,29 @@ function frame(now: number): void {
     vsT -= dt;
     if (vsT <= 0) skipVs();
   } else if (state === 'battle' && battle && battleCfg) {
-    if (battleCfg.mode === 'replay') {
+    if (battleCfg.mode === 'campaign') {
+      // v3.0 Campaign: player-driven real 3D battle; CampaignController steps boss brain / affixes
+      // and resolves victory into CardReward / Intermission / Ending overlays (freezing the sim while an overlay is up).
+      const camBattle = battle;
+      const overlayOpen = campaign.hasBlockingOverlay();
+      if (!overlayOpen && campaign.isInCombat() && !camBattle.frozen) {
+        camBattle.update(dt, buildMouseInput(0), empty);
+        campaign.stepActiveBattle(dt, camBattle);
+        input.endFrame();
+      }
+      if (state === 'battle' && battle === camBattle) {
+        updateHud();
+        ui.showHud(!campaign.hasBlockingOverlay());
+        updateBattleCamera(dt);
+        activeScene = scene;
+        activeCamera = camera;
+      } else {
+        // Defeat returned to title or the next encounter is being prepared: show the stage this frame.
+        menu.update(dt);
+        activeScene = menu.scene;
+        activeCamera = menu.camera;
+      }
+    } else if (battleCfg.mode === 'replay') {
       battle.update(dt, empty, empty);
       replayUiAcc += dt;
       if (replayUiAcc >= 0.2) { replayUiAcc = 0; updateReplayBar(); }
@@ -2759,6 +3131,7 @@ function frame(now: number): void {
     activeScene = menu.scene;
     activeCamera = menu.camera;
   }
+  syncTitleBarChrome();
   syncFpView();
   renderActive();
   if (replayShotPending && battle && battleCfg?.mode === 'replay') saveReplayShot();

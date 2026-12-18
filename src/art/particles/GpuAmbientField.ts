@@ -81,8 +81,10 @@ const VERT = /* glsl */`
     // 中央交战区减淡：环境粒子密度边缘高于中心，避免遮挡弹道与小型投射物
     alpha *= mix(0.32, 1.0, smoothstep(uCenterClear * 0.25, uCenterClear, length(p.xz)));
     vRot = rot;
-    vAlpha = alpha;
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    // S16 近相机透明裁切：靠近镜头 1.2m-3.2m 内淡出，杜绝贴脸糊视线
+    alpha *= smoothstep(1.2, 3.2, -mv.z);
+    vAlpha = alpha;
     gl_Position = projectionMatrix * mv;
     float sz = uSize * (0.7 + aSeed.z * 0.65);
     gl_PointSize = alpha > 0.001 ? sz * uScale / max(0.1, -mv.z) : 0.0;
@@ -137,6 +139,7 @@ const BURST_VERT = /* glsl */`
     vAlpha = smoothstep(0.0, 0.05, k) * (1.0 - smoothstep(0.62, 1.0, k));
     vRot = aSeed.w * age * 6.2831 + aSeed.x;
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    vAlpha *= smoothstep(1.2, 3.2, -mv.z);
     gl_Position = projectionMatrix * mv;
     float sz = uSize * aSeed.z * (1.0 - k * 0.25);
     gl_PointSize = sz * uScale / max(0.1, -mv.z);

@@ -8,7 +8,7 @@ import {
 } from '../src/models';
 import type { MechDyn } from '../src/art/mechs/MechKit';
 import {
-  parseMechGlb, hasMechAsset, resetMechAssets, mechTemplateStats,
+  parseMechGlb, hasMechAsset, resetMechAssets, mechTemplateStats, preloadMechAssets,
 } from '../src/art/mechs/GlbMech';
 
 /** GLB 机甲由 scripts/blender-mech-export.py 从 mech-redesign/blend 导出到 public/art/mechs。 */
@@ -108,5 +108,16 @@ describe('GLB 新机甲接入（Blender .blend → GLB → MechKit）', () => {
     expect(armL.x).toBeCloseTo(-0.46, 5);
     expect(armL.y).toBeCloseTo(1.82, 5);
     rig.dispose();
+  });
+
+  it('S11 首屏按需懒加载：preloadMechAssets(priorityId) 仅注册单个机甲不阻塞其余 6 台', async () => {
+    resetMechAssets();
+    const buf = fs.readFileSync(path.resolve('public/art/mechs/mech_blade.glb'));
+    const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+    expect(await parseMechGlb('blade', ab)).toBe(true);
+    await preloadMechAssets('blade');
+    expect(hasMechAsset('blade')).toBe(true);
+    expect(hasMechAsset('cannon')).toBe(false);
+    expect(hasMechAsset('wolf')).toBe(false);
   });
 });

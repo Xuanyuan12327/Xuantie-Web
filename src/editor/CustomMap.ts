@@ -17,6 +17,8 @@ export interface CustomMapData {
   hpMul: number;
   bestOf: 1 | 3 | 5;
   seed: number;
+  heatModifiers?: string[];
+  challengeSeed?: number;
   updatedAt: number;
 }
 
@@ -28,6 +30,8 @@ export interface CustomMapDraft {
   hpMul: number;
   bestOf: 1 | 3 | 5;
   seed: number;
+  heatModifiers?: string[];
+  challengeSeed?: number;
 }
 
 export interface ValidationResult {
@@ -69,6 +73,13 @@ export function sanitizeCustomMap(d: Partial<CustomMapData> & Partial<CustomMapD
   const base: MapId = typeof d.base === 'string' && (MAP_ORDER as string[]).includes(d.base) ? d.base as MapId : 'lava';
   const hpMulRaw = typeof d.hpMul === 'number' && Number.isFinite(d.hpMul) ? d.hpMul : 1;
   const seedRaw = typeof d.seed === 'number' && Number.isFinite(d.seed) ? Math.floor(d.seed) : 20260101;
+  const heatModifiers = Array.isArray(d.heatModifiers)
+    ? d.heatModifiers.filter((m): m is string => typeof m === 'string').slice(0, 12)
+    : undefined;
+  const challengeSeed =
+    typeof d.challengeSeed === 'number' && Number.isFinite(d.challengeSeed)
+      ? (Math.floor(d.challengeSeed) >>> 0)
+      : undefined;
   return {
     v: 1,
     id: id ?? (typeof d.id === 'string' && /^[a-z0-9]{4,24}$/.test(d.id) ? d.id : newCustomMapId()),
@@ -79,6 +90,8 @@ export function sanitizeCustomMap(d: Partial<CustomMapData> & Partial<CustomMapD
     hpMul: Math.round(clamp(hpMulRaw, 0.5, 3) * 100) / 100,
     bestOf: normalizeBestOf(d.bestOf),
     seed: seedRaw >>> 0,
+    ...(heatModifiers && heatModifiers.length > 0 ? { heatModifiers } : {}),
+    ...(challengeSeed !== undefined ? { challengeSeed } : {}),
     updatedAt: Date.now(),
   };
 }
@@ -146,11 +159,13 @@ export function customMapRuleSummary(d: Pick<CustomMapData, 'rule' | 'hpMul' | '
 /** Compact shareable code: VCM1.<urlsafe-base64(JSON)> */
 export function encodeCustomMap(data: CustomMapData): string {
   const n = sanitizeCustomMap(data, data.id);
-  const payload = {
+  const payload: Record<string, unknown> = {
     v: 1, n: n.name, b: n.base, d: n.desc,
     r: [n.rule.dmgMul, n.rule.cdMul, n.rule.energyMul, n.rule.noHazard ? 1 : 0],
     h: n.hpMul, o: n.bestOf, s: n.seed,
   };
+  if (n.heatModifiers && n.heatModifiers.length > 0) payload.hm = n.heatModifiers;
+  if (n.challengeSeed !== undefined) payload.cs = n.challengeSeed;
   const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(payload))))
     .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   return CUSTOM_MAP_CODE_PREFIX + b64;
@@ -164,7 +179,11 @@ export function decodeCustomMap(code: string): CustomMapData | null {
     let b64 = s.slice(CUSTOM_MAP_CODE_PREFIX.length).replace(/-/g, '+').replace(/_/g, '/');
     while (b64.length % 4) b64 += '=';
     const json = decodeURIComponent(escape(atob(b64)));
-    const o = JSON.parse(json) as { v?: number; n?: string; b?: string; d?: string; r?: [number, number, number, number]; h?: number; o?: number; s?: number };
+    const o = JSON.parse(json) as {
+      v?: number; n?: string; b?: string; d?: string;
+      r?: [number, number, number, number]; h?: number; o?: number; s?: number;
+      hm?: string[]; cs?: number;
+    };
     if (!o || o.v !== 1) return null;
     if (typeof o.b !== 'string' || !(MAP_ORDER as string[]).includes(o.b)) return null;
     const r = Array.isArray(o.r) ? o.r : [1, 1, 1, 0];
@@ -172,6 +191,7 @@ export function decodeCustomMap(code: string): CustomMapData | null {
       name: o.n, base: o.b as MapId, desc: o.d ?? '',
       rule: { dmgMul: r[0], cdMul: r[1], energyMul: r[2], noHazard: !!r[3] },
       hpMul: o.h, bestOf: normalizeBestOf(o.o), seed: o.s,
+      heatModifiers: o.hm, challengeSeed: o.cs,
     });
   } catch {
     return null;

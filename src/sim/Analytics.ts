@@ -52,13 +52,13 @@ let state: AnalyticsState = load();
 let flushTimer = 0;
 
 function flush(): void {
-  if (flushTimer) { window.clearTimeout(flushTimer); flushTimer = 0; }
+  if (flushTimer) { globalThis.clearTimeout(flushTimer); flushTimer = 0; }
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* quota */ }
 }
 
 function scheduleFlush(): void {
   if (flushTimer) return;
-  flushTimer = window.setTimeout(flush, 1500);
+  flushTimer = globalThis.setTimeout(flush, 1500) as unknown as number;
 }
 
 if (typeof window !== 'undefined') {
@@ -152,4 +152,99 @@ export function resetAnalytics(): void {
 
 export function flushAnalytics(): void {
   flush();
+}
+
+// ---- S44 Opt-in Anonymous Telemetry & Crash Reporting ----
+
+export type TelemetryConsent = 'undecided' | 'opted_in' | 'opted_out';
+const CONSENT_KEY = 'vanta3d_telemetry_consent_v1';
+const CRASH_KEY = 'vanta3d_crash_buffer_v1';
+const MAX_CRASH_ENTRIES = 12;
+
+let consentCache: TelemetryConsent | null = null;
+
+export function getTelemetryConsent(): TelemetryConsent {
+  if (consentCache) return consentCache;
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CONSENT_KEY) : null;
+    if (raw === 'opted_in' || raw === 'opted_out' || raw === 'undecided') {
+      consentCache = raw;
+      return raw;
+    }
+  } catch { /* ignore */ }
+  consentCache = 'undecided';
+  return 'undecided';
+}
+
+export function setTelemetryConsent(next: TelemetryConsent): void {
+  consentCache = next;
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(CONSENT_KEY, next);
+  } catch { /* ignore */ }
+}
+
+export interface SanitizedCrashEntry {
+  ts: number;
+  name: string;
+  message: string;
+}
+
+const crashBuffer: SanitizedCrashEntry[] = [];
+
+export function recordCrashStack(err: unknown): SanitizedCrashEntry {
+  const name = err instanceof Error ? err.name.slice(0, 48) : 'UnknownError';
+  const rawMsg = err instanceof Error ? err.message : String(err ?? '');
+  // Strip any file paths / home directories from crash strings to stay strictly anonymous
+  const sanitized = rawMsg.replace(/[A-Za-z]:\\[^\s]+|\/home\/[^\s]+|\/Users\/[^\s]+/g, '<path>').slice(0, 220);
+  const entry: SanitizedCrashEntry = { ts: Date.now(), name, message: sanitized };
+  crashBuffer.push(entry);
+  if (crashBuffer.length > MAX_CRASH_ENTRIES) crashBuffer.shift();
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(CRASH_KEY, JSON.stringify(crashBuffer));
+  } catch { /* ignore */ }
+  return entry;
+}
+
+export function getRecordedCrashStacks(): readonly SanitizedCrashEntry[] {
+  return crashBuffer.slice();
+}
+
+export interface AnonymousTelemetryPayload {
+  schema: 'xuantie_telemetry_v1';
+  ts: number;
+  events: Record<string, number>;
+  picks: Record<string, number>;
+  wins: Record<string, number>;
+  crashes: SanitizedCrashEntry[];
+}
+
+export function buildAnonymousTelemetryPayload(): AnonymousTelemetryPayload {
+  return {
+    schema: 'xuantie_telemetry_v1',
+    ts: Date.now(),
+    events: { ...state.events },
+    picks: { ...state.picks },
+    wins: { ...state.wins },
+    crashes: crashBuffer.slice(),
+  };
+}
+
+export async function flushTelemetryIfConsented(
+  endpoint: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ sent: boolean; reason?: 'not_consented' | 'network_error' }> {
+  if (getTelemetryConsent() !== 'opted_in') {
+    return { sent: false, reason: 'not_consented' };
+  }
+  try {
+    const payload = buildAnonymousTelemetryPayload();
+    const res = await fetchFn(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return res.ok ? { sent: true } : { sent: false, reason: 'network_error' };
+  } catch {
+    return { sent: false, reason: 'network_error' };
+  }
 }

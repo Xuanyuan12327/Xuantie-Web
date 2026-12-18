@@ -1,0 +1,110 @@
+{
+  "common": {
+    "confirm": "決定",
+    "cancel": "キャンセル",
+    "back": "戻る",
+    "loading": "読み込み中…",
+    "shards": "星骸の欠片",
+    "cores": "オーバークロック核"
+  },
+  "camera": {
+    "tps": "肩越しアクション視点（TPS）",
+    "fp": "一人称視点（FP）",
+    "arena": "タクティカル俯瞰（Arena）"
+  },
+  "pve": {
+    "act": "第 {act} 幕",
+    "bossNode": "エリアボス",
+    "eliteNode": "残影エリート",
+    "combatNode": "戦闘エリア",
+    "eventNode": "選択イベント",
+    "supplyNode": "補給ポッド",
+    "blackMarketNode": "闇市ショップ",
+    "shopNode": "戦間整備ドック",
+    "choosePath": "ルート選択（第 {layer} 層）",
+    "intermissionTitle": "戦間整備ドック・第 {act} 幕",
+    "eventTitle": "星骸イベント選択",
+    "readyNext": "準備完了・次の幕へ",
+    "victory": "第 1 幕クリア",
+    "defeat": "機体大破・作戦終了",
+    "layer": "第 {layer} 層",
+    "hpRatio": "装甲 {hp}%"
+  },
+  "shop": {
+    "repair": "機体修復（{cost}）",
+    "reroll": "品揃え更新（{cost}）",
+    "upgrade": "強化改造（{cost}）",
+    "purge": "カード除去（{cost}）",
+    "buyCard": "カード購入（{cost}）",
+    "buyRelic": "遺物購入（{cost}）",
+    "buyConsumable": "戦術消耗品（{cost}）"
+  },
+  "boss": {
+    "staggered": "体勢崩し!",
+    "parryableHint": "白金閃光・弾き可能",
+    "hazardHint": "赤危警告・回避推奨",
+    "posture": "体勢ゲージ",
+    "phase": "フェーズ {phase}",
+    "hp": "ボスHP"
+  },
+  "input": {
+    "lockTarget": "ロックオン",
+    "cycleTarget": "ターゲット切替"
+  },
+  "replay": {
+    "legacyBlocked": "旧バージョンのリプレイは再生できません"
+  },
+  "heat": {
+    "title": "天劫儀・難易度モディファイア",
+    "riskBadge": "天劫 Risk {risk}",
+    "trueFinaleReady": "Risk 6 真エンド開放：天枢・原初玄鉄",
+    "hazardAccel": "地脈暴走（ギミック周期 -30%）",
+    "bossFeint": "変則連撃（ボス追撃高速化）",
+    "twinElite": "双生残影（エリート増援 +1）",
+    "healTax": "修復制限（整備回復 18%）",
+    "startCurse": "玄鉄の呪印（初期脆弱付与）",
+    "timeLimit": "刻限燃焼（180秒超過でスリップ）",
+    "postureHard": "鉄骨鎮岳（ボス体勢 +25%）",
+    "minionArmor": "重装量産（雑魚シールドリンク）",
+    "shopMarkup": "闇市高騰（ショップ価格 +25%）",
+    "tightParry": "厳格弾き（パリィ猶予 -30ms）",
+    "bossVital": "太虚狂化（ボスHP +30%）",
+    "noSupply": "補給遮断（補給回復なし）"
+  },
+  "ending": {
+    "normalTitle": "第四幕制覇・通常エンディング",
+    "trueTitle": "星穹黎明・真エンディング（原初玄鉄）",
+    "buildSummary": "ビルド概要",
+    "shareExport": "戦績カードをエクスポート",
+    "credits": "クレジット・『玄鉄』プレイ感謝",
+    "returnHome": "記録してタイトルへ戻る"
+  },
+  "telemetry": {
+    "title": "匿名テレメトリ＆クラッシュ送信（任意）",
+    "desc": "同意時のみ匿名化されたクリア統計・エラー情報を送信します。個人情報は一切収集せず、設定からいつでも無効化できます。",
+    "accept": "同意して有効化",
+    "decline": "拒否（オフライン維持）"
+  },
+  "demo": {
+    "badge": "無料体験版・第1幕＆初期3機体開放",
+    "fullOnly": "製品版コンテンツ（体験版セーブは1.0へ無劣化引き継ぎ可能）"
+  },
+  "cardReward": {
+    "title": "強化カード選択（3択）",
+    "skip": "スキップ（星骸の欠片 +30）"
+  },
+  "armory": {
+    "title": "天枢工廠＆七機アーカイブ",
+    "codexPct": "図鑑達成率 {pct}%",
+    "talents": "強化タレント（上限 Lv.3）",
+    "shop": "合金ショップ＆ハンガー",
+    "skinsAndCodex": "スキンプリセット＆記録"
+  },
+  "titleBar": {
+    "campaign": "4幕キャンペーン",
+    "bossRush": "ボスラッシュ",
+    "daily": "デイリーシード",
+    "armory": "工廠・図鑑",
+    "lang": "言語: 日本語"
+  }
+}

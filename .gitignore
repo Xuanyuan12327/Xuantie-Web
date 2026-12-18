@@ -3,6 +3,8 @@ node_modules/
 
 # build output
 dist/
+dist-demo/
+.cache/
 *.local
 
 # environment

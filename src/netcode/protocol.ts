@@ -8,10 +8,11 @@ import { emptyInput } from '../input';
 import type { Snapshot } from '../battle';
 import { MAP_ORDER, MECH_ORDER, type MapId, type MechId } from '../config';
 import type { BattleRule } from '../sim/Rules';
+import { normalizeCoreId, type CoreId } from '../sim/TacticalCores';
 import { BUILD_TAG, NET_PROTOCOL_VERSION } from '../sim/Version';
 
 export const MAX_MSG_BYTES = 48 * 1024;
-export const MAX_SNAP_PROJS = 64;
+export const MAX_SNAP_PROJS = 128;
 export const MAX_SNAP_AOES = 64;
 export const MAX_SNAP_EVENTS = 96;
 
@@ -192,7 +193,7 @@ function validProjSnap(v: unknown): boolean {
   if (!isObj(v)) return false;
   for (const k of Object.keys(PROJ_FIELDS)) {
     if (PROJ_FIELDS[k] === 'kind') {
-      if (v.k !== 'bolt' && v.k !== 'rail' && v.k !== 'bomb') return false;
+      if (v.kind !== 'bolt' && v.kind !== 'rail' && v.kind !== 'bomb') return false;
     } else if (!isNum(v[k])) return false;
   }
   return true;
@@ -249,7 +250,7 @@ export function validateSnapshot(v: unknown): v is Snapshot {
   if (v.over !== 0 && v.over !== 1) return false;
   if (!isInt(v.winner) || v.winner < -1 || v.winner > 1) return false;
   if (v.reason !== 'ko' && v.reason !== 'time') return false;
-  if (!Array.isArray(v.fs) || v.fs.length !== 2 || !v.fs.every(validFighterSnap)) return false;
+  if (!Array.isArray(v.fs) || v.fs.length < 2 || v.fs.length > 16 || !v.fs.every(validFighterSnap)) return false;
   if (!Array.isArray(v.ps) || v.ps.length > MAX_SNAP_PROJS || !v.ps.every(validProjSnap)) return false;
   if (!Array.isArray(v.as) || v.as.length > MAX_SNAP_AOES || !v.as.every(validAoeSnap)) return false;
   if (!Array.isArray(v.ob) || v.ob.length > 32 || !v.ob.every((x) => isNum(x) && x >= 0)) return false;
@@ -294,6 +295,7 @@ export interface StartControl {
   mapId: MapId;
   bestOf: number;
   rule?: Partial<BattleRule>;
+  p1Core?: CoreId;
 }
 
 export function sanitizeRule(v: unknown): Partial<BattleRule> | undefined | null {
@@ -328,6 +330,7 @@ export function validateStartControl(d: unknown): StartControl | null {
     mapId: d.mapId as MapId,
     bestOf: d.bestOf,
     rule,
+    p1Core: d.p1Core !== undefined ? normalizeCoreId(d.p1Core) : undefined,
   };
 }
 

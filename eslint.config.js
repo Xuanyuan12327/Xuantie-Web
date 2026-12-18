@@ -4,7 +4,7 @@ import globals from 'globals';
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'node_modules/**', 'artifacts/**', 'public/**', 'coverage/**', 'playwright-report/**'],
+    ignores: ['dist/**', 'node_modules/**', 'artifacts/**', 'public/**', 'coverage/**', 'playwright-report/**', '.cache/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -31,6 +31,17 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/combat/rules/**/*.ts'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        { object: 'Math', property: 'random', message: 'BuildRuleEngine must use deterministic Rng.' },
+        { object: 'Date', property: 'now', message: 'BuildRuleEngine must not read wall-clock time.' },
+        { object: 'performance', property: 'now', message: 'BuildRuleEngine must not read performance.now().' },
+      ],
+    },
+  },
+  {
     files: ['tests/**/*.ts', 'vite.config.ts', 'vitest.config.ts'],
     languageOptions: {
       ecmaVersion: 2022,
@@ -43,7 +54,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['scripts/**/*.mjs'],
+    files: ['scripts/**/*.mjs', 'electron/**/*.cjs'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
@@ -51,6 +62,7 @@ export default tseslint.config(
     },
     rules: {
       '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+      '@typescript-eslint/no-require-imports': 'off',
       'no-empty': ['warn', { allowEmptyCatch: true }],
     },
   },

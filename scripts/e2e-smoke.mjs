@@ -312,6 +312,15 @@ async function main() {
     const audioPre = await s.eval('__vanta.getAudio().stats()');
     check('audio: no AudioContext before gesture', audioPre.unlocked === false && audioPre.state === 'none', audioPre);
 
+    // A2. v3.0 first-run telemetry consent modal sits on top of the title screen; decline it with a real click
+    // so the rest of the smoke flow (onboarding, title, pause Esc) is interactive again.
+    const consentShown = await s.eval(`!!document.querySelector('#ui-root [data-screen-id="telemetry-consent-modal"]')`);
+    if (consentShown) {
+      await s.realClick('#ui-root [data-action="telemetry-decline"]');
+      await sleep(450);
+      check('v3.0 consent modal dismissed (opted_out persisted)', await s.eval(`!document.querySelector('#ui-root [data-screen-id="telemetry-consent-modal"]') && localStorage.getItem('vanta3d_telemetry_consent_v1') === 'opted_out'`));
+    }
+
     // B. Dismiss first-run onboarding with a real click (also unlocks audio), then title -> select.
     const onboard = await s.eval(`(() => { const e = document.querySelector('#onboard-skip'); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 2 && getComputedStyle(document.querySelector('#title-onboard')).display !== 'none'; })()`);
     if (onboard) { await s.realClick('#onboard-skip'); await sleep(500); }
@@ -387,7 +396,7 @@ async function main() {
     const perf = await s.eval('__vanta.getPerf().snapshot()');
     check('perf monitor: frames sampled', perf.frames >= 3 && perf.fps > 0, perf);
 
-    // G. Finish the match -> result screen, replay v2 persisted.
+    // G. Finish the match -> result screen, replay v3 persisted.
     for (let attempt = 0; attempt < 4; attempt++) {
       const st = await s.eval('__vanta.getState()');
       if (st === 'result') break;
@@ -405,7 +414,7 @@ async function main() {
       const r = list[0];
       return r ? { v: r.v, frames: r.frames ? r.frames.length : 0, checkpoints: r.checkpoints ? r.checkpoints.length : 0, finalHash: r.finalHash, stepCount: r.stepCount, versions: !!r.versions } : null;
     } catch (e) { return { error: String(e) }; } })()`);
-    check('replay: v2 entry saved with checkpoints + final hash', replay && replay.v === 2 && replay.frames > 0 && replay.versions === true && (replay.checkpoints > 0 || replay.stepCount < 600) && replay.finalHash !== 0, replay);
+    check('replay: v3 entry saved with checkpoints + final hash', replay && replay.v === 3 && replay.frames > 0 && replay.versions === true && (replay.checkpoints > 0 || replay.stepCount < 600) && replay.finalHash !== 0, replay);
 
     // H. Restart and return to title.
     // 重开会重新进入载入遮罩并构建场景（软渲染下可达数秒），轮询状态而不是固定 sleep 后只采样一次。

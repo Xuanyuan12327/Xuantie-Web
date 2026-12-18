@@ -161,3 +161,55 @@ export function angleDiff(a: number): number {
   while (a < -Math.PI) a += Math.PI * 2;
   return a;
 }
+
+export interface TargetCapsule {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  height?: number;
+}
+
+/** Deterministic multi-target melee sector query, sorted by ascending target id. */
+export function queryMeleeTargets(
+  ax: number, ay: number, az: number, dirX: number, dirZ: number,
+  range: number, arcDeg: number, targets: readonly TargetCapsule[], pitch = 0,
+): number[] {
+  const hits: number[] = [];
+  for (const t of targets) {
+    if (meleeHits(ax, ay, az, dirX, dirZ, range, arcDeg, t.x, t.y, t.z, t.radius, pitch)) {
+      hits.push(t.id);
+    }
+  }
+  hits.sort((a, b) => a - b);
+  return hits;
+}
+
+/** Deterministic multi-target blast / ground AOE query, sorted by ascending target id. */
+export function queryBlastTargets(
+  cx: number, cy: number, cz: number, r: number,
+  targets: readonly TargetCapsule[], groundLevel = false, maxAirY = 1.05,
+): number[] {
+  const hits: number[] = [];
+  for (const t of targets) {
+    const ok = groundLevel
+      ? groundAoeHits(cx, cz, r, t.x, t.y, t.z, t.radius, maxAirY)
+      : blastHits(cx, cy, cz, r, t.x, t.y, t.z, t.radius, t.height ?? BODY_HEIGHT);
+    if (ok) hits.push(t.id);
+  }
+  hits.sort((a, b) => a - b);
+  return hits;
+}
+
+/** Deterministic multi-target generic volume query, sorted by ascending target id. */
+export function queryVolumeTargets(vol: HitVolume, targets: readonly TargetCapsule[]): number[] {
+  const hits: number[] = [];
+  for (const t of targets) {
+    if (hitVolumeHits(vol, { x: t.x, y: t.y, z: t.z, radius: t.radius, height: t.height ?? BODY_HEIGHT })) {
+      hits.push(t.id);
+    }
+  }
+  hits.sort((a, b) => a - b);
+  return hits;
+}

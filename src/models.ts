@@ -11,6 +11,7 @@ import { buildCannon } from './art/mechs/builders/Cannon';
 import { buildTank } from './art/mechs/builders/Tank';
 import { buildDash } from './art/mechs/builders/Dash';
 import { assembleGlbMech } from './art/mechs/GlbMech';
+import { evaluatePoseTrack, findM2PoseTrack, type M2PoseClipKey } from './art/mechs/PoseTrack';
 
 export type RigClip =
   | 'idle' | 'attack' | 'skill' | 'dash' | 'guard' | 'hurt' | 'dead'
@@ -578,29 +579,60 @@ export class MechRig {
     }
 
     if (clip === 'attack') {
-      const k = Math.min(1, st / 0.16);
-      if (this.def.basic.type === 'melee') {
-        torso.rotation.y = (1 - k) * 0.9 - 0.55 * k;
-        armR.rotation.x = -2.1 + 2.9 * k;
-        armR.rotation.z = -0.25;
-        elbowR.rotation.x = -0.25;
-        if (id === 'blade' || id === 'dash' || id === 'wolf') {
-          armL.rotation.x = -1.3 + 1.1 * k;
-          elbowL.rotation.x = -0.4;
-        }
-        if (st > 0.16) {
-          const rec = Math.min(1, (st - 0.16) / 0.16);
-          torso.rotation.y = -0.55 * (1 - rec);
-          armR.rotation.x = 0.8 * (1 - rec) + this.baseWeaponX * rec;
-        }
+      const track = findM2PoseTrack(id, 'attack');
+      if (track) {
+        const pose = evaluatePoseTrack(track, st);
+        torso.rotation.x = pose.torsoX;
+        torso.rotation.y = pose.torsoY;
+        torso.rotation.z = pose.torsoZ;
+        armR.rotation.x = pose.armRX;
+        armR.rotation.z = pose.armRZ;
+        armL.rotation.x = pose.armLX;
+        armL.rotation.z = pose.armLZ;
+        elbowR.rotation.x = pose.elbowRX;
+        elbowL.rotation.x = pose.elbowLX;
+        body.position.y += pose.bodyY;
+        body.position.z += pose.bodyZ;
       } else {
-        const rec = Math.max(0, 1 - st / 0.2);
-        armR.rotation.x = this.baseWeaponX - 0.25 * rec;
-        torso.rotation.x = -0.06 * rec;
-        body.position.z = -0.12 * rec;
+        const k = Math.min(1, st / 0.16);
+        if (this.def.basic.type === 'melee') {
+          torso.rotation.y = (1 - k) * 0.9 - 0.55 * k;
+          armR.rotation.x = -2.1 + 2.9 * k;
+          armR.rotation.z = -0.25;
+          elbowR.rotation.x = -0.25;
+          if (id === 'blade' || id === 'dash' || id === 'wolf') {
+            armL.rotation.x = -1.3 + 1.1 * k;
+            elbowL.rotation.x = -0.4;
+          }
+          if (st > 0.16) {
+            const rec = Math.min(1, (st - 0.16) / 0.16);
+            torso.rotation.y = -0.55 * (1 - rec);
+            armR.rotation.x = 0.8 * (1 - rec) + this.baseWeaponX * rec;
+          }
+        } else {
+          const rec = Math.max(0, 1 - st / 0.2);
+          armR.rotation.x = this.baseWeaponX - 0.25 * rec;
+          torso.rotation.x = -0.06 * rec;
+          body.position.z = -0.12 * rec;
+        }
       }
     } else if (clip === 'skill') {
-      if (a.spin) {
+      const skillKey: M2PoseClipKey = sid === 0 ? 'skill_q' : sid === 1 ? 'skill_e' : 'skill_r';
+      const skillTrack = !a.spin && !a.charging ? findM2PoseTrack(id, skillKey) : null;
+      if (skillTrack) {
+        const pose = evaluatePoseTrack(skillTrack, st);
+        torso.rotation.x = pose.torsoX;
+        torso.rotation.y = pose.torsoY;
+        torso.rotation.z = pose.torsoZ;
+        armR.rotation.x = pose.armRX;
+        armR.rotation.z = pose.armRZ;
+        armL.rotation.x = pose.armLX;
+        armL.rotation.z = pose.armLZ;
+        elbowR.rotation.x = pose.elbowRX;
+        elbowL.rotation.x = pose.elbowLX;
+        body.position.y += pose.bodyY;
+        body.position.z += pose.bodyZ;
+      } else if (a.spin) {
         this.spinAngle += dt * 26;
         torso.rotation.y = 0;
         body.rotation.y = this.spinAngle;

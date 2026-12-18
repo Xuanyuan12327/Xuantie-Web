@@ -4,7 +4,7 @@
  */
 import { MECHS, MECH_ORDER, type MechId } from '../../config';
 import {
-  meta, TITLES, AVATARS, PLATES, SEASON_NAME, SEASON_TIERS, rewardLabel, levelInfo, allTasks,
+  meta, TITLES, AVATARS, PLATES, SEASON_NAME, SEASON_TIERS, rewardLabel, levelInfo, allTasks, PREMIUM_PASS_ENABLED,
 } from '../../meta/Store';
 import { TRIALS } from '../../training/Training';
 import { $, $$, esc, pct, toggleCls } from '../core/dom';
@@ -79,7 +79,10 @@ export class CareerScreen {
       this.afterChange();
     });
 
-    $('career-premium').addEventListener('click', () => {
+    const premBtnEl = $('career-premium');
+    premBtnEl.style.display = PREMIUM_PASS_ENABLED ? '' : 'none';
+    premBtnEl.addEventListener('click', () => {
+      if (!PREMIUM_PASS_ENABLED) return;
       if (meta.p.premium) { showToast('高级轨道已解锁'); return; }
       const btn = $<HTMLButtonElement>('career-premium');
       armConfirm(btn, '再点确认解锁（本地演示）', () => {
@@ -140,7 +143,8 @@ export class CareerScreen {
     const av = AVATARS.find(a => a.id === p.equip.avatar)?.name ?? '玄铁核心';
     const plateCol = PLATES.find(x => x.id === p.equip.plate)?.color ?? '#9fb3da';
     const t = p.totals;
-    this.subEl.textContent = `LV.${lv.level} · ${title} · 合金币 ${p.coins} · 综合胜率 ${t.games ? pct(t.wins / t.games) : '—'}`;
+    const codex = meta.getCodexProgress();
+    this.subEl.textContent = `LV.${lv.level} · ${title} · 合金币 ${p.coins} · 七机图鉴 ${codex.pct}% · 综合胜率 ${t.games ? pct(t.wins / t.games) : '—'}`;
 
     const stat = (k: string, v: string): string => `<div class="cid-stat"><b>${esc(v)}</b><span>${esc(k)}</span></div>`;
     $('career-id').innerHTML =

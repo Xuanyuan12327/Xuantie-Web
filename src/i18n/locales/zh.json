@@ -1,0 +1,110 @@
+{
+  "common": {
+    "confirm": "确认",
+    "cancel": "取消",
+    "back": "返回",
+    "loading": "加载中…",
+    "shards": "星骸碎片",
+    "cores": "超频核心"
+  },
+  "camera": {
+    "tps": "越肩动作视角（TPS）",
+    "fp": "第一人称视角（FP）",
+    "arena": "战术俯视视角（Arena）"
+  },
+  "pve": {
+    "act": "第 {act} 幕",
+    "bossNode": "幕主首领",
+    "eliteNode": "残影精英",
+    "combatNode": "遭遇战",
+    "eventNode": "星骸抉择",
+    "supplyNode": "战术补给",
+    "blackMarketNode": "黑市商栈",
+    "shopNode": "战间整备站",
+    "choosePath": "选择前进路线（第 {layer} 层）",
+    "intermissionTitle": "战间整备站 · 第 {act} 幕",
+    "eventTitle": "星骸叙事抉择",
+    "readyNext": "整备完毕 · 进入下一幕",
+    "victory": "第 1 幕通关",
+    "defeat": "机体失能 · 本局结束",
+    "layer": "第 {layer} 层",
+    "hpRatio": "装甲 {hp}%"
+  },
+  "shop": {
+    "repair": "机体维修（{cost}）",
+    "reroll": "刷新货架（{cost}）",
+    "upgrade": "升阶改装（{cost}）",
+    "purge": "净化移出（{cost}）",
+    "buyCard": "购入规则卡（{cost}）",
+    "buyRelic": "购入遗物（{cost}）",
+    "buyConsumable": "战术消耗品（{cost}）"
+  },
+  "boss": {
+    "staggered": "破韧处决!",
+    "parryableHint": "白金星芒 · 可弹反",
+    "hazardHint": "危字赤芒 · 速闪避",
+    "posture": "韧性条",
+    "phase": "阶段 {phase}",
+    "hp": "首领生命"
+  },
+  "input": {
+    "lockTarget": "锁定目标",
+    "cycleTarget": "切换锁定"
+  },
+  "replay": {
+    "legacyBlocked": "历史归档版本，无法在当前引擎播放"
+  },
+  "heat": {
+    "title": "天劫仪 · 机制修饰器",
+    "riskBadge": "天劫 {risk} 阶",
+    "trueFinaleReady": "已激活 Risk 6 隐藏终幕：天枢·原初玄铁",
+    "hazardAccel": "地脉暴走（机关周期 -30%）",
+    "bossFeint": "慢刀变招（Boss 二次派生加速）",
+    "twinElite": "双生残影（精英战追加残影）",
+    "healTax": "战间限疗（整备维修仅 18%）",
+    "startCurse": "玄铁宿咒（开局附带微弱易伤）",
+    "timeLimit": "燃刻限时（180s 后触发灼烧）",
+    "postureHard": "铁骨镇岳（Boss 韧性 +25%）",
+    "minionArmor": "重装量产（杂兵带护盾链接）",
+    "shopMarkup": "黑市涨价（整备商店 +25%）",
+    "tightParry": "严苛弹反（弹反窗口 -30ms）",
+    "bossVital": "太虚狂化（Boss 生命 +30%）",
+    "noSupply": "断绝补给（补给节点无回血）"
+  },
+  "ending": {
+    "normalTitle": "山门凯旋 · 普通结局",
+    "trueTitle": "星穹破晓 · 真结局（天枢原初）",
+    "buildSummary": "本局构筑总览",
+    "shareExport": "复制 / 导出战绩分享卡",
+    "credits": "制作团队 · 感谢游玩《玄铁》",
+    "returnHome": "结算并返回主界面"
+  },
+  "telemetry": {
+    "title": "匿名玩法遥测与崩溃收集（可选）",
+    "desc": "仅在您明确同意后发送匿名汇总指标（Act 1 通关、选卡统计、JS 崩溃堆栈），绝不收集个人身份信息，随时可在设置关闭。",
+    "accept": "同意开启匿名上报",
+    "decline": "拒绝（保持完全离线）"
+  },
+  "demo": {
+    "badge": "免费试玩版 · 开放 Act 1 与 3 台初始机甲",
+    "fullOnly": "完整版解锁（Demo 试玩存档将无损继承至 1.0 正式版）"
+  },
+  "cardReward": {
+    "title": "战后构筑三选一（Rule Card）",
+    "skip": "跳过选卡（+30 星骸碎片）"
+  },
+  "armory": {
+    "title": "天枢军械库 & 七机档案",
+    "codexPct": "档案总进度 {pct}%",
+    "talents": "三项封顶容错天赋（Lv.3 上限）",
+    "shop": "合金币军械库与机库主题",
+    "skinsAndCodex": "七机涂装方案与档案"
+  },
+  "titleBar": {
+    "campaign": "四幕战役",
+    "bossRush": "Boss Rush",
+    "daily": "每日种子",
+    "armory": "军械库·档案",
+    "lang": "语言: 中文"
+  }
+}
