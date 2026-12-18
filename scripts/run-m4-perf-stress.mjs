@@ -58,8 +58,11 @@ const BIOMES = [
 const cycles = [];
 const t0 = performance.now();
 
+const VARIANTS = ['atrium', 'highways', 'pillars'];
+
 for (let i = 0; i < 10; i++) {
   const cfg = BIOMES[i % BIOMES.length];
+  const variant = VARIANTS[i % VARIANTS.length];
   const scene = new THREE.Scene();
   const dome = createBiomeSkyDome(cfg.dome);
   scene.add(dome.group);
@@ -70,6 +73,9 @@ for (let i = 0; i < 10; i++) {
     mapId: cfg.mapId,
     mode: 'sandbox',
     seed: 4000 + i,
+    arenaVariant: variant,
+    bossArena: true,
+    arenaHorizontalMul: 1.55,
     hooks: { sound: () => {}, shake: () => {}, damageNumber: () => {}, flash: () => {} },
   });
   b.frozen = false;

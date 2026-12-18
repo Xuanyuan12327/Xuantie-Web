@@ -12,7 +12,7 @@ import {
   DEFAULT_KEYMAP, KEY_ACTION_LABEL, KEY_ACTION_ORDER, keyConflict, keyLabel,
   type KeyAction, type KeyMap,
 } from '../../input';
-import { $, $$, esc, setText, toggleCls } from '../core/dom';
+import { $, $$, esc, maybe, setText, toggleCls } from '../core/dom';
 import { Tabs } from '../components/Tabs';
 import { openModal, closeModal, isModalOpen } from '../components/Modal';
 import { showToast } from '../components/Toast';
@@ -464,7 +464,9 @@ export class SettingsPanel {
     const def: AppSettings = {
       master: 80, music: 55, sfx: 85, quality: 'high', shake: true, flash: true, camRot: true,
       colorblind: false, dmgSize: 'md', showDmg: true, hudScale: 1, hudAlpha: 1, hudDebug: false,
-      extendBuffer: false, slowmo: true, keymap: { ...DEFAULT_KEYMAP },
+      extendBuffer: false, slowmo: true,
+      renderScale: 1, fpsCap: 60, fov: 76, camSens: 1.0, invertY: false, colorblindPreset: 'standard',
+      keymap: { ...DEFAULT_KEYMAP },
     };
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
@@ -500,6 +502,15 @@ export class SettingsPanel {
         hudDebug: typeof s.hudDebug === 'boolean' ? s.hudDebug : def.hudDebug,
         extendBuffer: typeof s.extendBuffer === 'boolean' ? s.extendBuffer : def.extendBuffer,
         slowmo: typeof s.slowmo === 'boolean' ? s.slowmo : def.slowmo,
+        renderScale: s.renderScale === 0.65 || s.renderScale === 0.85 || s.renderScale === 1 ? s.renderScale : def.renderScale,
+        fpsCap: s.fpsCap === 0 || s.fpsCap === 30 || s.fpsCap === 60 || s.fpsCap === 120 ? s.fpsCap : def.fpsCap,
+        fov: typeof s.fov === 'number' ? Math.max(60, Math.min(95, Math.round(s.fov))) : def.fov,
+        camSens: typeof s.camSens === 'number' ? Math.max(0.5, Math.min(2.0, Number(s.camSens.toFixed(2)))) : def.camSens,
+        invertY: typeof s.invertY === 'boolean' ? s.invertY : def.invertY,
+        colorblindPreset: (
+          s.colorblindPreset === 'standard' || s.colorblindPreset === 'deuteranopia' ||
+          s.colorblindPreset === 'protanopia' || s.colorblindPreset === 'tritanopia'
+        ) ? s.colorblindPreset : (s.colorblind ? 'deuteranopia' : def.colorblindPreset),
         keymap: km,
       };
     } catch {
@@ -539,6 +550,18 @@ export class SettingsPanel {
     segOn('set-huddebug', b => (b.dataset.v === '1') === st.hudDebug);
     segOn('set-buffer', b => (b.dataset.v === '1') === st.extendBuffer);
     segOn('set-slowmo', b => (b.dataset.v === '1') === st.slowmo);
+    segOn('set-rscale', b => Number(b.dataset.v) === st.renderScale);
+    segOn('set-fpscap', b => Number(b.dataset.v) === st.fpsCap);
+    segOn('set-inverty', b => (b.dataset.v === '1') === st.invertY);
+    segOn('set-cbpreset', b => b.dataset.v === st.colorblindPreset);
+    const fovEl = maybe<HTMLInputElement>('set-fov');
+    if (fovEl) fovEl.value = String(st.fov);
+    const fovVal = maybe<HTMLElement>('set-fov-v');
+    if (fovVal) setText(fovVal, String(st.fov));
+    const csEl = maybe<HTMLInputElement>('set-camsens');
+    if (csEl) csEl.value = String(Math.round(st.camSens * 100));
+    const csVal = maybe<HTMLElement>('set-camsens-v');
+    if (csVal) setText(csVal, `${st.camSens.toFixed(2)}x`);
     this.refreshKeyRows();
   }
 
@@ -620,7 +643,7 @@ export class SettingsPanel {
         this.pushSettings();
       });
     }
-    const boolSeg = (id: string, key: 'shake' | 'flash' | 'camRot' | 'colorblind' | 'showDmg' | 'hudDebug' | 'extendBuffer' | 'slowmo'): void => {
+    const boolSeg = (id: string, key: 'shake' | 'flash' | 'camRot' | 'colorblind' | 'showDmg' | 'hudDebug' | 'extendBuffer' | 'slowmo' | 'invertY'): void => {
       for (const b of $$<HTMLButtonElement>(`#${id} button`)) {
         b.addEventListener('click', () => {
           this.settings[key] = b.dataset.v === '1';
@@ -631,11 +654,61 @@ export class SettingsPanel {
     boolSeg('set-shake', 'shake');
     boolSeg('set-flash', 'flash');
     boolSeg('set-camrot', 'camRot');
-    boolSeg('set-colorblind', 'colorblind');
+    for (const b of $$<HTMLButtonElement>('#set-colorblind button')) {
+      b.addEventListener('click', () => {
+        const on = b.dataset.v === '1';
+        this.settings.colorblind = on;
+        if (on && this.settings.colorblindPreset === 'standard') {
+          this.settings.colorblindPreset = 'deuteranopia';
+        } else if (!on) {
+          this.settings.colorblindPreset = 'standard';
+        }
+        this.pushSettings();
+      });
+    }
     boolSeg('set-showdmg', 'showDmg');
     boolSeg('set-huddebug', 'hudDebug');
     boolSeg('set-buffer', 'extendBuffer');
     boolSeg('set-slowmo', 'slowmo');
+    boolSeg('set-inverty', 'invertY');
+    for (const b of $$<HTMLButtonElement>('#set-rscale button')) {
+      b.addEventListener('click', () => {
+        const v = Number(b.dataset.v);
+        this.settings.renderScale = v === 0.65 || v === 0.85 ? v : 1;
+        this.pushSettings();
+      });
+    }
+    for (const b of $$<HTMLButtonElement>('#set-fpscap button')) {
+      b.addEventListener('click', () => {
+        const v = Number(b.dataset.v);
+        this.settings.fpsCap = v === 0 || v === 30 || v === 120 ? v : 60;
+        this.pushSettings();
+      });
+    }
+    for (const b of $$<HTMLButtonElement>('#set-cbpreset button')) {
+      b.addEventListener('click', () => {
+        const v = b.dataset.v;
+        if (v === 'standard' || v === 'deuteranopia' || v === 'protanopia' || v === 'tritanopia') {
+          this.settings.colorblindPreset = v;
+          this.settings.colorblind = v !== 'standard';
+          this.pushSettings();
+        }
+      });
+    }
+    const fovEl = maybe<HTMLInputElement>('set-fov');
+    if (fovEl) {
+      fovEl.addEventListener('input', () => {
+        this.settings.fov = Math.max(60, Math.min(95, Number(fovEl.value) || 76));
+        this.pushSettings();
+      });
+    }
+    const csEl = maybe<HTMLInputElement>('set-camsens');
+    if (csEl) {
+      csEl.addEventListener('input', () => {
+        this.settings.camSens = Math.max(0.5, Math.min(2.0, (Number(csEl.value) || 100) / 100));
+        this.pushSettings();
+      });
+    }
     for (const b of $$<HTMLButtonElement>('#set-dmgSize button')) {
       b.addEventListener('click', () => {
         const v = b.dataset.v;

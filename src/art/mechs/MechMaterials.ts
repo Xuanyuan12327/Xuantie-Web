@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { armorMaps, metalMaps, energyMaps, stripeTex, mixHex } from './MechTextures';
+import { armorMaps, getSharedTrimMaps, metalMaps, energyMaps, stripeTex, mixHex } from './MechTextures';
 import { applyFresnel, createRimUniforms, type RimUniforms, type TeamId } from './CharacterRim';
 
 /**
@@ -186,6 +186,20 @@ export function createMechMatSet(id: MechKey, team: TeamId): MechMatSet {
     name: `${id}:energy_core_hot`, map: en.map, emissiveMap: en.emissiveMap, emissive: new THREE.Color(P.glowHot),
     emissiveIntensity: 1.22, roughness: 0.22, metalness: 0.12, envMapIntensity: 0.7,
   });
+
+  const trim = getSharedTrimMaps();
+  if (trim) {
+    const trimScale = new THREE.Vector2(0.72, 0.72);
+    for (const m of [armorPrimary, armorSecondary, armorDark, horn, joint, weapon]) {
+      m.normalMap = trim.normalMap;
+      m.normalScale = trimScale;
+      m.aoMap = trim.ormMap;
+      m.aoMapIntensity = 0.95;
+      m.roughnessMap = trim.ormMap;
+      m.metalnessMap = trim.ormMap;
+      m.needsUpdate = true;
+    }
+  }
 
   for (const m of [armorPrimary, armorSecondary, armorDark, horn, joint, weapon]) applyFresnel(m, rim);
 

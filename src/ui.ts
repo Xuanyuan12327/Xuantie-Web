@@ -4,7 +4,8 @@
  */
 import type { MapId, MechId } from './config';
 import type { CoreId } from './sim/TacticalCores';
-import type { KeyMap } from './input';
+import type { InputDeviceMode, KeyMap } from './input';
+import type { ColorblindPreset } from './pve/boss/BossTelegraph';
 import { $, maybe, setText, toggleCls } from './ui/core/dom';
 import { EventBus } from './ui/core/EventBus';
 import { UiRoot } from './ui/core/UiRoot';
@@ -36,6 +37,12 @@ export interface AppSettings {
   hudDebug: boolean;
   extendBuffer: boolean;
   slowmo: boolean;
+  renderScale: 0.65 | 0.85 | 1;
+  fpsCap: 0 | 30 | 60 | 120;
+  fov: number;
+  camSens: number;
+  invertY: boolean;
+  colorblindPreset: ColorblindPreset;
   keymap: KeyMap;
 }
 
@@ -102,6 +109,9 @@ export interface HudData {
   ownOd: number; ownOdT: number; ownOdUsed: boolean; ownBroken: boolean;
   /** best-of match state */
   round: number; bestOf: number; wins: [number, number];
+  /** campaign / PvE wave mode: hides P2 duel panel & round timer when true */
+  campaignMode?: boolean;
+  hideTimer?: boolean;
   /** ranged ammo / overheat & supply buff state */
   p1Ammo?: number; p1MaxAmmo?: number; p1Overheat?: number; p1OverheatMax?: number; p1FuryT?: number;
 }
@@ -211,6 +221,12 @@ export class UI {
 
   setSettings(s: AppSettings): void {
     this.settingsPanel.setSettings(s);
+  }
+
+  hydrateKeyHints(device: InputDeviceMode): void {
+    const km = this.settingsPanel.getSettings().keymap;
+    this.root.hydrateKeyHints(km, device);
+    this.hud.refreshKeyHints(km, device);
   }
 
   setFullscreenUi(on: boolean): void {

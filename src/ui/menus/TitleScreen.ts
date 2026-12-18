@@ -34,14 +34,15 @@ export class TitleScreen {
 
   renderProfile(): void {
     const p = meta.p;
-    const lv = meta.level;
-    const title = TITLES.find(t => t.id === p.equip.title)?.name ?? '角斗士';
+    const rawTitle = TITLES.find(t => t.id === p.equip.title)?.name;
+    const title = !rawTitle || p.equip.title === 't_rookie' ? '天枢机师' : rawTitle;
     const av = AVATARS.find(a => a.id === p.equip.avatar)?.id ?? 'core';
     const plate = PLATES.find(x => x.id === p.equip.plate)?.color ?? '#9fb3da';
+    const codex = meta.getCodexProgress();
     this.profileEl.innerHTML =
       `<span class="tp-av" style="--pl:${plate}">${AV_GLYPH[av] ?? '◆'}</span>` +
       `<span class="tp-info"><span class="tp-name">${esc(p.name)}</span><span class="tp-title" style="color:${plate}">${esc(title)}</span></span>` +
-      `<span class="tp-meta"><span class="tp-lv">LV.${lv.level}</span><span class="tp-coin">⬢ ${p.coins}</span><span class="tp-season">赛季 Lv.${meta.season.level}</span></span>`;
+      `<span class="tp-meta"><span class="tp-coin">⬢ ${p.coins}</span><span class="tp-lv">档案 ${codex.pct}%</span></span>`;
   }
 
   showOnboard(on: boolean): void {

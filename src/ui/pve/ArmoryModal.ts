@@ -8,6 +8,7 @@ import {
   ARMORY_ITEMS,
   computeCodexCompletion,
   HONOR_MILESTONES,
+  isSkinUnlocked,
   MECH_UNLOCK_MILESTONES,
   MERCY_TALENTS,
   type HangarThemeId,
@@ -37,7 +38,7 @@ export function mountArmoryModal(opts: ArmoryModalOptions): MountedScreenHandle 
       const codex = computeCodexCompletion(armory);
 
       const header = doc.createElement('h2');
-      header.textContent = `${t('armory.title')} · ${t('armory.codexPct', { pct: codex.pct })} · ${meta.p.coins} Coins`;
+      header.textContent = `${t('armory.title')} · ${t('armory.codexPct', { pct: codex.pct })} · ${t('armory.coins', { coins: meta.p.coins })}`;
       container.appendChild(header);
 
       // 1) Mercy Talents (capped Lv.3)
@@ -54,7 +55,7 @@ export function mountArmoryModal(opts: ArmoryModalOptions): MountedScreenHandle 
         btn.dataset.talentId = td.id;
         btn.disabled = lv >= td.maxLevel || meta.p.coins < cost;
         btn.textContent = lv >= td.maxLevel
-          ? `${td.name} (MAX Lv.3) — ${td.desc}`
+          ? `${td.name} (${t('armory.maxLevel')}) — ${td.desc}`
           : `${td.name} Lv.${lv}/3 (${cost}) — ${td.desc}`;
         btn.addEventListener('click', () => {
           if (meta.upgradeTalent(td.id as MercyTalentId)) handle.rerender();
@@ -76,8 +77,8 @@ export function mountArmoryModal(opts: ArmoryModalOptions): MountedScreenHandle 
         btn.dataset.armoryItem = item.id;
         btn.disabled = !owned && meta.p.coins < item.cost;
         btn.textContent = owned
-          ? `${item.name} [OWNED]`
-          : `${item.name} (${item.cost} Coins)`;
+          ? `${item.name} [${t('armory.owned')}]`
+          : `${item.name} (${t('armory.coins', { coins: item.cost })})`;
         btn.addEventListener('click', () => {
           if (owned && item.kind === 'hangar') {
             const theme = item.id.replace('hangar_', '') as HangarThemeId;
@@ -89,6 +90,7 @@ export function mountArmoryModal(opts: ArmoryModalOptions): MountedScreenHandle 
             handle.rerender();
           } else if (meta.buyArmory(item.id)) {
             if (item.kind === 'hangar') opts.onHangarChange(armory.equippedHangar);
+            else if (item.kind === 'skin') opts.onEquipSkin(item.id);
             handle.rerender();
           }
         });
@@ -96,19 +98,38 @@ export function mountArmoryModal(opts: ArmoryModalOptions): MountedScreenHandle 
       }
       container.appendChild(shopGrid);
 
-      // 3) Mech Skin Presets + Archives & Honors
+      // 3) Mech Skin Presets + Archives & Honors (Strictly requires ownership / honor unlock)
       const skinHead = doc.createElement('h3');
       skinHead.textContent = t('armory.skinsAndCodex');
       container.appendChild(skinHead);
       const skinGrid = doc.createElement('div');
       skinGrid.className = 'sa-armory-grid';
+
+      const defaultBtn = doc.createElement('button');
+      defaultBtn.type = 'button';
+      defaultBtn.dataset.skinPreset = 'default';
+      defaultBtn.textContent = `${t('armory.defaultSkin')}${!opts.equippedSkinId ? ` [${t('armory.equipped')}]` : ''}`;
+      defaultBtn.addEventListener('click', () => {
+        opts.onEquipSkin('');
+        handle.rerender();
+      });
+      skinGrid.appendChild(defaultBtn);
+
       for (const sp of MECH_SKIN_PRESETS) {
+        const unlocked = isSkinUnlocked(armory, sp.id);
         const btn = doc.createElement('button');
         btn.type = 'button';
         btn.dataset.skinPreset = sp.id;
+        btn.disabled = !unlocked;
         const active = opts.equippedSkinId === sp.id;
-        btn.textContent = `${sp.name}${active ? ' [EQUIPPED]' : ''}`;
+        const suffix = !unlocked
+          ? ` [${t('armory.locked')}]`
+          : active
+            ? ` [${t('armory.equipped')}]`
+            : '';
+        btn.textContent = `${sp.name}${suffix}`;
         btn.addEventListener('click', () => {
+          if (!isSkinUnlocked(armory, sp.id)) return;
           opts.onEquipSkin(sp.id);
           handle.rerender();
         });
@@ -119,7 +140,7 @@ export function mountArmoryModal(opts: ArmoryModalOptions): MountedScreenHandle 
       const dossier = SEVEN_MECH_ARCHIVES[opts.selectedMech];
       const lore = doc.createElement('div');
       lore.className = 'sa-armory-lore';
-      lore.textContent = `${dossier.codeName} · ${dossier.origin} — ${dossier.combatPhilosophy} (${dossier.loreNote}) | Milestones: ${MECH_UNLOCK_MILESTONES.length} · Honors: ${armory.unlockedHonors.length}/${HONOR_MILESTONES.length}`;
+      lore.textContent = `${dossier.codeName} · ${dossier.origin} — ${dossier.combatPhilosophy} (${dossier.loreNote}) | ${t('armory.milestones', { count: MECH_UNLOCK_MILESTONES.length })} · ${t('armory.honors', { cur: armory.unlockedHonors.length, total: HONOR_MILESTONES.length })}`;
       container.appendChild(lore);
 
       const closeBtn = doc.createElement('button');

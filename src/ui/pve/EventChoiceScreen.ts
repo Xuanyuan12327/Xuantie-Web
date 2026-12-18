@@ -4,10 +4,11 @@
  */
 import { t } from '../../i18n';
 import type { Act1EventDef } from '../../pve/Act1Content';
+import type { CatalogEventDef, CatalogEventOption } from '../../pve/BuildCatalog';
 import { mountDynamicScreen, type MountedScreenHandle } from '../core/MountRoot';
 
 export interface EventChoiceScreenOptions {
-  event: Act1EventDef;
+  event: Act1EventDef | CatalogEventDef;
   onChoose: (optionIdx: 0 | 1) => void;
   doc?: Document;
 }
@@ -36,8 +37,27 @@ export function mountEventChoiceScreen(opts: EventChoiceScreenOptions): MountedS
       opts.event.options.forEach((opt, idx) => {
         const btn = doc.createElement('button');
         btn.type = 'button';
+        btn.className = 'sa-event-btn';
         btn.dataset.optionId = opt.id;
-        btn.textContent = opt.label;
+        const lbl = doc.createElement('strong');
+        lbl.textContent = opt.label;
+        btn.appendChild(lbl);
+
+        const tags: string[] = [];
+        if (opt.shardsDelta > 0) tags.push(t('event.shardsGain', { val: opt.shardsDelta }));
+        else if (opt.shardsDelta < 0) tags.push(t('event.shardsCost', { val: Math.abs(opt.shardsDelta) }));
+        if (opt.hpRatioDelta > 0) tags.push(t('event.hpGain', { val: Math.round(opt.hpRatioDelta * 100) }));
+        else if (opt.hpRatioDelta < 0) tags.push(t('event.hpCost', { val: Math.round(Math.abs(opt.hpRatioDelta) * 100) }));
+        if (opt.grantRandomCard) tags.push(t('event.cardReward'));
+        if (opt.grantRelic) tags.push(t('event.relicReward'));
+        if ((opt as CatalogEventOption).curseTag) tags.push(t('event.curseRisk'));
+        if (tags.length > 0) {
+          const pillRow = doc.createElement('span');
+          pillRow.className = 'sa-event-tags';
+          pillRow.textContent = tags.join(' · ');
+          btn.appendChild(pillRow);
+        }
+
         btn.addEventListener('click', () => opts.onChoose(idx as 0 | 1));
         choices.appendChild(btn);
       });

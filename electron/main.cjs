@@ -5,13 +5,24 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { app, BrowserWindow, ipcMain } = require('electron');
-const { createSteamworksBridge } = require('./steamworks-bridge.cjs');
+const { createSteamworksBridge, atomicWriteFile, readFileSafe } = require('./steamworks-bridge.cjs');
 
+// Pitfall #1 fix: in-process GPU + electronEnableSteamOverlay MUST execute at top-level before app.whenReady()
+// so Steam's Shift+Tab Overlay hooks Chromium's GPU process reliably.
+app.commandLine.appendSwitch('in-process-gpu');
 app.commandLine.appendSwitch('force_high_performance_gpu');
 app.commandLine.appendSwitch('enable-webgl2-compute-context');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 
 const steamBridge = createSteamworksBridge(Number(process.env.STEAM_APP_ID || 480));
+steamBridge.enableElectronOverlay();
+// Pitfall #2 fix: initialize Steamworks before BrowserWindow creation and pump runCallbacks() periodically.
+steamBridge.init();
+const callbackPumpTimer = setInterval(() => {
+  steamBridge.runCallbacks();
+}, 1000);
+if (typeof callbackPumpTimer.unref === 'function') callbackPumpTimer.unref();
+
 let mainWindow = null;
 
 function createMainWindow() {
@@ -58,17 +69,36 @@ ipcMain.handle('desktop:setBorderless', (_ev, borderless) => {
   return mainWindow.isFullScreen();
 });
 
-let currentFpsCap = 0;
+let currentFpsCap = 60;
 ipcMain.handle('desktop:setFpsCap', (_ev, fps) => {
+  // Pitfall #3 fix: never rely on non-functional webContents.setFrameRate() on visible windows;
+  // store normalized cap and let renderer RenderPipeline pace rAF frames precisely.
   const clean = Math.max(0, Math.min(240, Math.round(Number(fps) || 0)));
   currentFpsCap = clean;
-  if (mainWindow?.webContents) {
-    mainWindow.webContents.setFrameRate(clean > 0 ? Math.min(240, clean) : 60);
-  }
   return currentFpsCap;
 });
 
+ipcMain.handle('desktop:atomicSaveProfile', (_ev, json) => {
+  try {
+    const profilePath = path.join(app.getPath('userData'), 'profile.json');
+    return atomicWriteFile(profilePath, String(json));
+  } catch {
+    return false;
+  }
+});
+
+ipcMain.handle('desktop:readProfile', () => {
+  try {
+    const profilePath = path.join(app.getPath('userData'), 'profile.json');
+    return readFileSafe(profilePath);
+  } catch {
+    return null;
+  }
+});
+
 ipcMain.handle('steam:status', () => steamBridge.getStatus());
+ipcMain.handle('steam:showGamepadTextInput', (_ev, desc, existing) => steamBridge.showGamepadTextInput(desc, existing));
+ipcMain.handle('steam:isSteamRunningOnSteamDeck', () => steamBridge.isSteamRunningOnSteamDeck());
 ipcMain.handle('steam:cloudRead', (_ev, name) => steamBridge.cloudRead(name));
 ipcMain.handle('steam:cloudWrite', (_ev, name, content) => steamBridge.cloudWrite(name, content));
 ipcMain.handle('steam:cloudDelete', (_ev, name) => steamBridge.cloudDelete(name));
@@ -87,11 +117,14 @@ ipcMain.handle('steam:sendP2P', (_ev, steamId, payload) => steamBridge.sendP2P(s
 ipcMain.handle('steam:pollP2P', () => steamBridge.pollP2P());
 
 app.whenReady().then(() => {
-  steamBridge.init();
   createMainWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
   });
+});
+
+app.on('before-quit', () => {
+  clearInterval(callbackPumpTimer);
 });
 
 app.on('window-all-closed', () => {

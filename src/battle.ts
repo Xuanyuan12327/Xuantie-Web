@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MECHS, DIFFS, BATTLE_TIME, type MechId, type MapId, type Difficulty, type MechDef, type DiffDef } from './config';
-import { createArena, hazardCycle, type ArenaRuntime, type HazardDef, type Obstacle, type JumpPadDef } from './arena';
+import { createArena, hazardCycle, type ArenaLayoutVariant, type ArenaRuntime, type HazardDef, type Obstacle, type JumpPadDef } from './arena';
 import { MechRig, type RigAnim, type RigClip } from './models';
 import { FxSystem } from './fx';
 import { emptyInput, type InputState } from './input';
@@ -32,6 +32,9 @@ import { normalizeCoreId, type CoreId } from './sim/TacticalCores';
 import { BuildRuleEngine } from './combat/rules/BuildRuleEngine';
 import type { RuleActionSink } from './combat/rules/EffectPrimitives';
 import type { BossMoveDef } from './pve/boss/BossDefs';
+import { resolveBossStrike } from './combat/BossStrikeResolver';
+import type { MinionKind } from './art/mechs/builders/Minions';
+import { AttackTokenPool } from './pve/AttackTokenPool';
 import { REPLAY_CHECKPOINT_INTERVAL, StateHasher } from './sim/Version';
 import { ReplayRecorder, ReplayCursor, packInput, unpackInput, type ReplayData } from './meta/Replays';
 import { PVE_RISKS } from './pve/Pve';
@@ -247,6 +250,10 @@ export interface BattleOptions {
   /** Optional tactical core modules for P1 / P2. */
   p1Core?: CoreId;
   p2Core?: CoreId;
+  /** M3-01: Modular campaign arena layout, Boss arena prop variant & horizontal scaling multiplier. */
+  arenaVariant?: ArenaLayoutVariant;
+  bossArena?: boolean;
+  arenaHorizontalMul?: number;
 }
 
 export type ActorRole = 'player' | 'ally' | 'minion' | 'boss';
@@ -263,6 +270,7 @@ export interface SpawnActorSpec {
   scale?: number;
   elite?: boolean;
   boss?: boolean;
+  minionKind?: MinionKind;
   core?: CoreId;
 }
 
@@ -349,7 +357,7 @@ export interface Fighter {
   dmgMul: number; speedMul: number;
   /** neutral objective buff timer (faster skills + slight speed for 12s) */
   objBuffT: number;
-  elite: boolean; boss: boolean;
+  elite: boolean; boss: boolean; minionKind?: MinionKind;
   sdTick: number;
   moveAmt: number; speed: number; lastX: number; lastZ: number;
   // net interpolation targets (guest)
@@ -642,6 +650,7 @@ export class Battle {
   private ai!: AIController;
   private ai1: AIController | null = null;
   private actorAis = new Map<number, AIController>();
+  readonly attackTokens = new AttackTokenPool(2);
   private diff: DiffDef;
   private hitstopT = 0;
   private slowmoT = 0;
@@ -765,7 +774,11 @@ export class Battle {
     if (opts.mode === 'pve' || opts.mode === 'training' || opts.mode === 'campaign') bo = 1;
     this.bestOf = bo;
     this.winsNeeded = (bo + 1) >> 1;
-    this.arena = createArena(opts.mapId);
+    this.arena = createArena(opts.mapId, {
+      variant: opts.arenaVariant,
+      bossArena: opts.bossArena,
+      horizontalMul: opts.arenaHorizontalMul,
+    });
     this.root.add(this.arena.group);
     this.root.add(this.fx.group);
     this.root.add(this.projGroup);
@@ -944,7 +957,7 @@ export class Battle {
       dealt: 0, taken: 0,
       dotTick: 0, padCd: 0,
       dmgMul: spec?.dmgMul ?? 1, speedMul: spec?.speedMul ?? 1, objBuffT: 0,
-      elite: Boolean(spec?.elite), boss: Boolean(spec?.boss), sdTick: 0,
+      elite: Boolean(spec?.elite), boss: Boolean(spec?.boss), minionKind: spec?.minionKind, sdTick: 0,
       moveAmt: 0, speed: 0, lastX: spawnX, lastZ: spawnZ,
       netX: spawnX, netY: 0, netZ: spawnZ, netYaw: yaw,
       rig,
@@ -1223,12 +1236,25 @@ export class Battle {
         ? { x: this.supply.x, y: this.supply.y, z: this.supply.z, kind: this.supply.kind }
         : null;
       if (mode === 'single' || mode === 'ugc' || mode === 'pve' || mode === 'campaign') {
+        const aliveIds = new Set<number>();
+        for (const a of this.actors) {
+          if (a.alive) aliveIds.add(a.id);
+        }
+        this.attackTokens.prune(aliveIds, this.time);
+
         const f1 = this.actors[0], f2 = this.actors[1];
         if (this.ai1 && f1.alive) this.actorInputs[0] = updateAI(f1, this.primaryTargetOf(f1), this.arena.hazards, this.arena, this.diff, this.ai1, this.time, dt, this.aoes, supReady);
         if (this.externalActorInputs.has(1)) {
           this.actorInputs[1] = this.externalActorInputs.get(1)!;
+        } else if ((mode === 'pve' || mode === 'campaign') && !f2.alive) {
+          this.actorInputs[1] = emptyInput();
         } else {
-          this.actorInputs[1] = (mode === 'pve' || mode === 'campaign') && !f2.alive ? emptyInput() : updateAI(f2, this.primaryTargetOf(f2), this.arena.hazards, this.arena, this.diff, this.ai, this.time, dt, this.aoes, supReady);
+          const t2 = this.primaryTargetOf(f2);
+          const inp2 = updateAI(f2, t2, this.arena.hazards, this.arena, this.diff, this.ai, this.time, dt, this.aoes, supReady);
+          if ((mode === 'pve' || mode === 'campaign') && f2.team === 1 && !f2.boss) {
+            this.steerAndGateAiInput(f2, t2, inp2, 1);
+          }
+          this.actorInputs[1] = inp2;
         }
       } else if (mode === 'training') {
         this.actorInputs[1] = this.dummyInput(dt);
@@ -1253,9 +1279,16 @@ export class Battle {
           this.actorInputs[i] = this.externalActorInputs.get(i)!;
         } else {
           const ctrl = this.actorAis.get(actor.id);
-          this.actorInputs[i] = ctrl
-            ? updateAI(actor, this.primaryTargetOf(actor), this.arena.hazards, this.arena, this.diff, ctrl, this.time, dt, this.aoes, supReady)
-            : emptyInput();
+          if (ctrl) {
+            const target = this.primaryTargetOf(actor);
+            const inp = updateAI(actor, target, this.arena.hazards, this.arena, this.diff, ctrl, this.time, dt, this.aoes, supReady);
+            if ((mode === 'pve' || mode === 'campaign') && actor.team === 1 && !actor.boss) {
+              this.steerAndGateAiInput(actor, target, inp, i);
+            }
+            this.actorInputs[i] = inp;
+          } else {
+            this.actorInputs[i] = emptyInput();
+          }
         }
       }
       this.captureEdges();
@@ -1603,6 +1636,7 @@ export class Battle {
     this.sendAcc = 0;
     this.snapAcc = 0;
     this.ai = createAI(this.rng);
+    this.attackTokens.reset();
     this.frozen = this.opts.mode !== 'replay';
     for (const f of this.actors) this.resetFighter(f);
     this.opts.hooks.onRoundStart?.({
@@ -1612,6 +1646,7 @@ export class Battle {
   }
 
   dispose(): void {
+    this.attackTokens.reset();
     this.projectiles = [];
     this.aoes = [];
     this.burnZones = [];
@@ -2704,52 +2739,58 @@ export class Battle {
   }
 
   /** Route Boss move strike through real Battle 3D hit geometry, parry, guard, invuln, VFX, and rule hooks. */
-  applyBossStrike(boss: Fighter, move: BossMoveDef, dmgMul = 1): DamageResult[] {
-    const results: DamageResult[] = [];
-    if (!boss.alive) return results;
-    const targets = this.enemiesOf(boss);
-    if (targets.length === 0) return results;
+  applyBossStrike(boss: Fighter, move: BossMoveDef, dmgMul = 1, lockedYaw?: number): DamageResult[] {
+    return resolveBossStrike(
+      {
+        enemiesOf: (f) => this.enemiesOf(f),
+        emitRing: (x, z, y, c, r0, r1, life) => this.emit({ k: 'ring', x, z, y, c, r0, r1, life }),
+        emitSlash: (x, y, z, yaw, c, range, arc, life, pitch) =>
+          this.emit({ k: 'slash', x, y, z, yaw, c, range, arc, life, pitch }),
+        applyDamage: (t, attackerIdx, amount, knock, dx, dz, opts) =>
+          this.applyDamage(t, attackerIdx, amount, knock, dx, dz, opts),
+      },
+      boss,
+      move,
+      dmgMul,
+      lockedYaw,
+    );
+  }
 
-    const lead = targets[0];
-    boss.yaw = Math.atan2(lead.x - boss.x, lead.z - boss.z);
+  /** M3-03: 1vN archetype steering & fair attack-token gating for minions */
+  private steerAndGateAiInput(actor: Fighter, target: Fighter, inp: InputState, slotIdx: number): void {
+    const dx = target.x - actor.x;
+    const dz = target.z - actor.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const nx = dx / d;
+    const nz = dz / d;
+    const sgn = slotIdx % 2 === 0 ? 1 : -1;
 
-    const fx = Math.sin(boss.yaw);
-    const fz = Math.cos(boss.yaw);
-    const halfCos = Math.cos(((move.arcDeg * Math.PI) / 180) * 0.5);
-    const dmg = Math.max(1, Math.round(move.damage * dmgMul));
-
-    if (move.kind === 'zone') {
-      this.emit({ k: 'ring', x: boss.x, z: boss.z, y: boss.y + 0.08, c: 0xff4a3d, r0: 0.6, r1: move.radius, life: 0.35 });
-    } else {
-      this.emit({ k: 'slash', x: boss.x + fx * 1.4, y: boss.y + 1.2, z: boss.z + fz * 1.4, yaw: boss.yaw, c: move.kind === 'parryable' ? 0xf5f8ff : 0xff3d3d, range: move.range, arc: move.arcDeg, life: 0.24, pitch: 0 });
+    if (actor.minionKind === 'caster' && d < 7.5) {
+      inp.mx = Math.max(-1, Math.min(1, -nx * 0.78 - nz * 0.55 * sgn));
+      inp.mz = Math.max(-1, Math.min(1, -nz * 0.78 + nx * 0.55 * sgn));
+      inp.aimX = target.x;
+      inp.aimZ = target.z;
     }
 
-    for (const t of targets) {
-      if (!t.alive) continue;
-      const dx = t.x - boss.x;
-      const dz = t.z - boss.z;
-      const dist = Math.hypot(dx, dz) || 0.001;
-      const nx = dx / dist;
-      const nz = dz / dist;
+    const wantsAttack = inp.basic || inp.basicPress || inp.q || inp.e || inp.r;
+    if (actor.minionKind === 'shield_heavy' && d < 9 && !wantsAttack) {
+      inp.guard = true;
+    }
 
-      if (move.kind === 'zone') {
-        if (dist <= move.radius + t.radius && Math.abs(t.y - boss.y) <= 1.35) {
-          results.push(this.applyDamage(t, boss.idx, dmg, 6.0, nx, nz, { ignoreGuard: false, parryable: false }));
-        }
-      } else {
-        const dot = nx * fx + nz * fz;
-        const withinArc = move.arcDeg >= 359 || dot >= halfCos || dist < boss.radius + t.radius + 0.4;
-        if (dist <= move.range + t.radius && withinArc) {
-          results.push(
-            this.applyDamage(t, boss.idx, dmg, 6.5, nx, nz, {
-              ignoreGuard: move.kind === 'unblockable',
-              parryable: move.kind === 'parryable',
-            }),
-          );
-        }
+    if (wantsAttack) {
+      if (!this.attackTokens.requestToken(actor.id, this.time)) {
+        inp.basic = false;
+        inp.basicPress = false;
+        inp.q = false;
+        inp.e = false;
+        inp.r = false;
+        const approach = d > 7.5 ? 0.35 : 0;
+        inp.mx = Math.max(-1, Math.min(1, -nz * 0.85 * sgn + nx * approach));
+        inp.mz = Math.max(-1, Math.min(1, nx * 0.85 * sgn + nz * approach));
       }
+    } else if (actor.state !== 'attack' && actor.state !== 'skill') {
+      this.attackTokens.releaseToken(actor.id, this.time);
     }
-    return results;
   }
 
   private updatePve(dt: number): void {
@@ -4769,6 +4810,17 @@ export class Battle {
           this.emit({ k: 'dmg', x: target.x, y: target.y + 2.2, z: target.z, t: '反击', kind: 'crit' });
         }
         if (attacker.odT > 0) dmg *= 1.2;
+      }
+    }
+    if (!blocked && !isDot && attacker && target.minionKind === 'shield_heavy' && !opts.ignoreGuard && !opts.fromSlam && attacker.odT <= 0 && target.guardBreakT <= 0) {
+      const sdx = attacker.x - target.x;
+      const sdz = attacker.z - target.z;
+      const sdLen = Math.hypot(sdx, sdz) || 1;
+      const sDot = (sdx * Math.sin(target.yaw) + sdz * Math.cos(target.yaw)) / sdLen;
+      if (sDot > 0.35) {
+        dmg *= 0.3;
+        knock *= 0.35;
+        this.emit({ k: 'dmg', x: target.x, y: target.y + 2.25, z: target.z, t: '正面盾挡', kind: 'block' });
       }
     }
     if (target.drT > 0) dmg *= 1 - target.drVal;

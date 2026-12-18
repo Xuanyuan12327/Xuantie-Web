@@ -4,7 +4,7 @@
  */
 import { emptyInput, type InputState } from '../input';
 
-export type InputDeviceMode = 'kbm' | 'xbox' | 'ps';
+export type InputDeviceMode = 'kbm' | 'xbox' | 'ps' | 'deck';
 
 export interface GamepadSample {
   input: InputState;
@@ -42,6 +42,9 @@ export function applyRadialDeadzone(x: number, y: number, deadzone = STICK_DEADZ
 export function detectGamepadFamily(id: string | undefined): InputDeviceMode {
   if (!id) return 'kbm';
   const low = id.toLowerCase();
+  if (low.includes('steam') || low.includes('valve') || low.includes('deck') || low.includes('28de')) {
+    return 'deck';
+  }
   if (low.includes('dualsense') || low.includes('dualshock') || low.includes('playstation') || low.includes('054c')) {
     return 'ps';
   }

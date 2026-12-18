@@ -1,7 +1,7 @@
 /**
- * ThirdPersonActionController：第三人称越肩动作相机控制器（M0 S01 原型 & 1.0 主力视角）。
- * 复用 FirstPersonController 的视角数学、指针锁定 yaw/pitch 与软锁敌公式，
- * 附加右后上方越肩偏移与基于 Collider3D 的弹簧臂防穿墙回弹。
+ * ThirdPersonActionController：过场 CG / Boss 登场 / 破韧处决 / 结局运镜控制器（右后上方越肩弹簧臂）。
+ * 按 STEAM_GAP_AUDIT.md §8.8 / §9 口径：对战视角仅保留「第三人称（BattleCameraRig）」与「第一人称（FirstPersonController）」两种，
+ * 本控制器默认禁用，仅限过场演出或开发预览 (?cg_tps=1) 显式触发，不参与战斗视角切换循环。
  */
 import * as THREE from 'three';
 import type { Fighter } from '../battle';
@@ -195,9 +195,11 @@ export interface ThirdPersonControllerDeps {
 }
 
 export class ThirdPersonActionController {
+  // M1-05: Combat uses ONLY BattleCameraRig (3rd-person) and FirstPersonController (1st-person).
+  // Over-the-shoulder remains disabled in combat and reserved for CG/cutscene choreography.
   enabled = (() => {
     const qs = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-    return qs?.get('fp') !== '1' && qs?.get('tp') !== '0' && !qs?.has('arena');
+    return qs?.get('cg_tps') === '1';
   })();
   yaw = 0;
   pitch = -0.14;

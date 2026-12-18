@@ -126,13 +126,30 @@ export class Act1SliceRunner {
       return node;
     }
 
+    if (node.kind === 'treasure') {
+      const p0 = this.player0;
+      const relic = ACT1_RELICS.find((r) => !p0.relics.includes(r.id));
+      if (relic) p0.relics.push(relic.id);
+      for (const p of this.economy.players) awardShards(this.economy, p.playerIdx, 45, 0);
+      this.openRewardDraft();
+      return node;
+    }
+
+    if (node.kind === 'forge') {
+      const up = this.player0.cards.find((c) => c.tier < 3);
+      if (up) up.tier = (up.tier + 1) as 1 | 2 | 3;
+      else awardShards(this.economy, 0, 95, 0);
+      this.openRewardDraft();
+      return node;
+    }
+
     if (node.kind === 'intermission') {
       this.refreshShopStock(0);
       this.stage = 'intermission';
       return node;
     }
 
-    // combat / elite / boss
+    // combat / elite / challenge / hidden_elite / boss
     this.stage = 'combat';
     return node;
   }

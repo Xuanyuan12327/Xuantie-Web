@@ -3,9 +3,11 @@
  * 支持普通结局（第 4 幕通关）与真结局（Risk 6 击败天枢·原初玄铁），
  * 展示构筑总览卡、可导出战绩分享摘要与演职员表。
  */
-import type { MechId } from '../../config';
+import { MECHS, type MechId } from '../../config';
 import { t } from '../../i18n';
+import { findCatalogCard, RELIC_CATALOG, type CatalogRuleCardDef } from '../../pve/BuildCatalog';
 import { mountDynamicScreen, type MountedScreenHandle } from '../core/MountRoot';
+import { createArchetypeBadge, createRelicBadge, endingVisualUrl } from './UiBadges';
 
 export interface RunEndingSummary {
   endingType: 'normal' | 'true';
@@ -48,17 +50,50 @@ export function mountEndingScreen(opts: EndingScreenOptions): MountedScreenHandl
       container.className = 'sa-overlay sa-ending';
       container.dataset.endingType = opts.summary.endingType;
 
+      const hero = doc.createElement('div');
+      hero.className = 'sa-ending-hero';
+      const art = doc.createElement('img');
+      art.className = 'sa-ending-art';
+      art.src = endingVisualUrl(opts.summary.endingType);
+      art.alt = opts.summary.endingType;
+      art.decoding = 'async';
       const title = doc.createElement('h1');
       title.textContent = opts.summary.endingType === 'true'
         ? t('ending.trueTitle')
         : t('ending.normalTitle');
+      hero.append(art, title);
 
       const buildTitle = doc.createElement('h3');
       buildTitle.textContent = t('ending.buildSummary');
 
       const stats = doc.createElement('div');
       stats.className = 'sa-ending-stats';
-      stats.textContent = `${opts.summary.mech.toUpperCase()} · ${opts.summary.coreId} · Risk ${opts.summary.risk} · ${Math.round(opts.summary.clearSec)}s · ${opts.summary.cardIds.length} cards · ${opts.summary.relicIds.length} relics`;
+      const mechName = MECHS[opts.summary.mech]?.name ?? opts.summary.mech;
+      const coreName = findCatalogCard(opts.summary.coreId)?.name ?? opts.summary.coreId;
+      stats.textContent = `${mechName} · ${coreName} · ${t('ending.riskLabel')} ${opts.summary.risk} · ${Math.round(opts.summary.clearSec)} ${t('ending.secUnit')} · ${opts.summary.cardIds.length} ${t('ending.cardsUnit')} · ${opts.summary.relicIds.length} ${t('ending.relicsUnit')}`;
+
+      const chips = doc.createElement('div');
+      chips.className = 'sa-ending-chips';
+      for (const cid of opts.summary.cardIds.slice(0, 8)) {
+        const c = findCatalogCard(cid) as CatalogRuleCardDef | undefined;
+        const chip = doc.createElement('span');
+        chip.className = 'sa-ending-chip';
+        chip.appendChild(createArchetypeBadge(doc, c?.archetype ?? 'core_archetype'));
+        const lbl = doc.createElement('span');
+        lbl.textContent = c?.name ?? cid;
+        chip.appendChild(lbl);
+        chips.appendChild(chip);
+      }
+      for (const rid of opts.summary.relicIds.slice(0, 6)) {
+        const r = RELIC_CATALOG.find((x) => x.id === rid);
+        const chip = doc.createElement('span');
+        chip.className = 'sa-ending-chip';
+        chip.appendChild(createRelicBadge(doc, rid, r?.rarity ?? 'common'));
+        const lbl = doc.createElement('span');
+        lbl.textContent = r?.name ?? rid;
+        chip.appendChild(lbl);
+        chips.appendChild(chip);
+      }
 
       const shareBtn = doc.createElement('button');
       shareBtn.type = 'button';
@@ -78,7 +113,7 @@ export function mountEndingScreen(opts: EndingScreenOptions): MountedScreenHandl
       homeBtn.textContent = t('ending.returnHome');
       homeBtn.addEventListener('click', opts.onReturnHome);
 
-      container.append(title, buildTitle, stats, shareBtn, credits, homeBtn);
+      container.append(hero, buildTitle, stats, chips, shareBtn, credits, homeBtn);
     },
     opts.doc,
   );

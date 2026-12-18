@@ -1,0 +1,25 @@
+appId: com.xuantie.steelarena
+productName: XUANTIE
+copyright: Copyright © 2026 XUANTIE Team
+directories:
+  output: release
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+  - steam/steam_appid.txt
+win:
+  target:
+    - portable
+    - dir
+  extraResources:
+    - from: steam/steam_appid.txt
+      to: steam_appid.txt
+linux:
+  target:
+    - tar.gz
+  category: Game
+  extraResources:
+    - from: steam/steam_appid.txt
+      to: steam_appid.txt
+asar: true

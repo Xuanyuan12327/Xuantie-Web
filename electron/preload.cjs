@@ -5,8 +5,12 @@ contextBridge.exposeInMainWorld('xuantieDesktop', {
   toggleFullscreen: () => ipcRenderer.invoke('desktop:toggleFullscreen'),
   setBorderless: (enabled) => ipcRenderer.invoke('desktop:setBorderless', enabled),
   setFpsCap: (fps) => ipcRenderer.invoke('desktop:setFpsCap', fps),
+  atomicSaveProfile: (json) => ipcRenderer.invoke('desktop:atomicSaveProfile', json),
+  readProfile: () => ipcRenderer.invoke('desktop:readProfile'),
   steam: {
     status: () => ipcRenderer.invoke('steam:status'),
+    showGamepadTextInput: (desc, existing) => ipcRenderer.invoke('steam:showGamepadTextInput', desc, existing),
+    isSteamRunningOnSteamDeck: () => ipcRenderer.invoke('steam:isSteamRunningOnSteamDeck'),
     cloudRead: (name) => ipcRenderer.invoke('steam:cloudRead', name),
     cloudWrite: (name, content) => ipcRenderer.invoke('steam:cloudWrite', name, content),
     cloudDelete: (name) => ipcRenderer.invoke('steam:cloudDelete', name),

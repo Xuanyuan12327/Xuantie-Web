@@ -6,10 +6,11 @@
  * - 16 个叙事抉择事件（EVENT_CATALOG，含正负博弈与诅咒分支）
  */
 import type { MechId } from '../config';
+import { getLocale, type Locale } from '../i18n';
 import { Rng } from '../sim/Rng';
 import type { RuleCardDef } from '../combat/rules/BuildRuleEngine';
-import type { RuleHook } from '../combat/rules/RuleEvents';
-import type { EffectSpec } from '../combat/rules/EffectPrimitives';
+import type { RuleHook, RuleTier } from '../combat/rules/RuleEvents';
+import { resolveTierValue, type EffectPrimitiveId, type EffectSpec } from '../combat/rules/EffectPrimitives';
 import {
   ACT1_EVENTS,
   ACT1_RELICS,
@@ -498,4 +499,115 @@ export function rollCatalogRewards(
     shuffled[j] = tmp;
   }
   return shuffled.slice(0, count);
+}
+
+export const ARCHETYPE_LABELS: Record<string, Record<Locale, string>> = {
+  blood_tempest: { zh: '血岚斩击', en: 'Blood Tempest', ja: '血嵐連撃' },
+  iai_parry: { zh: '居合弹反', en: 'Iai Parry', ja: '居合弾き' },
+  sky_reap: { zh: '凌空收割', en: 'Sky Reap', ja: '滞空斬撃' },
+  flux_overload: { zh: '高能过载', en: 'Flux Overload', ja: '高出力過負荷' },
+  rail_siege: { zh: '磁轨重炮', en: 'Rail Siege', ja: '磁軌砲撃' },
+  fortress_counter: { zh: '铁壁反制', en: 'Fortress Counter', ja: '鉄壁反撃' },
+  molten_bastion: { zh: '熔钢壁垒', en: 'Molten Bastion', ja: '熔鋼堡塁' },
+  afterimage_blitz: { zh: '残影闪击', en: 'Afterimage Blitz', ja: '残影強襲' },
+  blink_backstab: { zh: '瞬步背刺', en: 'Blink Backstab', ja: '瞬歩背撃' },
+  rail_mark: { zh: '猎隼印记', en: 'Hawk Mark', ja: '隼眼刻印' },
+  aerial_hawk: { zh: '制空鹰击', en: 'Aerial Hawk', ja: '制空鷹撃' },
+  furnace_overheat: { zh: '熔炉热循', en: 'Furnace Cycle', ja: '炉心熱循環' },
+  forge_slam: { zh: '千锤震击', en: 'Forge Slam', ja: '鍛鉄重撃' },
+  bleed_hunt: { zh: '嗜血狩猎', en: 'Bleed Hunt', ja: '出血狩猟' },
+  pack_pounce: { zh: '群狼突袭', en: 'Pack Pounce', ja: '群狼強襲' },
+  universal_sustain: { zh: '通用续航', en: 'Sustain', ja: '汎用継戦' },
+  universal_parry: { zh: '通用弹反', en: 'Parry', ja: '汎用弾き' },
+  universal_tempo: { zh: '通用机动', en: 'Tempo', ja: '汎用機動' },
+  universal_aerial: { zh: '通用空战', en: 'Aerial', ja: '汎用空戦' },
+  universal_status: { zh: '通用异常', en: 'Status', ja: '汎用状態' },
+  universal_burst: { zh: '通用爆发', en: 'Burst', ja: '汎用爆発' },
+  core_archetype: { zh: '核心战术', en: 'Core', ja: 'コア戦術' },
+};
+
+const HOOK_LABELS: Record<RuleHook, Record<Locale, string>> = {
+  onBasicHit: { zh: '普攻命中时', en: 'On Basic Hit', ja: '通常攻撃命中時' },
+  onSkillCast: { zh: '施放技能时', en: 'On Skill Cast', ja: 'スキル発動時' },
+  onSkillHit: { zh: '技能命中时', en: 'On Skill Hit', ja: 'スキル命中時' },
+  onProjectileHit: { zh: '弹道命中时', en: 'On Projectile Hit', ja: '弾丸命中時' },
+  onParry: { zh: '精准弹反时', en: 'On Perfect Parry', ja: 'ジャスト弾き時' },
+  onGuardBreak: { zh: '击破防御时', en: 'On Guard Break', ja: 'ガード破壊時' },
+  onStatusApply: { zh: '施加异常时', en: 'On Status Applied', ja: '状態異常付与時' },
+  onHeal: { zh: '受到治疗时', en: 'On Heal', ja: '回復時' },
+  onDash: { zh: '冲刺闪避时', en: 'On Dash', ja: 'ダッシュ時' },
+  onAirHit: { zh: '空中命中时', en: 'On Aerial Hit', ja: '空中命中時' },
+  onHoverTick: { zh: '悬浮巡航时', en: 'While Hovering', ja: 'ホバー中' },
+  onOverheat: { zh: '触发过热时', en: 'On Overheat', ja: 'オーバーヒート時' },
+  onTakeDamage: { zh: '受到伤害时', en: 'On Taking Damage', ja: '被弾時' },
+  onEnemyDown: { zh: '击倒敌人时', en: 'On Enemy Down', ja: '敵ダウン時' },
+  onWaveCleared: { zh: '清场胜利时', en: 'On Wave Cleared', ja: 'ウェーブ突破時' },
+  onKill: { zh: '击杀敌人时', en: 'On Kill', ja: '敵撃破時' },
+  onCooldownQuery: { zh: '技能冷却结算', en: 'Cooldown Cycle', ja: 'クールタイム短縮' },
+  onMoveModifier: { zh: '高速移动时', en: 'While Moving', ja: '移動強化中' },
+};
+
+function fmtNum(n: number): string {
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10);
+}
+
+function fmtPct(n: number): string {
+  return `${Math.round(n * 100)}%`;
+}
+
+function describeEffect(spec: EffectSpec, tier: RuleTier, loc: Locale): string {
+  const v = resolveTierValue(spec, tier);
+  const p = spec.param ?? 0;
+  const slotLabel = (s: number) => (s < 0 ? (loc === 'zh' ? '全技能' : loc === 'en' ? 'All Skills' : '全スキル') : `Q/E/R[${s + 1}]`);
+  const map: Record<EffectPrimitiveId, () => string> = {
+    spawnShockwave: () => loc === 'zh' ? `释放半径 ${fmtNum(p || 3)}m、${fmtNum(v)} 伤害震荡波` : loc === 'en' ? `Unleash ${fmtNum(v)} DMG shockwave (${fmtNum(p || 3)}m)` : `半径${fmtNum(p || 3)}mに${fmtNum(v)}ダメージ衝撃波`,
+    refundSkillCd: () => loc === 'zh' ? `返还${slotLabel(p)}冷却 ${fmtNum(v)}s` : loc === 'en' ? `Refund ${slotLabel(p)} CD by ${fmtNum(v)}s` : `${slotLabel(p)}のCTを${fmtNum(v)}秒短縮`,
+    applyStack: () => loc === 'zh' ? `叠加 ${fmtNum(v)} 层印记（上限 ${p || 5}）` : loc === 'en' ? `Gain ${fmtNum(v)} stacks (max ${p || 5})` : `印記+${fmtNum(v)}（最大${p || 5}）`,
+    detonateStacks: () => loc === 'zh' ? `引爆全部印记，每层造成 ${fmtNum(v)} 范围伤害` : loc === 'en' ? `Detonate stacks for ${fmtNum(v)} AoE DMG each` : `印記を起爆し1層につき${fmtNum(v)}範囲ダメージ`,
+    grantHoverThrust: () => loc === 'zh' ? `回复 ${fmtNum(v)} 点推进能量` : loc === 'en' ? `Restore ${fmtNum(v)} thruster fuel` : `推進エネルギー+${fmtNum(v)}`,
+    restoreHp: () => loc === 'zh' ? `回复 ${fmtNum(v)} 点生命` : loc === 'en' ? `Restore ${fmtNum(v)} HP` : `HPを${fmtNum(v)}回復`,
+    grantShield: () => loc === 'zh' ? `获得 ${fmtNum(v)} 点护盾（持续 ${fmtNum(p || 3)}s）` : loc === 'en' ? `Gain ${fmtNum(v)} shield (${fmtNum(p || 3)}s)` : `シールド+${fmtNum(v)}（${fmtNum(p || 3)}秒）`,
+    addOverdrive: () => loc === 'zh' ? `超频槽 +${fmtNum(v)}` : loc === 'en' ? `Overdrive +${fmtNum(v)}` : `オーバードライブ+${fmtNum(v)}`,
+    restoreEnergy: () => loc === 'zh' ? `回复 ${fmtNum(v)} 点能量` : loc === 'en' ? `Restore ${fmtNum(v)} energy` : `ENを${fmtNum(v)}回復`,
+    bonusDamage: () => loc === 'zh' ? `附加 ${fmtNum(v)} 点额外伤害` : loc === 'en' ? `Deal +${fmtNum(v)} bonus DMG` : `追加ダメージ+${fmtNum(v)}`,
+    damageMultiplier: () => loc === 'zh' ? `伤害提升 +${fmtPct(v)}` : loc === 'en' ? `+${fmtPct(v)} damage` : `ダメージ+${fmtPct(v)}`,
+    lifesteal: () => loc === 'zh' ? `附带 ${fmtPct(v)} 伤害吸血` : loc === 'en' ? `${fmtPct(v)} lifesteal` : `与ダメージの${fmtPct(v)}吸収`,
+    applySlow: () => loc === 'zh' ? `使目标减速 ${fmtPct(v)}（${fmtNum(p || 2)}s）` : loc === 'en' ? `Slow target by ${fmtPct(v)} (${fmtNum(p || 2)}s)` : `${fmtNum(p || 2)}秒間スロー${fmtPct(v)}`,
+    applyBurn: () => loc === 'zh' ? `施加灼烧 ${fmtNum(v)}/s（${fmtNum(p || 2.5)}s）` : loc === 'en' ? `Burn for ${fmtNum(v)}/s (${fmtNum(p || 2.5)}s)` : `燃焼付与 ${fmtNum(v)}/秒（${fmtNum(p || 2.5)}秒）`,
+    applyVulnerable: () => loc === 'zh' ? `施加易伤 +${fmtPct(v)}（${fmtNum(p || 2.5)}s）` : loc === 'en' ? `Apply +${fmtPct(v)} Vulnerable (${fmtNum(p || 2.5)}s)` : `脆弱+${fmtPct(v)}（${fmtNum(p || 2.5)}秒）`,
+    resetDashCd: () => loc === 'zh' ? `立即刷新冲刺冷却` : loc === 'en' ? `Reset dash cooldown` : `ダッシュCT即時解消`,
+    extendBuff: () => loc === 'zh' ? `延长增益状态 ${fmtNum(v)}s` : loc === 'en' ? `Extend active buff by ${fmtNum(v)}s` : `強化効果時間+${fmtNum(v)}秒`,
+    spawnDelayedSlash: () => loc === 'zh' ? `留下 ${fmtNum(v)} 伤害残影延迟斩` : loc === 'en' ? `Trigger ${fmtNum(v)} DMG delayed slash` : `${fmtNum(v)}ダメージの遅延残影斬`,
+    extraProjectile: () => loc === 'zh' ? `额外发射 ${fmtNum(Math.round(v))} 枚弹药` : loc === 'en' ? `+${fmtNum(Math.round(v))} extra projectile` : `弾数+${fmtNum(Math.round(v))}`,
+    chainLightning: () => loc === 'zh' ? `触发 ${fmtNum(v)} 伤害链式跳电（${p || 2} 次）` : loc === 'en' ? `Chain lightning ${fmtNum(v)} DMG (${p || 2}x)` : `${fmtNum(v)}ダメージ連鎖電撃（${p || 2}回）`,
+    pullEnemies: () => loc === 'zh' ? `向落点牵引半径 ${fmtNum(p || 3.5)}m 内敌人` : loc === 'en' ? `Pull enemies within ${fmtNum(p || 3.5)}m` : `半径${fmtNum(p || 3.5)}mの敵を引き寄せ`,
+    knockbackPulse: () => loc === 'zh' ? `冲击击退范围敌人（强度 ${fmtNum(v)}）` : loc === 'en' ? `Knock back enemies (force ${fmtNum(v)})` : `範囲ノックバック（威力${fmtNum(v)}）`,
+    reduceIncomingDmg: () => loc === 'zh' ? `所受伤害降低 ${fmtPct(v)}` : loc === 'en' ? `Reduce incoming DMG by ${fmtPct(v)}` : `被ダメージ-${fmtPct(v)}`,
+    grantHaste: () => loc === 'zh' ? `获得高速机动（${fmtNum(v)}s）` : loc === 'en' ? `Gain Haste (${fmtNum(v)}s)` : `加速付与（${fmtNum(v)}秒）`,
+    coolHeat: () => loc === 'zh' ? `散热降温 ${fmtNum(v)} 点` : loc === 'en' ? `Dissipate ${fmtNum(v)} heat` : `熱量冷却-${fmtNum(v)}`,
+    reloadAmmo: () => loc === 'zh' ? `立即装填 ${fmtNum(Math.round(v))} 发弹药` : loc === 'en' ? `Reload ${fmtNum(Math.round(v))} ammo` : `弾薬+${fmtNum(Math.round(v))}`,
+    grantParryWindow: () => loc === 'zh' ? `弹反判定窗口 +${Math.round(v * 1000)}ms` : loc === 'en' ? `Parry window +${Math.round(v * 1000)}ms` : `弾き受付+${Math.round(v * 1000)}ms`,
+    convertOverflowHealToShield: () => loc === 'zh' ? `溢出治疗 ${fmtPct(v)} 转为护盾` : loc === 'en' ? `Convert ${fmtPct(v)} overheal to shield` : `過剰回復の${fmtPct(v)}をシールド化`,
+  };
+  return map[spec.id]();
+}
+
+export function getArchetypeLabel(archetype: string, loc: Locale = getLocale()): string {
+  return ARCHETYPE_LABELS[archetype]?.[loc] ?? archetype;
+}
+
+export function describeRuleCard(card: RuleCardDef, tier: RuleTier = 1, loc: Locale = getLocale()): string {
+  if (!card.triggers.length) return '';
+  const sep = loc === 'zh' ? '；' : loc === 'en' ? '; ' : '・';
+  return card.triggers
+    .map((tr) => {
+      const hookTxt = HOOK_LABELS[tr.hook]?.[loc] ?? tr.hook;
+      const fxTxt = tr.effects.map((e) => describeEffect(e, tier, loc)).join(loc === 'en' ? ' + ' : '，');
+      return `【${hookTxt}】${fxTxt}`;
+    })
+    .join(sep);
+}
+
+export function findCatalogCard(id: string): CatalogRuleCardDef | RuleCardDef | undefined {
+  return RULE_CARDS.find((c) => c.id === id) ?? RULE_CORES.find((c) => c.id === id);
 }

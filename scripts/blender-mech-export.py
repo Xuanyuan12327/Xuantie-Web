@@ -37,6 +37,7 @@ import sys
 import bmesh
 import bpy
 from mathutils import Matrix, Quaternion, Vector
+from mathutils.bvhtree import BVHTree
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 DEFAULT_SRC = os.path.abspath(os.path.join(ROOT, '..', '..', 'mech-redesign', 'blend'))
@@ -543,6 +544,120 @@ def bake_into_group(obj, group):
     obj.scale = (1.0, 1.0, 1.0)
 
 
+ENERGY_SLOTS = {'energy_core', 'energy_core_hot'}
+
+
+def bake_uv_and_vertex_ao(buckets, scale):
+    """Project clean box UVs (TEXCOORD_0) and bake inter-part BVHTree AO into vertex color (COLOR_0)."""
+    bpy.context.view_layer.update()
+
+    # Build combined world-space BVH from all solid armor/joint meshes (skip emissive energy cores)
+    all_verts = []
+    all_polys = []
+    objs = []
+    for gid, glist in buckets.items():
+        for o in glist:
+            if o.type != 'MESH' or not o.data:
+                continue
+            objs.append(o)
+            slots = {m.name for m in o.data.materials if m}
+            if slots and slots.issubset(ENERGY_SLOTS):
+                continue
+            me = o.data
+            mw = o.matrix_world
+            base = len(all_verts)
+            for v in me.vertices:
+                all_verts.append(mw @ v.co)
+            for p in me.polygons:
+                vs = p.vertices
+                if len(vs) == 3:
+                    all_polys.append((base + vs[0], base + vs[1], base + vs[2]))
+                elif len(vs) > 3:
+                    for k in range(1, len(vs) - 1):
+                        all_polys.append((base + vs[0], base + vs[k], base + vs[k + 1]))
+
+    bvh = BVHTree.FromPolygons(all_verts, all_polys) if all_polys else None
+
+    # 16 stratified Fibonacci hemisphere directions in local tangent space (+Z = normal)
+    rays = []
+    golden = math.pi * (3.0 - math.sqrt(5.0))
+    n_rays = 16
+    for i in range(n_rays):
+        z = (i + 0.5) / n_rays  # cosine weighted elevation (0.03..0.97)
+        r = math.sqrt(max(0.0, 1.0 - z * z))
+        phi = i * golden
+        rays.append((r * math.cos(phi), r * math.sin(phi), z))
+
+    max_dist = max(0.32, 0.55 * scale)
+    bias = 0.008 * max(0.5, scale)
+    uv_scale = 0.7
+
+    for o in objs:
+        me = o.data
+        if not me.vertices or not me.polygons:
+            continue
+        mw = o.matrix_world
+        rot = mw.to_3x3().normalized()
+        slots = {m.name for m in me.materials if m}
+        is_energy = bool(slots) and slots.issubset(ENERGY_SLOTS)
+
+        # Ensure box-projected UVMap exists
+        while me.uv_layers:
+            me.uv_layers.remove(me.uv_layers[0])
+        uv_layer = me.uv_layers.new(name='UVMap')
+        verts = me.vertices
+        for poly in me.polygons:
+            n = poly.normal
+            ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+            for li in poly.loop_indices:
+                co = verts[me.loops[li].vertex_index].co
+                if az >= ax and az >= ay:
+                    u, v = co.x, co.y
+                elif ax >= ay:
+                    u, v = co.y, co.z
+                else:
+                    u, v = co.x, co.z
+                uv_layer.data[li].uv = (u * uv_scale, v * uv_scale)
+
+        # Clear old color attributes and create active COLOR_0 byte color attribute
+        while me.color_attributes:
+            me.color_attributes.remove(me.color_attributes[0])
+        col_attr = me.color_attributes.new(name='Col', type='BYTE_COLOR', domain='CORNER')
+        me.color_attributes.active_color_index = 0
+        me.color_attributes.render_color_index = 0
+
+        if is_energy or bvh is None:
+            v_ao = [1.0] * len(verts)
+        else:
+            v_ao = [1.0] * len(verts)
+            for vi, v in enumerate(verts):
+                wpos = mw @ v.co
+                wnrm = (rot @ v.normal).normalized()
+                if wnrm.length_squared < 1e-6:
+                    wnrm = Vector((0.0, 0.0, 1.0))
+                up = Vector((1.0, 0.0, 0.0)) if abs(wnrm.z) > 0.9 else Vector((0.0, 0.0, 1.0))
+                tx = up.cross(wnrm).normalized()
+                ty = wnrm.cross(tx)
+                orig = wpos + wnrm * bias
+                occ_sum = 0.0
+                for rx, ry, rz in rays:
+                    rdir = tx * rx + ty * ry + wnrm * rz
+                    loc, _, _, dist = bvh.ray_cast(orig, rdir, max_dist)
+                    if loc is not None and dist is not None:
+                        falloff = 1.0 - (dist / max_dist)
+                        occ_sum += falloff * rz
+                # Normalize and clamp to crisp but non-murky [0.54 .. 1.0]
+                ao = 1.0 - min(0.46, (occ_sum / (n_rays * 0.42)) * 0.46)
+                v_ao[vi] = max(0.54, min(1.0, ao))
+
+        col_data = col_attr.data
+        loops = me.loops
+        for li in range(len(loops)):
+            ao = v_ao[loops[li].vertex_index]
+            col_data[li].color = (ao, ao, ao, 1.0)
+        me.update()
+
+
 # ----------------------------------------------------------------------------
 # mount / flame computation (Blender coords, pre-scale -> game offsets)
 # ----------------------------------------------------------------------------
@@ -792,6 +907,9 @@ def export_mech(mech, src_dir, out_dir):
                 v.co.z *= sz
             me.update()
 
+    # --- bake UVs (TEXCOORD_0) + inter-part BVHTree vertex color AO (COLOR_0) ---
+    bake_uv_and_vertex_ao(buckets, s)
+
     # --- mount empties (children of their joint / shield group) ---
     for name, joint, local in mounts:
         parent = empties.get(f'D:shield') if joint == 'Shield' else empties[f'J:{joint}']
@@ -824,9 +942,12 @@ def export_mech(mech, src_dir, out_dir):
         export_animations=False,
         export_cameras=False,
         export_lights=False,
-        export_texcoords=False,
+        export_texcoords=True,
         export_normals=True,
         export_tangents=False,
+        export_vertex_color='ACTIVE',
+        export_all_vertex_colors=True,
+        export_active_vertex_color_when_no_material=True,
         export_materials='EXPORT',
         export_extras=True,
         export_skins=False,

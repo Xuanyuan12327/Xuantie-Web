@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import type { MapId, MechId } from '../config';
-import type { Battle } from '../battle';
+import type { Battle, Fighter } from '../battle';
 import type { RuleCardDef } from '../combat/rules/BuildRuleEngine';
 import { meta } from '../meta/Store';
 import { audio } from '../audio';
@@ -17,7 +17,9 @@ import { mountCardRewardScreen } from '../ui/pve/CardRewardScreen';
 import { mountIntermissionScreen } from '../ui/pve/IntermissionScreen';
 import { mountBossHud, type BossHudState } from '../ui/hud/BossHud';
 import { mountEndingScreen } from '../ui/pve/EndingScreen';
+import { mountBuildInspectModal } from '../ui/pve/BuildInspectModal';
 import { mountBossDialogueOverlay } from '../ui/narrative/BossDialogueOverlay';
+import type { ColorblindPreset } from './boss/BossTelegraph';
 import { applyMechSkinPreset } from '../art/mechs/SkinPresets';
 import type { MinionKind } from '../art/mechs/builders/Minions';
 import type { DemoGate } from '../platform/DemoConfig';
@@ -50,6 +52,13 @@ import {
   type CatalogRuleCardDef,
 } from './BuildCatalog';
 import { computeHeatRisk, type HeatPactSummary } from './HeatPact';
+import {
+  clearActiveRunSnapshot,
+  hasActiveRunSnapshot,
+  loadActiveRunSnapshot,
+  RUN_SNAPSHOT_SCHEMA,
+  saveActiveRunSnapshot,
+} from './RunSnapshot';
 import {
   BossRushRunner,
   buildLeaderboardSubmission,
@@ -91,6 +100,7 @@ export interface CampaignHostBridge {
   toast(msg: string): void;
   onReturnToTitle(): void;
   onProfileChanged(): void;
+  onBossPhaseCutscene?: (boss: Fighter, phase: number, callout: string) => void;
 }
 
 const ACT_MAP_ID: Record<number, MapId> = {
@@ -107,6 +117,22 @@ const ACT_MAIN_BOSS: Record<number, BossId> = {
   4: 'taixu_colossus',
 };
 
+const BOSS_BGM_TRACK: Partial<Record<BossId, string>> = {
+  zhenyue_remnant: 'boss_zhenyue',
+  yuantong_deep: 'boss_yuantong',
+  lingshu_phantom: 'boss_lingshu',
+  taixu_colossus: 'boss_taixu',
+  primordial_xuantie: 'boss_primordial',
+};
+
+const PHASE_CALLOUTS: Partial<Record<BossId, string>> = {
+  zhenyue_remnant: '拔刀式展开 · 断刃余烬激化!',
+  yuantong_deep: '深潜核压解放 · 渊流狂涌!',
+  lingshu_phantom: '双相镜像分裂 · 零枢协议启动!',
+  taixu_colossus: '星穹熔炉二阶过载 · 灰烬领域!',
+  primordial_xuantie: '浑仪真机觉醒 · 万械归宗!',
+};
+
 const ALL_MINION_KINDS: readonly MinionKind[] = ['drone', 'turret', 'trooper', 'shield_heavy', 'caster'];
 
 export class CampaignController {
@@ -115,7 +141,7 @@ export class CampaignController {
   mech: MechId = 'blade';
   seed = 20260401;
   core: RuleCardDef = RULE_CORES[0];
-  equippedSkinId = 'skin_blade_obsidian';
+  equippedSkinId = '';
 
   selectedHeatIds: string[] = [];
   heat: HeatPactSummary = computeHeatRisk([]);
@@ -130,6 +156,7 @@ export class CampaignController {
   rewardChoices: CatalogRuleCardDef[] = [];
   shopCards: CatalogRuleCardDef[] = [];
   shopRelic: CatalogRelicDef | null = null;
+  shopRelics: CatalogRelicDef[] = [];
 
   bossRush: BossRushRunner | null = null;
   dailyRunner: DailySeedRunner | null = null;
@@ -143,10 +170,13 @@ export class CampaignController {
   private encounterHitsTaken = 0;
   private lastPlayerHp = 0;
   private encounterSettled = false;
+  private pendingWave2: MinionKind[] | null = null;
+  colorblindPreset: ColorblindPreset = 'standard';
 
   private activeOverlay: MountedScreenHandle | null = null;
   private bossHudHandle: MountedScreenHandle | null = null;
   private dialogueHandle: MountedScreenHandle | null = null;
+  private buildInspectHandle: MountedScreenHandle | null = null;
 
   constructor(
     private readonly host: CampaignHostBridge,
@@ -162,6 +192,11 @@ export class CampaignController {
     return this.phase === 'combat';
   }
 
+  setColorblindPreset(preset: ColorblindPreset): void {
+    this.colorblindPreset = preset;
+    this.activeBossHandle?.brain.setColorblindPreset(preset);
+  }
+
   hasBlockingOverlay(): boolean {
     return (
       this.phase === 'heat_pact' ||
@@ -170,8 +205,35 @@ export class CampaignController {
       this.phase === 'reward' ||
       this.phase === 'intermission' ||
       this.phase === 'ending' ||
-      this.dialogueHandle !== null
+      this.dialogueHandle !== null ||
+      this.buildInspectHandle !== null
     );
+  }
+
+  isBuildInspectOpen(): boolean {
+    return this.buildInspectHandle !== null;
+  }
+
+  toggleBuildInspect(): void {
+    if (this.buildInspectHandle) {
+      this.buildInspectHandle.unmount();
+      this.buildInspectHandle = null;
+      if (this.phase === 'combat' && this.dialogueHandle === null) {
+        this.host.setBattlePaused(false);
+      }
+      audio.play('uiClick');
+      return;
+    }
+    if (!this.isInRun() || this.dialogueHandle !== null) return;
+    if (this.phase === 'combat') this.host.setBattlePaused(true);
+    audio.play('uiClick');
+    this.buildInspectHandle = mountBuildInspectModal({
+      core: this.core,
+      player: this.economy.players[0],
+      selectedHeatIds: this.selectedHeatIds,
+      riskLevel: this.heat.riskLevel,
+      onClose: () => this.toggleBuildInspect(),
+    });
   }
 
   isFinaleActive(): boolean {
@@ -185,14 +247,89 @@ export class CampaignController {
     this.bossHudHandle = null;
     this.dialogueHandle?.unmount();
     this.dialogueHandle = null;
+    this.buildInspectHandle?.unmount();
+    this.buildInspectHandle = null;
   }
 
   abortToIdle(): void {
     this.clearScreens();
+    if (this.stepCount === 0) clearActiveRunSnapshot();
     this.phase = 'idle';
     this.activeBossHandle = null;
     this.affixCoord = null;
     this.activeBossId = null;
+    this.pendingWave2 = null;
+    audio.setBgmTrack('hangar', 'calm');
+  }
+
+  canResumeSavedRun(): boolean {
+    return hasActiveRunSnapshot();
+  }
+
+  private persistSnapshot(): void {
+    if (this.stepCount <= 0 || (this.playMode !== 'campaign' && this.playMode !== 'daily')) return;
+    saveActiveRunSnapshot({
+      schema: RUN_SNAPSHOT_SCHEMA,
+      savedAt: Date.now(),
+      playMode: this.playMode,
+      mech: this.mech,
+      coreId: this.core.id,
+      seed: this.seed,
+      selectedHeatIds: [...this.selectedHeatIds],
+      graph: JSON.parse(JSON.stringify(this.graph)) as RunMapGraph,
+      economy: JSON.parse(JSON.stringify(this.economy)) as RunEconomyState,
+      hpRatio: this.hpRatio,
+      totalParries: this.totalParries,
+      stepCount: this.stepCount,
+      elapsedSec: Math.max(0, Math.round((Date.now() - this.runStartMs) / 1000)),
+      seenBossDialogues: Array.from(this.seenBossDialogues),
+    });
+  }
+
+  resumeSavedRun(): boolean {
+    const snap = loadActiveRunSnapshot();
+    if (!snap) return false;
+    this.clearScreens();
+    this.playMode = snap.playMode;
+    this.mech = snap.mech;
+    this.core = RULE_CORES.find((c) => c.id === snap.coreId) ?? RULE_CORES[0];
+    this.seed = snap.seed;
+    this.selectedHeatIds = [...snap.selectedHeatIds];
+    this.heat = computeHeatRisk(this.selectedHeatIds);
+    this.graph = snap.graph;
+    this.economy = snap.economy;
+    this.hpRatio = snap.hpRatio;
+    this.totalParries = snap.totalParries;
+    this.stepCount = snap.stepCount;
+    this.runStartMs = Date.now() - snap.elapsedSec * 1000;
+    this.seenBossDialogues = new Set(snap.seenBossDialogues);
+    this.activeNode = null;
+    this.activeEvent = null;
+    this.activeBossId = null;
+    this.activeBossHandle = null;
+    this.affixCoord = null;
+    this.bossRush = null;
+    this.dailyRunner = this.playMode === 'daily' ? new DailySeedRunner() : null;
+    const actGraph = this.graph.acts[this.graph.currentAct - 1];
+    const curNode = actGraph?.nodes.find((n) => n.id === this.graph.currentNodeId);
+    if (curNode?.kind === 'boss' && curNode.cleared) {
+      this.openIntermission(false);
+    } else {
+      this.openRunMap();
+    }
+    this.host.onProfileChanged();
+    return true;
+  }
+
+  private grantUnownedRelic(offset = 0): CatalogRelicDef | null {
+    const p0 = this.economy.players[0];
+    const pool = RELIC_CATALOG.filter((r) => !p0.relics.includes(r.id));
+    if (pool.length === 0) return null;
+    const rel = pool[Math.abs(offset) % pool.length];
+    p0.relics.push(rel.id);
+    meta.recordCodexEntry('relic', rel.id);
+    this.host.toast(`${rel.name} · ${rel.desc}`);
+    return rel;
   }
 
   startCampaignFlow(
@@ -205,6 +342,7 @@ export class CampaignController {
       this.host.toast('试玩版仅开放 赤刃 / 雷炮 / 铁壁');
       return;
     }
+    clearActiveRunSnapshot();
     this.clearScreens();
     this.playMode = mode;
     this.mech = mech;
@@ -276,10 +414,14 @@ export class CampaignController {
   private openRunMap(): void {
     this.clearScreens();
     this.phase = 'map';
+    audio.setBgmIntensity('calm');
+    this.persistSnapshot();
     this.activeOverlay = mountRunMapScreen({
       graph: this.graph,
       shards: this.economy.players[0].shards,
       hpRatio: this.hpRatio,
+      cardCount: this.economy.players[0].cards.length,
+      onInspectBuild: () => this.toggleBuildInspect(),
       onSelectNode: (nodeId) => this.handleNodePick(nodeId),
     });
   }
@@ -298,12 +440,10 @@ export class CampaignController {
     }
 
     if (node.kind === 'supply') {
-      const p0 = this.economy.players[0];
       awardShards(this.economy, 0, 65, 1);
       if (!this.heat.selectedIds.includes('hp_no_supply')) {
         this.hpRatio = Math.min(1, this.hpRatio + 0.25);
       }
-      void p0;
       this.openCardReward();
       return;
     }
@@ -314,22 +454,43 @@ export class CampaignController {
       return;
     }
 
+    if (node.kind === 'treasure') {
+      this.grantUnownedRelic(this.seed + this.stepCount);
+      awardShards(this.economy, 0, 45, 0);
+      this.openCardReward();
+      return;
+    }
+
+    if (node.kind === 'forge') {
+      const upgradeable = this.economy.players[0].cards.find((c) => c.tier < 3);
+      if (upgradeable) {
+        upgradeable.tier = (upgradeable.tier + 1) as 1 | 2 | 3;
+        this.host.toast(`熔炉重锻 · 卡牌升阶至 Mk.${upgradeable.tier}`);
+      } else {
+        awardShards(this.economy, 0, 95, 0);
+        this.host.toast('熔炉重锻 · +95 星骸碎片');
+      }
+      this.openCardReward();
+      return;
+    }
+
     if (node.kind === 'intermission') {
       this.openIntermission(false);
       return;
     }
 
-    // Combat / Elite / Boss -> launch real 3D player battle!
+    // Combat / Elite / Challenge / Hidden Elite / Boss -> launch real 3D player battle!
     const act = this.graph.currentAct;
     const mapId = ACT_MAP_ID[act] ?? 'dojo';
     let bossId: BossId | null = null;
     if (node.kind === 'boss') {
       bossId = act === 4 && this.heat.hiddenFinaleUnlocked ? 'primordial_xuantie' : ACT_MAIN_BOSS[act];
-    } else if (node.kind === 'elite') {
+    } else if (node.kind === 'elite' || node.kind === 'hidden_elite') {
       bossId = CORRUPTED_ELITE_POOL[(this.seed + act + this.stepCount) % CORRUPTED_ELITE_POOL.length];
     }
     this.activeBossId = bossId;
     this.phase = 'combat';
+    this.persistSnapshot();
     this.clearScreens();
     this.host.launchCampaignBattle({
       mapId,
@@ -375,8 +536,21 @@ export class CampaignController {
     if (armorLv > 0) p1.hp = Math.min(p1.maxHp, p1.hp + armorLv * 15);
     this.lastPlayerHp = p1.hp;
 
-    // Equip BuildRuleEngine core + picked rule cards + relics onto real player fighter!
+    // Equip BuildRuleEngine core + picked rule cards + relics + posture_focus talent onto real player fighter!
     battle.rules.equip(p1.idx, this.core, 1);
+    const postureFocusLv = meta.p.armory.talents.posture_focus ?? 0;
+    if (postureFocusLv > 0) {
+      const val = postureFocusLv * 12;
+      battle.rules.equip(p1.idx, {
+        id: 'talent_posture_focus',
+        name: '破韧聚能',
+        mech: 'any',
+        triggers: [
+          { hook: 'onParry', effects: [{ id: 'grantShield', value: val, param: 3.5 }, { id: 'restoreEnergy', value: val }] },
+          { hook: 'onGuardBreak', effects: [{ id: 'grantShield', value: val, param: 3.5 }, { id: 'restoreEnergy', value: val }] },
+        ],
+      }, 1);
+    }
     for (const owned of this.economy.players[0].cards) {
       const def = RULE_CARDS.find((c) => c.id === owned.id);
       if (def) battle.rules.equip(p1.idx, def, owned.tier);
@@ -386,24 +560,32 @@ export class CampaignController {
       if (relic) battle.rules.equip(p1.idx, relic.card, 1);
     }
 
-    // Apply equipped visual skin preset onto player rig
-    applyMechSkinPreset(p1.rig.group as unknown as THREE.Object3D, this.equippedSkinId);
+    // Apply equipped visual skin preset onto player rig (factory default when empty)
+    if (this.equippedSkinId) {
+      applyMechSkinPreset(p1.rig.group as unknown as THREE.Object3D, this.equippedSkinId);
+    }
 
     const nodeKind = this.activeNode?.kind ?? (this.bossRush ? 'boss' : 'combat');
     this.activeBossHandle = null;
     this.affixCoord = null;
+    this.pendingWave2 = null;
 
-    if (this.activeBossId && (nodeKind === 'boss' || nodeKind === 'elite' || this.bossRush)) {
+    if (this.activeBossId && (nodeKind === 'boss' || nodeKind === 'elite' || nodeKind === 'hidden_elite' || this.bossRush)) {
+      const hpExtra = nodeKind === 'hidden_elite' ? 1.15 : 1.0;
       this.activeBossHandle = spawnCampaignBoss(battle, this.activeBossId, this.heat.riskLevel, {
-        hpScale: this.heat.hpMul,
+        hpScale: this.heat.hpMul * hpExtra,
         postureScale: this.heat.postureMul,
       });
+      this.activeBossHandle.brain.setColorblindPreset(this.colorblindPreset);
       if (nodeKind === 'boss') {
         spawnAct1MinionWave(battle, ['drone']);
-      } else if (this.heat.twinElites) {
+      } else if (nodeKind === 'hidden_elite' || this.heat.twinElites) {
         spawnAct1MinionWave(battle, ['shield_heavy', 'caster']);
       }
-      audio.setBgmTrack(this.activeBossId === 'primordial_xuantie' ? 'boss_primordial' : 'boss_zhenyue');
+      const bossTrack = BOSS_BGM_TRACK[this.activeBossId] ?? 'boss_zhenyue';
+      const lines = BOSS_DIALOGUES[this.activeBossId];
+      const showDialogue = !!(lines && lines.length > 0 && !this.bossRush && !this.seenBossDialogues.has(this.activeBossId));
+      audio.setBgmTrack(bossTrack, showDialogue ? 'calm' : 'combat');
       audio.playVoiceCue('boss_entrance');
 
       this.lastBossHudState = {
@@ -421,8 +603,7 @@ export class CampaignController {
       // Pre-fight boss dialogue bubble with auto-skip for seen bosses.
       // Never mount the overlay when the boss was already seen this session: the overlay's
       // synchronous onComplete would otherwise leave a stale non-null handle that blocks combat forever.
-      const lines = BOSS_DIALOGUES[this.activeBossId];
-      if (lines && lines.length > 0 && !this.bossRush && !this.seenBossDialogues.has(this.activeBossId)) {
+      if (showDialogue && lines) {
         this.host.setBattlePaused(true);
         this.dialogueHandle = mountBossDialogueOverlay({
           bossId: this.activeBossId,
@@ -433,6 +614,7 @@ export class CampaignController {
             this.dialogueHandle?.unmount();
             this.dialogueHandle = null;
             this.host.setBattlePaused(false);
+            audio.setBgmIntensity('combat');
           },
         });
       }
@@ -447,6 +629,16 @@ export class CampaignController {
         ALL_MINION_KINDS[(offset + 1) % ALL_MINION_KINDS.length],
         ALL_MINION_KINDS[(offset + 2) % ALL_MINION_KINDS.length],
       ];
+      this.pendingWave2 = nodeKind === 'challenge'
+        ? [
+            ALL_MINION_KINDS[(offset + 3) % ALL_MINION_KINDS.length],
+            ALL_MINION_KINDS[(offset + 1) % ALL_MINION_KINDS.length],
+            'shield_heavy',
+          ]
+        : [
+            ALL_MINION_KINDS[(offset + 3) % ALL_MINION_KINDS.length],
+            ALL_MINION_KINDS[(offset + 4) % ALL_MINION_KINDS.length],
+          ];
       const wave = spawnAct1MinionWave(battle, pack);
       const coord = new MinionAffixCoordinator();
       wave.actors.forEach((m, i) => {
@@ -455,7 +647,7 @@ export class CampaignController {
         else coord.register(m.idx, ['blink_support', 'death_detonate']);
       });
       this.affixCoord = coord;
-      audio.setBgmTrack(`act${this.graph.currentAct}_${ACT_MAP_ID[this.graph.currentAct] ?? 'dojo'}`);
+      audio.setBgmTrack(`act${this.graph.currentAct}_${ACT_MAP_ID[this.graph.currentAct] ?? 'dojo'}`, 'combat');
     }
   }
 
@@ -485,7 +677,11 @@ export class CampaignController {
       }
 
       if (out.phaseChangedTo && out.phaseChangedTo >= 2) {
-        this.host.toast(`${this.activeBossHandle.brain.def.name} · Phase ${out.phaseChangedTo}!`);
+        const callout = PHASE_CALLOUTS[this.activeBossHandle.brain.def.id] ?? `Phase ${out.phaseChangedTo}`;
+        this.host.toast(`${this.activeBossHandle.brain.def.name} · ${callout}`);
+        this.host.onBossPhaseCutscene?.(this.activeBossHandle.boss, out.phaseChangedTo, callout);
+        audio.setBgmIntensity('boss_p2');
+        audio.playVoiceCue('overdrive_burst');
       }
 
       this.lastBossHudState = {
@@ -508,11 +704,26 @@ export class CampaignController {
     if (!p1.alive) {
       this.encounterSettled = true;
       this.hpRatio = 0;
+      clearActiveRunSnapshot();
       this.bossHudHandle?.unmount();
       this.bossHudHandle = null;
       this.host.toast('机体失能 · 本局试炼结束');
       this.abortToIdle();
       this.host.onReturnToTitle();
+      return;
+    }
+
+    if (this.pendingWave2 && battle.enemiesOf(p1).length <= 1) {
+      const wave2Kinds = this.pendingWave2;
+      this.pendingWave2 = null;
+      const wave2 = spawnAct1MinionWave(battle, wave2Kinds);
+      const coord = this.affixCoord ?? new MinionAffixCoordinator();
+      wave2.actors.forEach((m, i) => {
+        coord.register(m.idx, i === 0 ? ['suppressing_focus'] : ['blink_support', 'death_detonate']);
+      });
+      this.affixCoord = coord;
+      this.host.toast('敌方增援抵达!');
+      audio.play('teleport');
       return;
     }
 
@@ -560,11 +771,20 @@ export class CampaignController {
     }
 
     const kind = this.activeNode?.kind ?? 'combat';
-    const rewardShards = kind === 'boss' ? 140 : kind === 'elite' ? 95 : 65;
-    awardShards(this.economy, 0, rewardShards, kind === 'boss' ? 2 : kind === 'elite' ? 1 : 0);
+    const rewardShards =
+      kind === 'boss' ? 140
+        : kind === 'hidden_elite' ? 130
+          : kind === 'challenge' ? 110
+            : kind === 'elite' ? 95
+              : 65;
+    awardShards(this.economy, 0, rewardShards, kind === 'boss' ? 2 : kind === 'elite' || kind === 'hidden_elite' ? 1 : 0);
+    if (kind === 'elite' || kind === 'challenge' || kind === 'hidden_elite') {
+      this.grantUnownedRelic(this.seed + this.stepCount);
+    }
     trackAnalytic('pve_wave', { act: this.graph.currentAct, kind });
 
     if (kind === 'boss') {
+      audio.playVoiceCue('act_clear');
       if (this.graph.currentAct === 1) void this.steam.unlockAchievement('ACH_ACT1_CLEAR');
       const isFinalClear =
         this.activeBossId === 'primordial_xuantie' ||
@@ -590,6 +810,7 @@ export class CampaignController {
     if (!this.activeEvent) { this.openRunMap(); return; }
     this.clearScreens();
     this.phase = 'event';
+    audio.setBgmIntensity('calm');
     this.activeOverlay = mountEventChoiceScreen({
       event: this.activeEvent,
       onChoose: (idx) => {
@@ -625,6 +846,8 @@ export class CampaignController {
   private openCardReward(): void {
     this.clearScreens();
     this.phase = 'reward';
+    audio.setBgmIntensity('calm');
+    this.persistSnapshot();
     const ownedIds = this.economy.players[0].cards.map((c) => c.id);
     this.rewardChoices = rollCatalogRewards(this.mech, ownedIds, this.seed, this.stepCount, 3);
     this.activeOverlay = mountCardRewardScreen({
@@ -648,18 +871,31 @@ export class CampaignController {
   private refreshShopStock(): void {
     const p0 = this.economy.players[0];
     this.shopCards = rollCatalogRewards(this.mech, p0.cards.map((c) => c.id), this.seed, this.stepCount + p0.rerollCount, 3);
-    this.shopRelic = RELIC_CATALOG.find((r) => !p0.relics.includes(r.id)) ?? null;
+    const avail = RELIC_CATALOG.filter((r) => !p0.relics.includes(r.id));
+    this.shopRelics = [];
+    if (avail.length > 0) {
+      const start = Math.abs(this.seed + this.stepCount + p0.rerollCount) % avail.length;
+      const take = Math.min(2, avail.length);
+      for (let i = 0; i < take; i++) {
+        this.shopRelics.push(avail[(start + i) % avail.length]);
+      }
+    }
+    this.shopRelic = this.shopRelics[0] ?? null;
   }
 
   private openIntermission(endIntoFinaleAfterReady: boolean): void {
     this.clearScreens();
     this.phase = 'intermission';
+    audio.setBgmIntensity('calm');
+    this.persistSnapshot();
     this.refreshShopStock();
     this.activeOverlay = mountIntermissionScreen({
       act: this.graph.currentAct,
       player: this.economy.players[0],
       shopCards: this.shopCards,
       shopRelic: this.shopRelic,
+      shopRelics: this.shopRelics,
+      onInspectBuild: () => this.toggleBuildInspect(),
       onRepair: () => {
         if (shopRepair(this.economy, 0).ok) {
           this.hpRatio = Math.min(1, this.hpRatio + this.heat.intermissionHealRatio);
@@ -719,6 +955,8 @@ export class CampaignController {
   private openEnding(endingType: 'normal' | 'true'): void {
     this.clearScreens();
     this.phase = 'ending';
+    clearActiveRunSnapshot();
+    audio.setBgmTrack('ending_dawn', 'calm');
     meta.recordCodexEntry('ending', endingType);
     if (endingType === 'true') {
       void this.steam.unlockAchievement('ACH_TRUE_FINALE');

@@ -1,20 +1,13 @@
 import './style.css';
 import './art/ui/pixel-theme.css';
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { MECHS, MAPS, DIFFS, MECH_ORDER, MAP_ORDER, type MechId, type MapId, type Difficulty } from './config';
+import type { ArenaLayoutVariant } from './arena';
 import { Battle, type BattleHooks, type BattleMode, type BattleResult, type ImpactEvent, type RoundInfo, type RoundStartInfo } from './battle';
-import { InputManager, emptyInput, type InputState } from './input';
+import { detectGamepadFamily, InputManager, emptyInput, type GamepadLike, type InputDeviceMode, type InputState } from './input';
 import { audio } from './audio';
 import { UI, type AppSettings, type Quality, type ResultRow } from './ui';
-import { BattleCameraRig } from './camera/BattleCameraRig';
-import { FirstPersonController } from './camera/FirstPersonController';
-import { ThirdPersonActionController } from './camera/ThirdPersonActionController';
 import { BODY_CENTER, MECH_MOBILITY } from './physics/VerticalMovement';
 import { NetSession, type NetRole, SIGNALS, signalLabel } from './net';
 import {
@@ -42,21 +35,21 @@ import { computeResultGrade } from './ui/resultGrade';
 import type { ShareCardData } from './meta/ShareCard';
 import type { CustomMapData } from './editor/CustomMap';
 import type { ReplayData } from './meta/Replays';
-import { artDirector, setArtQuality } from './art/ArtDirector';
-import { ImpactDirector, ImpactShader } from './art/impact/ImpactDirector';
+import { artDirector } from './art/ArtDirector';
+import { ImpactDirector } from './art/impact/ImpactDirector';
 import { HitSparkFx } from './art/impact/HitSparkFx';
 import { ImpactHud } from './ui/hud/ImpactHud';
-import { getBiomePost, type BiomePostConfig } from './art/post/GradePresets';
 import { applyBiomeLighting, fitShadowToBounds } from './art/lighting/BiomeLighting';
 import { createBiomeEnvTexture, BIOME_ENV_INTENSITY } from './art/lighting/BiomeEnv';
-import type { GradePreset } from './art/types';
 import { bootDone, bootFont, bootPaint, bootReveal } from './boot';
 import { CampaignController, type LaunchCampaignBattleSpec } from './pve/CampaignController';
 import { ensureUiRoot, mountDynamicScreen, type MountedScreenHandle } from './ui/core/MountRoot';
+import { GamepadNav } from './ui/core/GamepadNav';
 import { mountArmoryModal } from './ui/pve/ArmoryModal';
 import { mountTelemetryConsentModal } from './ui/pve/TelemetryConsentModal';
-import { createDemoGate } from './platform/DemoConfig';
-import { SteamworksClient, type DesktopSteamApi } from './platform/SteamworksClient';
+import { createPlatformServices } from './app/DesktopBridge';
+import { RenderPipeline } from './app/RenderPipeline';
+import { CameraModeManager } from './app/CameraModeManager';
 import { createBiomeSkyDome, type SkyDomeBuild } from './art/env/SkyDome';
 import { ALL_BOSS_DEFS } from './pve/boss/BossDefs';
 import { MECH_SKIN_PRESETS } from './art/mechs/SkinPresets';
@@ -87,164 +80,28 @@ pmrem.dispose();
 bootDone('renderer');
 await bootPaint();
 
-// ============================================================
-// Post-processing
-// ============================================================
-const GradeShader = {
-  uniforms: {
-    tDiffuse: { value: null as THREE.Texture | null },
-    uTime: { value: 0 },
-    uSat: { value: 1.07 },
-    uContrast: { value: 1.0 },
-    uShadow: { value: new THREE.Vector3(0.97, 0.985, 1.03) },
-    uHighlight: { value: new THREE.Vector3(1.03, 1.0, 0.97) },
-    uVig: { value: 0.34 },
-    uGrain: { value: 0.02 },
-    uScan: { value: 0.022 },
-    uAberr: { value: 0.0042 },
-  },
-  vertexShader: /* glsl */`
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse;
-    uniform float uTime;
-    uniform float uSat, uContrast, uVig, uGrain, uScan, uAberr;
-    uniform vec3 uShadow, uHighlight;
-    varying vec2 vUv;
-    void main() {
-      vec2 uv = vUv;
-      vec2 c = uv - 0.5;
-      float r2 = dot(c, c);
-      float edge = smoothstep(0.1, 0.46, r2);
-      vec2 off = c * edge * uAberr;
-      float cr = texture2D(tDiffuse, uv + off).r;
-      float cg = texture2D(tDiffuse, uv).g;
-      float cb = texture2D(tDiffuse, uv - off).b;
-      vec3 col = vec3(cr, cg, cb);
-      // per-biome grade: saturation, contrast, split toning (shadow/highlight tint)
-      float luma = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(luma), col, uSat);
-      col = (col - 0.5) * uContrast + 0.5;
-      col = mix(col, col * uShadow, (1.0 - smoothstep(0.0, 0.5, luma)) * 0.65);
-      col = mix(col, col * uHighlight, smoothstep(0.5, 1.0, luma) * 0.6);
-      float vig = smoothstep(1.02, 0.24, r2 * 1.85);
-      col *= mix(1.0, vig, uVig * 1.15);
-      // pixel scan layer + grain apply to the 3D canvas only (HUD is DOM, unaffected)
-      float scan = 0.5 + 0.5 * sin(gl_FragCoord.y * 1.5708);
-      col *= 1.0 - uScan * scan;
-      float g = fract(sin(dot(uv * vec2(12.9898, 78.233) + uTime * 0.7, vec2(1.0, 0.0))) * 43758.5453);
-      col += (g - 0.5) * uGrain;
-      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
-    }`,
-};
-
-// 标题页后处理：收紧 Bloom 阈值并降低曝光，只让能量槽/灯带轻微泛光，白甲与花簇不再过曝
-const MENU_GRADE: GradePreset = {
-  saturation: 1.07, contrast: 1.0,
-  shadowTint: [0.97, 0.985, 1.03], highlightTint: [1.02, 1.0, 0.98],
-  vignette: 0.34, grain: 0.02, scanline: 0.022, aberration: 0.0042,
-  bloomStrength: 0.26, bloomRadius: 0.42, bloomThreshold: 0.92, exposure: 0.96,
-};
-const MENU_POST: BiomePostConfig = {
-  exposure: 0.96,
-  bloom: { threshold: 0.92, strength: 0.26, radius: 0.42 },
-  grade: MENU_GRADE,
-};
-let curGrade: GradePreset = MENU_GRADE;
-let curPost: BiomePostConfig = MENU_POST;
-
-function refreshPostParams(): void {
-  if (bloomPass) {
-    bloomPass.strength = curPost.bloom.strength;
-    bloomPass.radius = curPost.bloom.radius;
-    bloomPass.threshold = curPost.bloom.threshold;
-  }
-  if (gradePass) {
-    const u = gradePass.uniforms;
-    u.uSat.value = curGrade.saturation;
-    u.uContrast.value = curGrade.contrast;
-    u.uShadow.value.set(curGrade.shadowTint[0], curGrade.shadowTint[1], curGrade.shadowTint[2]);
-    u.uHighlight.value.set(curGrade.highlightTint[0], curGrade.highlightTint[1], curGrade.highlightTint[2]);
-    u.uVig.value = curGrade.vignette;
-    u.uGrain.value = curGrade.grain;
-    u.uScan.value = curGrade.scanline;
-    u.uAberr.value = curGrade.aberration + aberrPulse;
-  }
-  renderer.toneMappingExposure = curPost.exposure;
-}
-
-function setBiomePost(mapId: MapId | null): void {
-  aberrPulse = 0;
-  curPost = mapId ? getBiomePost(mapId, quality) : MENU_POST;
-  curGrade = curPost.grade;
-  refreshPostParams();
-}
-
-let quality: Quality = 'high';
-let composer: EffectComposer | null = null;
-let renderPass: RenderPass | null = null;
-let bloomPass: UnrealBloomPass | null = null;
-let gradePass: ShaderPass | null = null;
-let impactPass: ShaderPass | null = null;
 const impactDir = new ImpactDirector();
 const hitSparks = new HitSparkFx();
 const impactHud = new ImpactHud();
 impactDir.setAspect(window.innerWidth / Math.max(1, window.innerHeight));
 let activeScene: THREE.Scene;
 let activeCamera: THREE.Camera;
-
-function qualityDpr(q: Quality): number {
-  const dpr = window.devicePixelRatio || 1;
-  return q === 'low' ? Math.min(dpr, 1) : q === 'mid' ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
-}
-
 let battleKey: THREE.DirectionalLight | null = null;
+const renderPipeline = new RenderPipeline(renderer, impactDir, {
+  onQualityApplied: (q) => {
+    menu?.setQuality(q);
+    battle?.setFxQuality(q);
+    hitSparks.setQuality(q);
+  },
+  getBattleKeyLight: () => battleKey,
+});
 
 function buildPost(q: Quality): void {
-  quality = q;
-  const dpr = qualityDpr(q);
-  renderer.setPixelRatio(dpr);
-  renderer.setSize(window.innerWidth, window.innerHeight, false);
-  renderer.shadowMap.enabled = q !== 'low';
-  setArtQuality(q);
-  menu?.setQuality(q);
-  battle?.setFxQuality(q);
-  hitSparks.setQuality(q);
+  renderPipeline.buildPost(q, activeScene, activeCamera);
+}
 
-  if (battleKey) {
-    const size = q === 'low' ? 512 : q === 'mid' ? 1024 : 2048;
-    if (battleKey.shadow.mapSize.x !== size) {
-      battleKey.shadow.mapSize.set(size, size);
-      if (battleKey.shadow.map) {
-        battleKey.shadow.map.dispose();
-        (battleKey.shadow as unknown as { map: THREE.WebGLRenderTarget | null }).map = null;
-      }
-    }
-    battleKey.castShadow = q !== 'low';
-  }
-
-  if (composer) { composer.dispose(); composer = null; }
-  renderPass = null; bloomPass = null; gradePass = null; impactPass = null;
-  if (q === 'low') { refreshPostParams(); return; }
-  const w = window.innerWidth, h = window.innerHeight;
-  composer = new EffectComposer(renderer);
-  composer.setPixelRatio(dpr);
-  composer.setSize(w, h);
-  renderPass = new RenderPass(activeScene ?? new THREE.Scene(), activeCamera ?? new THREE.PerspectiveCamera());
-  composer.addPass(renderPass);
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), q === 'high' ? 0.42 : 0.3, q === 'high' ? 0.5 : 0.45, 0.85);
-  composer.addPass(bloomPass);
-  gradePass = new ShaderPass(GradeShader);
-  composer.addPass(gradePass);
-  impactPass = new ShaderPass(ImpactShader);
-  impactPass.enabled = false;
-  composer.addPass(impactPass);
-  composer.addPass(new OutputPass());
-  refreshPostParams();
+function setBiomePost(mapId: MapId | null): void {
+  renderPipeline.setBiomePost(mapId);
 }
 
 // ============================================================
@@ -275,7 +132,27 @@ hitSparks.setCamera(camera);
 activeScene = menu.scene;
 activeCamera = menu.camera;
 await bootPaint();
-const camRig = new BattleCameraRig(camera);
+const input = new InputManager(canvas);
+const gamepadNav = new GamepadNav();
+let lastDeviceMode: InputDeviceMode = 'kbm';
+const camMgr = new CameraModeManager({
+  canvas,
+  scene,
+  camera,
+  input,
+  getQuality: () => renderPipeline.quality,
+  isBattleState: () => state === 'battle',
+  isPausedOrBattleState: () => state === 'battle' || state === 'paused',
+  canUseFirstPerson: () => !!battle && !!battleCfg && battleCfg.mode !== 'guest' && battleCfg.mode !== 'replay',
+  onPointerUnlockInBattle: () => {
+    if (!battleCfg || !battle || battle.frozen) return;
+    if (battleCfg.mode === 'single' || battleCfg.mode === 'pve' || battleCfg.mode === 'ugc' || battleCfg.mode === 'campaign') {
+      pauseBattle();
+    }
+  },
+  onToast: (msg) => ui.toast(msg),
+});
+const { camRig, fpCtrl, tpsCtrl } = camMgr;
 
 let battleLights: THREE.Object3D[] = [];
 const biomeEnvs = new Map<MapId, THREE.Texture>();
@@ -301,7 +178,7 @@ function disposeSkyDome(): void {
 function setupBattleEnv(mapId: MapId, finale = false): void {
   for (const l of battleLights) l.removeFromParent();
   battleLights = [];
-  const rig = applyBiomeLighting(scene, mapId, quality, getBiomeEnv(mapId), BIOME_ENV_INTENSITY[mapId] ?? 0.6);
+  const rig = applyBiomeLighting(scene, mapId, renderPipeline.quality, getBiomeEnv(mapId), BIOME_ENV_INTENSITY[mapId] ?? 0.6);
   battleKey = rig.key;
   battleLights = rig.lights;
   setBiomePost(mapId);
@@ -338,9 +215,12 @@ interface BattleCfg {
   guide?: boolean;
   p1Core?: CoreId;
   p2Core?: CoreId;
-  /** v3.0 campaign battles: Heat risk level + true finale flag (drives sky dome / announcer / HUD). */
+  /** v3.0 campaign battles: Heat risk level + true finale flag + modular arena variant/scaling. */
   campaignRisk?: number;
   campaignFinale?: boolean;
+  arenaVariant?: ArenaLayoutVariant;
+  bossArena?: boolean;
+  arenaHorizontalMul?: number;
 }
 let battleCfg: BattleCfg | null = null;
 let battle: Battle | null = null;
@@ -474,7 +354,7 @@ function prewarmBattleScene(): Promise<void> {
   // are dead weight and the first real frame still compiles everything synchronously.
   const prevTarget = renderer.getRenderTarget();
   try {
-    if (quality !== 'low' && composer) renderer.setRenderTarget(composer.renderTarget1);
+    if (renderPipeline.quality !== 'low' && renderPipeline.composer) renderer.setRenderTarget(renderPipeline.composer.renderTarget1);
     p = renderer.compileAsync(scene, camera);
   } catch {
     p = Promise.resolve();
@@ -487,7 +367,6 @@ function prewarmBattleScene(): Promise<void> {
 let countdown = 0;
 let lastAnn = 0;
 let clockTime = 0;
-let aberrPulse = 0;
 const empty = emptyInput();
 
 function p2TagFor(mode: BattleMode): string {
@@ -502,78 +381,17 @@ function p2TagFor(mode: BattleMode): string {
 // ============================================================
 // Input helpers
 // ============================================================
-const input = new InputManager(canvas);
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 
 // ============================================================
 // First-person combat controller (?fp=1, or press V during battle)
 // ============================================================
-const tpsCtrl = new ThirdPersonActionController({
-  canvas,
-  camera,
-  input,
-  isActive: () => tpsActive(),
-  isBattleState: () => state === 'battle',
-  onPointerUnlockInBattle: () => {
-    if (!battleCfg || !battle || battle.frozen) return;
-    if (battleCfg.mode === 'single' || battleCfg.mode === 'pve' || battleCfg.mode === 'ugc' || battleCfg.mode === 'campaign') {
-      pauseBattle();
-    }
-  },
-  onToast: (msg) => ui.toast(msg),
-});
-function tpsEligible(): boolean {
-  return tpsCtrl.enabled && !!battle && !!battleCfg && battleCfg.mode !== 'guest' && battleCfg.mode !== 'replay';
-}
-function tpsActive(): boolean {
-  return (state === 'battle' || state === 'paused') && tpsEligible();
-}
-function fpEligible(): boolean {
-  return fpCtrl.enabled && !!battle && !!battleCfg && battleCfg.mode !== 'guest' && battleCfg.mode !== 'replay';
-}
-function fpActive(): boolean {
-  return (state === 'battle' || state === 'paused') && fpEligible();
-}
+const tpsActive = (): boolean => camMgr.tpsActive();
+const fpActive = (): boolean => camMgr.fpActive();
 function cycleBattleCameraMode(): void {
-  if (!battle || !battleCfg) return;
-  const own = battle.fighters[0];
-  const foe = battle.primaryTargetOf(own) ?? battle.fighters[1];
-  if (tpsCtrl.enabled) {
-    tpsCtrl.enabled = false;
-    tpsCtrl.exitLock();
-    fpCtrl.enabled = true;
-    fpCtrl.faceTarget(own, foe);
-    fpCtrl.resetKicks();
-    fpCtrl.requestLock();
-    ui.toast('第一人称视角（FP）：V 切换俯视视角');
-  } else if (fpCtrl.enabled) {
-    fpCtrl.enabled = false;
-    fpCtrl.exitLock();
-    ui.toast('战术俯视视角（Arena）：V 切换越肩视角');
-  } else {
-    tpsCtrl.enabled = true;
-    tpsCtrl.faceTarget(own, foe);
-    tpsCtrl.requestLock();
-    ui.toast('越肩动作视角（TPS）：V 切换第一人称 / 俯视');
-  }
+  camMgr.cycleBattleCameraMode(battle, '第三人称视角：按 V 切换第一人称', '第一人称视角：按 V 切换第三人称');
 }
-const fpCtrl = new FirstPersonController({
-  canvas,
-  scene,
-  camera,
-  input,
-  getQuality: () => quality,
-  isActive: () => fpActive(),
-  isBattleState: () => state === 'battle',
-  onPointerUnlockInBattle: () => {
-    if (!battleCfg || !battle || battle.frozen) return;
-    if (battleCfg.mode === 'single' || battleCfg.mode === 'pve' || battleCfg.mode === 'ugc' || battleCfg.mode === 'campaign') {
-      pauseBattle();
-    }
-  },
-  onToast: (msg) => ui.toast(msg),
-});
 
 function buildFpInput(idx: number): InputState {
   const f = battle?.fighters[idx];
@@ -608,6 +426,11 @@ function buildMouseInput(idx: number): InputState {
   inp.dash = b.dash; inp.q = b.q; inp.e = b.e; inp.r = b.r;
   inp.jump = b.jump; inp.jumpHeld = b.jumpHeld; inp.down = b.down;
   inp.quickFall = b.quickFall; inp.interact = b.interact; inp.overdrive = b.overdrive; inp.lockTarget = b.lockTarget;
+  if (idx === 0 && gamepadNav.shouldSuppressCombatAction(performance.now())) {
+    inp.jump = false;
+    inp.jumpHeld = false;
+    inp.dash = false;
+  }
   const f = battle?.fighters[idx];
   if (!f) return inp;
   const foe = (idx === 0 ? battle?.primaryTargetOf(f) : undefined) ?? battle?.fighters[1 - idx];
@@ -652,32 +475,11 @@ function buildMouseInput(idx: number): InputState {
 // Battle camera
 // ============================================================
 function updateBattleCamera(dt: number): void {
-  if (!battle) return;
-  const own = battle.fighters[0];
-  const target = battle.primaryTargetOf(own) ?? battle.fighters[1];
-  if (fpActive()) {
-    camRig.trauma = fpCtrl.updateCamera(dt, clockTime, own, target, camRig.trauma);
-    return;
-  }
-  if (tpsActive()) {
-    camRig.trauma = tpsCtrl.updateCamera(
-      dt,
-      clockTime,
-      own,
-      target,
-      battle.arena.platforms,
-      camRig.trauma,
-    );
-    return;
-  }
-  camRig.update(dt, own, target, battle.arena.platforms);
+  camMgr.updateBattleCamera(dt, clockTime, battle);
 }
 
 function syncFpView(): void {
-  const own = battle?.fighters[0];
-  const target = own && battle ? (battle.primaryTargetOf(own) ?? battle.fighters[1]) : battle?.fighters[1];
-  fpCtrl.syncView(own, target);
-  if (battle) battle.fx.setFpCull(fpActive() ? camera.position : null);
+  camMgr.syncFpView(battle);
 }
 
 const projV = new THREE.Vector3();
@@ -993,16 +795,11 @@ const titleRoster = new TitleRosterController({
 // ============================================================
 // v3.0 Campaign / platform wiring (DemoGate · Steamworks · Armory · Title bar)
 // ============================================================
-const demoGate = createDemoGate(
-  import.meta.env.VITE_DEMO_BUILD === 'true' || new URLSearchParams(window.location.search).get('demo') === '1',
-);
-const desktopBridge = (window as unknown as { xuantieDesktop?: { steam?: DesktopSteamApi } }).xuantieDesktop;
-const steam = new SteamworksClient(desktopBridge?.steam);
-steam.attachStorageCloudMirror(storage);
+const { demoGate, steam, desktop } = createPlatformServices(storage);
 
 const SKIN_STORE_KEY = 'xuantie_skin_v1';
-let equippedSkinId = storage.readRaw(SKIN_STORE_KEY) || 'skin_blade_obsidian';
-if (!MECH_SKIN_PRESETS.some((p) => p.id === equippedSkinId)) equippedSkinId = 'skin_blade_obsidian';
+const rawSkinId = storage.readRaw(SKIN_STORE_KEY) || '';
+let equippedSkinId = MECH_SKIN_PRESETS.some((p) => p.id === rawSkinId) ? rawSkinId : '';
 
 function coreIdForSelCore(): string {
   return `core_${selCore}`;
@@ -1013,7 +810,14 @@ const campaign = new CampaignController({
   setBattlePaused: (paused) => { if (battle) battle.setPaused(paused); },
   toast: (msg) => ui.toast(msg),
   onReturnToTitle: () => goTitle(),
-  onProfileChanged: () => { menus.renderTitleProfile(); },
+  onProfileChanged: () => {
+    menus.renderTitleProfile();
+    void desktop?.atomicSaveProfile?.(JSON.stringify(meta.p));
+  },
+  onBossPhaseCutscene: (boss, _phase, callout) => {
+    camMgr.startBossCutscene(boss, 1.05);
+    impactHud.cutIn(1, boss.mech, boss.def.name, callout, 0xff3a2f, 0xffb84d);
+  },
 }, demoGate, steam);
 campaign.equippedSkinId = equippedSkinId;
 
@@ -1088,6 +892,17 @@ function ensureTitleBar(): void {
       btn.addEventListener('click', handler);
       return btn;
     };
+    if (campaign.canResumeSavedRun()) {
+      container.appendChild(
+        mk('resume', tr('titleBar.resume'), () => {
+          audio.play('uiClick');
+          if (!campaign.resumeSavedRun()) {
+            ui.toast('未找到可恢复的征程存档');
+            titleBarHandle?.rerender();
+          }
+        }),
+      );
+    }
     container.append(
       mk('campaign', tr('titleBar.campaign'), () => {
         audio.play('uiClick');
@@ -1117,20 +932,24 @@ function maybeMountTelemetryConsent(): void {
   });
 }
 
-// Preload the S16 core SFX samples on the first real user gesture (same gesture that unlocks AudioContext)
+// Preload all 41 SFX samples on the first real user gesture (same gesture that unlocks AudioContext)
 let coreSamplesPreloaded = false;
 function preloadAudioOnFirstGesture(): void {
   if (coreSamplesPreloaded) return;
   coreSamplesPreloaded = true;
-  void audio.preloadCoreSamples(publicUrl('art/audio/sfx'));
+  void audio.preloadAllSamples(publicUrl('art/audio/sfx'));
 }
 window.addEventListener('pointerdown', preloadAudioOnFirstGesture, { capture: true, once: true });
 window.addEventListener('keydown', preloadAudioOnFirstGesture, { capture: true, once: true });
 
-function applySettings(s: AppSettings): void {
+function applySettings(s: AppSettings, forceRebuild = false): void {
   audio.setVolumes(s.master, s.music, s.sfx);
   input.setKeymap(s.keymap);
   camRig.setRoll(s.camRot);
+  fpCtrl.setFov(s.fov);
+  fpCtrl.setSensScale(s.camSens);
+  fpCtrl.setInvertY(s.invertY);
+  campaign.setColorblindPreset(s.colorblindPreset);
   impactDir.allowFlash = s.flash;
   impactDir.allowMotion = s.shake;
   document.body.classList.toggle('cb-friendly', s.colorblind);
@@ -1144,7 +963,11 @@ function applySettings(s: AppSettings): void {
     battle.setInputBuffer(s.extendBuffer ? 0.45 : 0.3);
     battle.reduceSlowmo = !s.slowmo;
   }
-  if (s.quality !== quality) {
+  const scaleChanged = s.renderScale !== renderPipeline.renderScale;
+  renderPipeline.renderScale = s.renderScale;
+  renderPipeline.fpsCap = s.fpsCap;
+  void desktop?.setFpsCap?.(s.fpsCap);
+  if (forceRebuild || s.quality !== renderPipeline.quality || scaleChanged) {
     buildPost(s.quality);
     if (battleCfg) {
       setupBattleEnv(battleCfg.mapId, battleCfg.mode === 'campaign' && !!(battleCfg.campaignFinale || campaign.isFinaleActive()));
@@ -1418,6 +1241,9 @@ function goTitle(): void {
   menus.closePveRisk();
   menus.closePveUpgrade();
   destroyBattle();
+  impactDir.reset();
+  impactHud.update(0, 0, true);
+  impactHud.setVisible(false);
   setBiomePost(null);
   state = 'title';
   ui.showScreen('title');
@@ -1428,7 +1254,9 @@ function goTitle(): void {
   ui.setVignetteLow(false);
   menu.setSelected(-1);
   titleRoster.refresh();
+  titleBarHandle?.rerender();
   audio.startAmbient('menu');
+  audio.setBgmTrack('hangar', 'calm');
   menus.renderTitleProfile();
   menus.showOnboardCard(!meta.p.tutorial);
 }
@@ -1438,6 +1266,9 @@ function openSubScreen(name: 'records' | 'career' | 'editor'): void {
   pendingUgc = null;
   replayClean = false;
   destroyBattle();
+  impactDir.reset();
+  impactHud.update(0, 0, true);
+  impactHud.setVisible(false);
   setBiomePost(null);
   state = name;
   ui.showModal(null);
@@ -1722,7 +1553,7 @@ const hooks: BattleHooks = {
   sound: (n) => audio.play(n as Parameters<typeof audio.play>[0]),
   shake: (m) => {
     if (!ui.getSettings().shake) return;
-    if (m >= 0.45) aberrPulse = Math.min(0.012, Math.max(aberrPulse, (m - 0.3) * 0.016));
+    renderPipeline.pulseAberration(m);
     camRig.addShake(m);
     if (m >= 0.2) camRig.recoil(Math.min(1, m * 2.2), 0.16);
   },
@@ -1845,6 +1676,7 @@ const replayHooks: BattleHooks = {
 function destroyBattle(): void {
   prewarmSeq++;
   pendingEnterBattle = false;
+  camMgr.clearCutscene();
   fpCtrl.exitLock();
   tpsCtrl.exitLock();
   fpCtrl.disposeViewmodel();
@@ -1871,6 +1703,7 @@ function destroyBattle(): void {
   impactDir.reset();
   hitSparks.reset();
   impactHud.setVisible(false);
+  disposeSkyDome();
   if (battle) {
     artDirector.detachEnvironment();
     battle.dispose();
@@ -1878,10 +1711,13 @@ function destroyBattle(): void {
   }
 }
 
+const ARENA_VARIANTS: readonly ArenaLayoutVariant[] = ['atrium', 'highways', 'pillars'];
+
 /** v3.0 Campaign: launch a real-player 3D battle for the encounter picked on the run map / boss rush. */
 function startCampaignBattle(spec: LaunchCampaignBattleSpec): void {
   const bossId = campaign.activeBossId;
   const foeMech: MechId = bossId ? ALL_BOSS_DEFS[bossId].baseMech : 'tank';
+  const isBossNode = !!bossId && (campaign.activeNode?.kind === 'boss' || !!campaign.bossRush);
   startBattle({
     p1: spec.mech,
     p2: foeMech,
@@ -1895,6 +1731,9 @@ function startCampaignBattle(spec: LaunchCampaignBattleSpec): void {
     p2Core: pickAiCore(foeMech),
     campaignRisk: spec.risk,
     campaignFinale: spec.isFinale,
+    arenaVariant: ARENA_VARIANTS[Math.abs(spec.seed) % ARENA_VARIANTS.length],
+    bossArena: isBossNode,
+    arenaHorizontalMul: 1.55,
   });
 }
 
@@ -1969,6 +1808,10 @@ function startBattle(cfg: BattleCfg): void {
       battle!.frozen = false;
       ui.showHud(true);
       audio.startAmbient(cfg.mapId);
+      audio.setBgmTrack(
+        cfg.mapId === 'dojo' ? 'act1_dojo' : cfg.mapId === 'deepsea' ? 'act2_deepsea' : cfg.mapId === 'cyber' ? 'act3_cyber' : 'act4_lava',
+        'combat',
+      );
       const pi = battle!.getPveInfo();
       const rk = PVE_RISKS.find(x => x.lv === (pi?.risk ?? 0)) ?? PVE_RISKS[0];
       ui.announcer('破阵试炼', 'round', `${pi?.waveDef?.title ?? '第 1 波'} · ${rk.name}试炼`, ROUND_INTRO_HOLD);
@@ -1986,6 +1829,10 @@ function startBattle(cfg: BattleCfg): void {
     state = 'vs';
     vsT = 1.6;
     audio.startAmbient(cfg.mapId);
+    audio.setBgmTrack(
+      cfg.mapId === 'dojo' ? 'act1_dojo' : cfg.mapId === 'deepsea' ? 'act2_deepsea' : cfg.mapId === 'cyber' ? 'act3_cyber' : 'act4_lava',
+      'combat',
+    );
     ui.showVs(cfg.p1, cfg.p2, cfg.mapId, tag, cfg.bestOf);
   };
 
@@ -2016,13 +1863,16 @@ function startBattle(cfg: BattleCfg): void {
       hpMul: cfg.hpMul,
       p1Core: cfg.p1Core,
       p2Core: cfg.p2Core,
+      arenaVariant: cfg.arenaVariant,
+      bossArena: cfg.bossArena,
+      arenaHorizontalMul: cfg.arenaHorizontalMul,
       net: {
         sendInput: (inp) => net?.sendInput(inp),
         sendSnapshot: (snap) => net?.sendSnapshot(snap),
       },
     });
     battle.frozen = true;
-    battle.setFxQuality(quality);
+    battle.setFxQuality(renderPipeline.quality);
     // v3.0 Campaign: equip rule core/cards/relics, carry HP over, apply skin preset and spawn
     // the encounter's minion pack or campaign boss on the freshly built arena (before warm-up draw).
     if (cfg.mode === 'campaign') campaign.onBattleCreated(battle);
@@ -2464,6 +2314,9 @@ function onReplayBarAction(action: 'play' | 'restart' | 'speed' | 'clean' | 'sho
 function exitReplay(): void {
   replayClean = false;
   destroyBattle();
+  impactDir.reset();
+  impactHud.update(0, 0, true);
+  impactHud.setVisible(false);
   setBiomePost(null);
   state = 'records';
   ui.showModal(null);
@@ -2677,6 +2530,8 @@ function updateHud(): void {
     p1Broken: a.guardBreakT > 0, p2Broken: b.guardBreakT > 0,
     ownOd: own.od, ownOdT: own.odT, ownOdUsed: own.odUsed, ownBroken: own.guardBreakT > 0,
     p1Ammo: own.ammo, p1MaxAmmo: own.maxAmmo, p1Overheat: own.overheatT, p1OverheatMax: own.overheatMax, p1FuryT: own.furyT,
+    campaignMode: battleCfg.mode === 'campaign',
+    hideTimer: battleCfg.mode === 'campaign',
   });
   ui.setVignetteLow(own.alive && own.hp / own.maxHp < 0.3);
   if (battleCfg.mode !== 'replay') {
@@ -2727,6 +2582,41 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+function handleBackAction(): void {
+  if (state === 'vs') { skipVs(); return; }
+  if (state === 'paused') { resumeBattle(); return; }
+  if (telemetryHandle) return; // privacy consent requires an explicit choice
+  if (armoryHandle) { closeArmoryModal(); return; }
+  if (campaign.isBuildInspectOpen()) { campaign.toggleBuildInspect(); return; }
+  if (campaign.hasBlockingOverlay()) {
+    // Esc/B only backs out of pre-battle staging overlays (Heat Pact / first map before any fight);
+    // mid-run overlays must be resolved through their own buttons (or abandon from the pause menu).
+    if (campaign.phase === 'heat_pact' || (campaign.phase === 'map' && state === 'title')) {
+      audio.play('uiClick');
+      goTitle();
+    }
+    return;
+  }
+  if (closeTopModal()) return;
+  if (state === 'battle') {
+    if (battleCfg?.mode === 'replay') {
+      if (replayClean) {
+        replayClean = false;
+        document.body.classList.remove('replay-clean');
+        updateReplayBar();
+        ui.toast('已退出净画面模式');
+      } else exitReplay();
+      return;
+    }
+    if (battleCfg?.mode === 'training') { goTitle(); return; }
+    pauseBattle();
+    return;
+  }
+  if (state === 'records' || state === 'career' || state === 'editor') { audio.play('uiClick'); goTitle(); return; }
+  if (state === 'select') { selectBack(); return; }
+  if (state === 'map') { mapBack(); return; }
+}
+
 window.addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement | null;
   if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable)) return;
@@ -2744,37 +2634,19 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'Escape') {
-    if (state === 'vs') { skipVs(); return; }
-    if (state === 'paused') { resumeBattle(); return; }
-    if (telemetryHandle) return; // privacy consent requires an explicit choice
-    if (armoryHandle) { closeArmoryModal(); return; }
-    if (campaign.hasBlockingOverlay()) {
-      // Esc only backs out of pre-battle staging overlays (Heat Pact / first map before any fight);
-      // mid-run overlays must be resolved through their own buttons (or abandon from the pause menu).
-      if (campaign.phase === 'heat_pact' || (campaign.phase === 'map' && state === 'title')) {
-        audio.play('uiClick');
-        goTitle();
-      }
-      return;
-    }
-    if (closeTopModal()) return;
-    if (state === 'battle') {
-      if (battleCfg?.mode === 'replay') {
-        if (replayClean) {
-          replayClean = false;
-          document.body.classList.remove('replay-clean');
-          updateReplayBar();
-          ui.toast('已退出净画面模式');
-        } else exitReplay();
-        return;
-      }
-      if (battleCfg?.mode === 'training') { goTitle(); return; }
-      pauseBattle();
-      return;
-    }
-    if (state === 'records' || state === 'career' || state === 'editor') { audio.play('uiClick'); goTitle(); return; }
-    if (state === 'select') { selectBack(); return; }
-    if (state === 'map') { mapBack(); return; }
+    handleBackAction();
+    return;
+  }
+  if (
+    e.code === 'KeyB' &&
+    campaign.isInRun() &&
+    !menus.anyOpen() &&
+    !ui.anyModalOpen() &&
+    !armoryHandle &&
+    !telemetryHandle &&
+    (state === 'battle' || campaign.phase === 'map' || campaign.phase === 'intermission')
+  ) {
+    campaign.toggleBuildInspect();
     return;
   }
   if (menus.anyOpen() || ui.anyModalOpen() || campaign.hasBlockingOverlay() || armoryHandle || telemetryHandle) return;
@@ -2859,11 +2731,7 @@ function onResize(): void {
   camRig.setAspect(w / h);
   impactDir.setAspect(w / h);
   menu.resize(w / h, w, h);
-  renderer.setSize(w, h, false);
-  if (composer) {
-    composer.setSize(w, h);
-    if (bloomPass) bloomPass.resolution.set(w, h);
-  }
+  renderPipeline.resize(w, h);
 }
 window.addEventListener('resize', onResize);
 
@@ -2871,40 +2739,13 @@ window.addEventListener('resize', onResize);
 // Render loop
 // ============================================================
 function renderActive(): void {
-  if (quality === 'low' || !composer || !renderPass) {
-    renderer.setRenderTarget(null);
-    renderer.render(activeScene, activeCamera);
-    return;
-  }
-  renderPass.scene = activeScene;
-  renderPass.camera = activeCamera;
-  if (gradePass) {
-    gradePass.uniforms.uTime.value = clockTime;
-    gradePass.uniforms.uAberr.value = curGrade.aberration + aberrPulse;
-  }
-  if (impactPass) {
-    const on = activeScene === scene && impactDir.active;
-    impactPass.enabled = on;
-    if (on) impactDir.apply(impactPass.uniforms as typeof ImpactShader.uniforms, renderer.domElement.width, renderer.domElement.height);
-  }
-  composer.render();
+  renderPipeline.renderActive(activeScene, activeCamera, scene, clockTime);
 }
 
 const initSettings = ui.getSettings();
-audio.setVolumes(initSettings.master, initSettings.music, initSettings.sfx);
-input.setKeymap(initSettings.keymap);
-camRig.setRoll(initSettings.camRot);
-impactDir.allowFlash = initSettings.flash;
-impactDir.allowMotion = initSettings.shake;
-document.body.classList.toggle('cb-friendly', initSettings.colorblind);
-document.body.classList.add(`dmg-${initSettings.dmgSize}`);
-document.body.classList.toggle('hud-no-dmg', !initSettings.showDmg);
-document.body.classList.toggle('hud-debug', initSettings.hudDebug);
-document.body.style.setProperty('--hud-scale', String(initSettings.hudScale));
-document.body.style.setProperty('--hud-alpha', String(initSettings.hudAlpha));
 activeScene = menu.scene;
 activeCamera = menu.camera;
-buildPost(initSettings.quality);
+applySettings(initSettings, true);
 goTitle();
 ensureTitleBar();
 maybeMountTelemetryConsent();
@@ -2958,7 +2799,7 @@ if (import.meta.env.DEV) {
         hooks: { sound: noop, shake: noop, damageNumber: noop, flash: noop },
         net: {},
       });
-      battle.setFxQuality(quality);
+      battle.setFxQuality(renderPipeline.quality);
       const bnd = battle.arena.bounds;
       camRig.setMap(bnd.type === 'circle' ? bnd.r : Math.max(bnd.hw, bnd.hd));
       refitBattleShadow();
@@ -2999,19 +2840,51 @@ storage.onError((f) => {
   storageToastAt = now;
   ui.toast(`存档写入失败（${f.op}）：可能已超出浏览器存储限制`);
 });
+function pollActiveGamepad(): GamepadLike | null {
+  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return null;
+  const pads = navigator.getGamepads();
+  for (let i = 0; i < (pads?.length ?? 0); i++) {
+    const p = pads[i];
+    if (p && p.connected) return p as unknown as GamepadLike;
+  }
+  return null;
+}
+
 let last = performance.now();
+let lastModalBlocking = false;
 function frame(now: number): void {
   requestAnimationFrame(frame);
+  if (!renderPipeline.shouldStepFrame(now)) return;
   perf.tick(now);
   focusTrap.sync();
   const modalBlocking = ui.anyModalOpen() || menus.anyOpen() || !!focusTrap.current
     || campaign.hasBlockingOverlay() || armoryHandle !== null || telemetryHandle !== null;
+  if (modalBlocking && !lastModalBlocking) {
+    impactDir.reset();
+    impactHud.update(0, 0, true);
+    impactHud.setVisible(false);
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+  }
+  lastModalBlocking = modalBlocking;
+  const activePad = pollActiveGamepad();
+  const uiNavOwned = state !== 'battle' || modalBlocking;
+  if (gamepadNav.poll(activePad, now, {
+    uiActive: uiNavOwned,
+    onBack: handleBackAction,
+    onToggleBuildInspect: () => campaign.toggleBuildInspect(),
+  })) {
+    const padDev = detectGamepadFamily(activePad?.id);
+    if (padDev !== 'kbm') input.deviceMode = padDev;
+  }
+  if (input.deviceMode !== lastDeviceMode) {
+    lastDeviceMode = input.deviceMode;
+    ui.hydrateKeyHints(lastDeviceMode);
+  }
   input.setCapture(state === 'battle' && !!battleCfg && battleCfg.mode !== 'replay' && !modalBlocking);
   const dt = Math.min(0.05, Math.max(0.0001, (now - last) / 1000));
   last = now;
   clockTime += dt;
-  if (aberrPulse > 0.00005) aberrPulse = Math.max(0, aberrPulse - dt * 0.03);
-  else aberrPulse = 0;
+  renderPipeline.decayAberration(dt);
   const camP = activeCamera as THREE.PerspectiveCamera;
   if (camP && camP.isPerspectiveCamera) {
     artDirector.setView(renderer.domElement.height, camP.fov);
@@ -3019,8 +2892,15 @@ function frame(now: number): void {
   artDirector.update(dt);
   impactDir.update(dt);
   hitSparks.update(dt);
-  impactHud.setVisible(state === 'battle' || state === 'result');
-  impactHud.update(impactDir.fallbackLines, impactDir.fallbackInk, quality === 'low' || !composer);
+  impactHud.setVisible((state === 'battle' && !modalBlocking) || state === 'result');
+  impactHud.update(impactDir.fallbackLines, impactDir.fallbackInk, renderPipeline.quality === 'low' || !renderPipeline.composer);
+  if (state === 'battle' && battle && !modalBlocking && !battle.frozen) {
+    impactHud.updateThreatArcs(
+      camMgr.collectThreatArcs(battle, campaign.activeBossHandle?.boss, campaign.lastBossHudState?.telegraphKind ?? null),
+    );
+  } else {
+    impactHud.updateThreatArcs([]);
+  }
 
   if (pendingEnterBattle) {
     menu.update(dt);

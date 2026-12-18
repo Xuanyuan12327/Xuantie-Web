@@ -31,6 +31,14 @@ describe('S26 & S27 Campaign Main Bosses, 7 Corrupted Elites & Risk 6 True Boss'
     for (const id of [...CAMPAIGN_BOSS_ORDER, ...CORRUPTED_ELITE_POOL]) {
       expect(ALL_BOSS_DEFS[id]).toBeDefined();
     }
+    for (const eliteId of CORRUPTED_ELITE_POOL) {
+      const moves = Object.values(ALL_BOSS_DEFS[eliteId].moves);
+      expect(moves.length).toBeGreaterThanOrEqual(3);
+      const kinds = new Set(moves.map((m) => m.kind));
+      expect(kinds.has('parryable')).toBe(true);
+      expect(kinds.has('unblockable')).toBe(true);
+      expect(kinds.has('zone')).toBe(true);
+    }
   });
 
   it('spawns all 4 Act bosses and triggers their biome-specific phase 2 arena events', () => {

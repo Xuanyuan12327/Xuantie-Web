@@ -1,4 +1,4 @@
-import { GamepadAdapter, type InputDeviceMode } from './input/GamepadAdapter';
+import { applyRadialDeadzone, GamepadAdapter, type InputDeviceMode } from './input/GamepadAdapter';
 export { GamepadAdapter, applyRadialDeadzone, detectGamepadFamily, STICK_DEADZONE, type InputDeviceMode, type GamepadLike, type GamepadSample } from './input/GamepadAdapter';
 
 export interface InputState {
@@ -213,6 +213,17 @@ export class InputManager {
     if (this.held('KeyD')) x += 1;
     if (this.held('KeyW')) z -= 1;
     if (this.held('KeyS')) z += 1;
+    if (x === 0 && z === 0 && typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
+      const active = Array.from(navigator.getGamepads() ?? []).find((p) => p && p.connected);
+      if (active) {
+        const ls = applyRadialDeadzone(active.axes[0] ?? 0, active.axes[1] ?? 0);
+        if (Math.abs(ls.x) > 0 || Math.abs(ls.y) > 0) {
+          x = ls.x;
+          z = ls.y;
+          this.deviceMode = this.gamepad.lastDevice !== 'kbm' ? this.gamepad.lastDevice : 'xbox';
+        }
+      }
+    }
     const l = Math.hypot(x, z);
     if (l > 1) { x /= l; z /= l; }
     return { x, z };

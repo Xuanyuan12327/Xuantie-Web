@@ -9,6 +9,7 @@ import {
 } from '../src/combat/rules/BuildRuleEngine';
 import { EFFECT_PRIMITIVES, resolveTierValue } from '../src/combat/rules/EffectPrimitives';
 import { RULE_HOOKS } from '../src/combat/rules/RuleEvents';
+import { describeRuleCard, getArchetypeLabel, RULE_CARDS, RULE_CORES } from '../src/pve/BuildCatalog';
 
 describe('S08 BuildRuleEngine & EffectPrimitives', () => {
   it('defines all 18 canonical rule hooks and 28 effect primitives', () => {
@@ -90,5 +91,24 @@ describe('S08 BuildRuleEngine & EffectPrimitives', () => {
 
     expect(run(4242)).toBe(run(4242));
     expect(run(4242)).not.toBe(run(987654321));
+  });
+
+  it('produces localized non-empty descriptions and archetype labels for all 170 cards + 8 cores', () => {
+    expect(RULE_CARDS).toHaveLength(170);
+    expect(RULE_CORES).toHaveLength(8);
+    for (const card of [...RULE_CARDS, ...RULE_CORES]) {
+      for (const loc of ['zh', 'en', 'ja'] as const) {
+        const desc = describeRuleCard(card, 1, loc);
+        expect(desc.length).toBeGreaterThan(5);
+        expect(desc).not.toMatch(/onBasicHit|spawnShockwave|refundSkillCd|core_archetype/);
+      }
+      if ('archetype' in card) {
+        for (const loc of ['zh', 'en', 'ja'] as const) {
+          const label = getArchetypeLabel(card.archetype, loc);
+          expect(label.length).toBeGreaterThan(1);
+          expect(label).not.toBe(card.archetype);
+        }
+      }
+    }
   });
 });

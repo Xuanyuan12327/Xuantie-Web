@@ -4,6 +4,7 @@
 import { t } from '../../i18n';
 import { computeHeatRisk, HEAT_PACT_MODIFIERS } from '../../pve/HeatPact';
 import { mountDynamicScreen, type MountedScreenHandle } from '../core/MountRoot';
+import { createHeatBadge } from './UiBadges';
 
 export interface HeatPactModalOptions {
   selectedIds: string[];
@@ -38,10 +39,15 @@ export function mountHeatPactModal(opts: HeatPactModalOptions): MountedScreenHan
       for (const mod of HEAT_PACT_MODIFIERS) {
         const btn = doc.createElement('button');
         btn.type = 'button';
+        btn.className = 'sa-heat-item';
         btn.dataset.modId = mod.id;
+        btn.dataset.category = mod.category;
         const active = opts.selectedIds.includes(mod.id);
         btn.dataset.active = String(active);
-        btn.textContent = `${t(mod.titleKey)} (+${mod.heatValue})`;
+        btn.appendChild(createHeatBadge(doc, mod.category, mod.heatValue));
+        const txt = doc.createElement('span');
+        txt.textContent = t(mod.titleKey);
+        btn.appendChild(txt);
         btn.addEventListener('click', () => opts.onToggle(mod.id));
         list.appendChild(btn);
       }

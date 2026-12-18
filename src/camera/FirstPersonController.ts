@@ -145,6 +145,9 @@ export class FirstPersonController {
   yaw = 0;
   pitch = 0;
   sens = FP_SENS_DEFAULT;
+  private sensScale = 1.0;
+  private baseFov = FP_FOV;
+  private invertY = false;
 
   private readonly deps: FirstPersonDeps;
   private vm: FpViewmodel | null = null;
@@ -278,8 +281,8 @@ export class FirstPersonController {
     // Pointer-lock mouse look
     window.addEventListener('mousemove', (e) => {
       if (!this.deps.isActive() || document.pointerLockElement !== this.deps.canvas) return;
-      const dx = e.movementX * this.sens;
-      const dy = e.movementY * this.sens;
+      const dx = e.movementX * this.sens * this.sensScale;
+      const dy = e.movementY * this.sens * this.sensScale * (this.invertY ? -1 : 1);
       this.yaw = wrapAngle(this.yaw - dx);
       this.pitch = Math.max(-FP_PITCH_LIMIT, Math.min(FP_PITCH_LIMIT, this.pitch - dy));
       // Weapon inertia sway follows mouse velocity
@@ -306,6 +309,18 @@ export class FirstPersonController {
       if (raw) return clampFpSens(Number(raw));
     } catch { /* ignore */ }
     return FP_SENS_DEFAULT;
+  }
+
+  setFov(fovDeg: number): void {
+    this.baseFov = THREE.MathUtils.clamp(Number.isFinite(fovDeg) ? fovDeg : FP_FOV, 60, 95);
+  }
+
+  setSensScale(scale: number): void {
+    this.sensScale = THREE.MathUtils.clamp(Number.isFinite(scale) ? scale : 1, 0.4, 2.5);
+  }
+
+  setInvertY(on: boolean): void {
+    this.invertY = Boolean(on);
   }
 
   private saveSens(): void {
@@ -755,7 +770,7 @@ export class FirstPersonController {
       cam.rotateX(Math.sin(clockTime * 27.1 + 4.2) * tr * 0.03);
     }
 
-    const fov = THREE.MathUtils.clamp(FP_FOV + this.kickFov + this.dashFov, 64, 96);
+    const fov = THREE.MathUtils.clamp(this.baseFov + this.kickFov + this.dashFov, 58, 102);
     if (Math.abs(cam.fov - fov) > 0.01) {
       cam.fov = fov;
       cam.updateProjectionMatrix();

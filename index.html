@@ -613,9 +613,9 @@
             <span class="tb-mark" data-ico="core" aria-hidden="true"></span>
             <span class="tb-name">玄铁<em>天枢重工</em></span>
           </div>
-          <div class="tb-season" aria-label="当前赛季">
-            <span class="tb-season-code">第一赛季</span>
-            <span class="tb-season-name">熔火觉醒</span>
+          <div class="tb-season hidden" aria-label="当前模式" aria-hidden="true">
+            <span class="tb-season-code">BUY-TO-PLAY</span>
+            <span class="tb-season-name">四幕动作肉鸽</span>
           </div>
           <div class="title-profile" id="title-profile"></div>
           <div class="tb-tools">
@@ -674,7 +674,7 @@
                 <span class="tq-ico" data-ico="records" aria-hidden="true"></span>
                 <span class="tq-label">战绩档案</span>
               </button>
-              <button type="button" class="t-quick" data-action="career">
+              <button type="button" class="t-quick hidden" data-action="career" aria-hidden="true">
                 <span class="tq-ico" data-ico="career" aria-hidden="true"></span>
                 <span class="tq-label">任务赛季</span>
               </button>
@@ -916,7 +916,18 @@
             <div class="set-row"><label>全屏</label>
               <div class="seg" id="set-fullscreen"><button data-v="1">开</button><button data-v="0">关</button></div>
             </div>
-            <div class="set-desc">画质影响阴影、后期与粒子密度；镜头旋转关闭后可避免部分玩家产生晕动感。</div>
+            <div class="set-row"><label>渲染缩放</label>
+              <div class="seg" id="set-rscale"><button data-v="0.65">0.65x</button><button data-v="0.85">0.85x</button><button data-v="1">1.0x</button></div>
+            </div>
+            <div class="set-row"><label>帧率上限</label>
+              <div class="seg" id="set-fpscap"><button data-v="30">30</button><button data-v="60">60</button><button data-v="120">120</button><button data-v="0">不限</button></div>
+            </div>
+            <div class="set-row"><label>视场角 FOV</label><input type="range" id="set-fov" min="60" max="95" step="1" /><span id="set-fov-v">76</span></div>
+            <div class="set-row"><label>镜头灵敏度</label><input type="range" id="set-camsens" min="50" max="200" step="5" /><span id="set-camsens-v">1.0x</span></div>
+            <div class="set-row"><label>Y 轴反转</label>
+              <div class="seg" id="set-inverty"><button data-v="0">关</button><button data-v="1">开</button></div>
+            </div>
+            <div class="set-desc">画质、渲染缩放与帧率上限可优化 Steam Deck / 核显续航与温度；镜头旋转关闭后可避免晕动感。</div>
           </div>
           <div class="set-pane hidden" data-pane="audio">
             <div class="set-row"><label>主音量</label><input type="range" id="set-master" min="0" max="100" /><span id="set-master-v">80</span></div>
@@ -945,6 +956,9 @@
           <div class="set-pane hidden" data-pane="access">
             <div class="set-row"><label>色盲辅助</label>
               <div class="seg" id="set-colorblind"><button data-v="1">开</button><button data-v="0">关</button></div>
+            </div>
+            <div class="set-row"><label>Boss 预警配色</label>
+              <div class="seg" id="set-cbpreset"><button data-v="standard">标准</button><button data-v="deuteranopia">绿盲</button><button data-v="protanopia">红盲</button><button data-v="tritanopia">蓝盲</button></div>
             </div>
             <div class="set-row"><label>伤害数字</label>
               <div class="seg" id="set-dmgSize"><button data-v="sm">小</button><button data-v="md">中</button><button data-v="lg">大</button></div>

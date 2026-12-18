@@ -8,9 +8,10 @@
     "cores": "超频核心"
   },
   "camera": {
-    "tps": "越肩动作视角（TPS）",
-    "fp": "第一人称视角（FP）",
-    "arena": "战术俯视视角（Arena）"
+    "tp": "第三人称视角：按 V 切换第一人称",
+    "fp": "第一人称视角：按 V 切换第三人称",
+    "tps": "过场演出视角（CG）",
+    "arena": "第三人称战斗视角"
   },
   "pve": {
     "act": "第 {act} 幕",
@@ -20,6 +21,10 @@
     "eventNode": "星骸抉择",
     "supplyNode": "战术补给",
     "blackMarketNode": "黑市商栈",
+    "treasureNode": "玄铁秘藏",
+    "challengeNode": "限时试炼",
+    "forgeNode": "熔炉重锻",
+    "hiddenEliteNode": "异化残影",
     "shopNode": "战间整备站",
     "choosePath": "选择前进路线（第 {layer} 层）",
     "intermissionTitle": "战间整备站 · 第 {act} 幕",
@@ -75,6 +80,10 @@
     "normalTitle": "山门凯旋 · 普通结局",
     "trueTitle": "星穹破晓 · 真结局（天枢原初）",
     "buildSummary": "本局构筑总览",
+    "riskLabel": "天劫风险",
+    "secUnit": "秒",
+    "cardsUnit": "张卡牌",
+    "relicsUnit": "件遗物",
     "shareExport": "复制 / 导出战绩分享卡",
     "credits": "制作团队 · 感谢游玩《玄铁》",
     "returnHome": "结算并返回主界面"
@@ -90,7 +99,7 @@
     "fullOnly": "完整版解锁（Demo 试玩存档将无损继承至 1.0 正式版）"
   },
   "cardReward": {
-    "title": "战后构筑三选一（Rule Card）",
+    "title": "战后构筑三选一",
     "skip": "跳过选卡（+30 星骸碎片）"
   },
   "armory": {
@@ -98,13 +107,48 @@
     "codexPct": "档案总进度 {pct}%",
     "talents": "三项封顶容错天赋（Lv.3 上限）",
     "shop": "合金币军械库与机库主题",
-    "skinsAndCodex": "七机涂装方案与档案"
+    "skinsAndCodex": "七机涂装方案与档案",
+    "coins": "{coins} 合金币",
+    "owned": "已拥有",
+    "equipped": "已装备",
+    "locked": "未解锁",
+    "defaultSkin": "原厂出厂涂装",
+    "maxLevel": "已满级 Lv.3",
+    "milestones": "机甲解锁里程碑：{count}",
+    "honors": "荣誉印记：{cur}/{total}"
+  },
+  "dialogue": {
+    "next": "继续",
+    "startFight": "迎战",
+    "skip": "跳过对话"
   },
   "titleBar": {
+    "resume": "继续征程",
     "campaign": "四幕战役",
     "bossRush": "Boss Rush",
     "daily": "每日种子",
     "armory": "军械库·档案",
     "lang": "语言: 中文"
+  },
+  "event": {
+    "shardsGain": "+{val} 碎片",
+    "shardsCost": "-{val} 碎片",
+    "hpGain": "+{val}% 装甲",
+    "hpCost": "-{val}% 装甲",
+    "cardReward": "随机规则卡",
+    "relicReward": "稀有遗物",
+    "curseRisk": "附带诅咒"
+  },
+  "build": {
+    "inspectBtn": "构筑总览 ({count})",
+    "title": "本局构筑总览",
+    "core": "已装备玄核",
+    "cards": "规则卡牌库",
+    "relics": "遗物与补给",
+    "consumables": "战术维修包",
+    "heat": "生效天劫词缀",
+    "empty": "暂无",
+    "close": "关闭 [B / Esc]",
+    "upgradeDelta": "强化效果"
   }
 }

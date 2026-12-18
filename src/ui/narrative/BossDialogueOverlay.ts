@@ -4,7 +4,9 @@
  */
 import type { BossId } from '../../pve/boss/BossDefs';
 import type { DialogueLine } from '../../narrative/StoryContent';
+import { t } from '../../i18n';
 import { mountDynamicScreen, type MountedScreenHandle } from '../core/MountRoot';
+import { bossPortraitUrl } from '../pve/UiBadges';
 
 export interface BossDialogueOverlayOptions {
   bossId: BossId;
@@ -40,15 +42,26 @@ export function mountBossDialogueOverlay(opts: BossDialogueOverlayOptions): Moun
         finish(false);
         return;
       }
+
+      const portrait = doc.createElement('img');
+      portrait.className = 'sa-dialogue-portrait';
+      portrait.src = bossPortraitUrl(opts.bossId);
+      portrait.alt = cur.speaker;
+      portrait.decoding = 'async';
+
+      const content = doc.createElement('div');
+      content.className = 'sa-dialogue-content';
       const speaker = doc.createElement('strong');
+      speaker.className = 'sa-dialogue-speaker';
       speaker.textContent = cur.speaker;
       const body = doc.createElement('p');
       body.textContent = cur.text;
+      content.append(speaker, body);
 
       const nextBtn = doc.createElement('button');
       nextBtn.type = 'button';
       nextBtn.dataset.action = 'dialogue-next';
-      nextBtn.textContent = index + 1 < opts.lines.length ? 'Next' : 'Start Fight';
+      nextBtn.textContent = index + 1 < opts.lines.length ? t('dialogue.next') : t('dialogue.startFight');
       nextBtn.addEventListener('click', () => {
         index++;
         if (index >= opts.lines.length) finish(false);
@@ -58,10 +71,10 @@ export function mountBossDialogueOverlay(opts: BossDialogueOverlayOptions): Moun
       const skipBtn = doc.createElement('button');
       skipBtn.type = 'button';
       skipBtn.dataset.action = 'dialogue-skip';
-      skipBtn.textContent = 'Skip';
+      skipBtn.textContent = t('dialogue.skip');
       skipBtn.addEventListener('click', () => finish(true));
 
-      container.append(speaker, body, nextBtn, skipBtn);
+      container.append(portrait, content, skipBtn, nextBtn);
     },
     opts.doc,
   );

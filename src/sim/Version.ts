@@ -3,7 +3,7 @@
  * 改动模拟逻辑、规则、地图或机体数值时，必须递增对应版本号。
  */
 
-export const APP_VERSION = '2.3.0';
+export const APP_VERSION = '3.0.0-alpha.1';
 export const SIM_VERSION = 4;
 export const RULES_VERSION = 1;
 export const MAPS_VERSION = 1;

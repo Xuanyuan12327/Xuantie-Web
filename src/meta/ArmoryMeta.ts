@@ -26,7 +26,7 @@ export const MECH_UNLOCK_MILESTONES: readonly MechMilestoneDef[] = [
   { mech: 'wolf', unlockedByDefault: false, requirementLabel: '达成天劫 Risk 3 胜利', checkUnlocked: (s) => s.maxRisk >= 3 },
 ];
 
-export type MercyTalentId = 'emergency_armor' | 'intermission_discount' | 'revive_charge';
+export type MercyTalentId = 'emergency_armor' | 'intermission_discount' | 'posture_focus';
 
 export interface MercyTalentDef {
   id: MercyTalentId;
@@ -52,9 +52,9 @@ export const MERCY_TALENTS: readonly MercyTalentDef[] = [
     costs: [90, 180, 280],
   },
   {
-    id: 'revive_charge',
-    name: '双人救援余量',
-    desc: '共斗队友濒死读条上限延长 +2s / +4s / +6s。',
+    id: 'posture_focus',
+    name: '破韧聚能',
+    desc: '精准弹反或击破敌人架势时回复护盾与能量（+12 / +24 / +36）。',
     maxLevel: 3,
     costs: [75, 150, 240],
   },
@@ -81,6 +81,10 @@ export const ARMORY_ITEMS: readonly ArmoryItemDef[] = [
   { id: 'skin_blade_obsidian', kind: 'skin', name: '赤刃·玄曜漆', cost: 120, mech: 'blade' },
   { id: 'skin_cannon_cobalt', kind: 'skin', name: '雷炮·沧澜', cost: 120, mech: 'cannon' },
   { id: 'skin_tank_vermilion', kind: 'skin', name: '铁壁·朱雀', cost: 140, mech: 'tank' },
+  { id: 'skin_dash_phantom', kind: 'skin', name: '疾影·幻紫', cost: 150, mech: 'dash' },
+  { id: 'skin_falcon_arctic', kind: 'skin', name: '猎隼·霜羽', cost: 150, mech: 'falcon' },
+  { id: 'skin_anvil_magma', kind: 'skin', name: '炽砧·熔核', cost: 160, mech: 'anvil' },
+  { id: 'skin_wolf_bloodmoon', kind: 'skin', name: '荒狼·血月', cost: 160, mech: 'wolf' },
   { id: 'trail_gold_spark', kind: 'trail', name: '白金剑气拖尾', cost: 150 },
   { id: 'trail_violet_arc', kind: 'trail', name: '紫电残影拖尾', cost: 150 },
   { id: 'plate_vanguard_amber', kind: 'plate', name: '先驱金珀铭牌', cost: 100 },
@@ -110,12 +114,18 @@ export interface ArmoryProfileState {
   codexEndings: ('normal' | 'true')[];
 }
 
+export function isSkinUnlocked(armory: ArmoryProfileState, skinId: string): boolean {
+  if (!skinId || skinId === 'default') return true;
+  if (armory.ownedArmoryIds.includes(skinId)) return true;
+  return HONOR_MILESTONES.some((h) => h.skinId === skinId && armory.unlockedHonors.includes(h.id));
+}
+
 export function createDefaultArmoryProfile(): ArmoryProfileState {
   return {
     talents: {
       emergency_armor: 0,
       intermission_discount: 0,
-      revive_charge: 0,
+      posture_focus: 0,
     },
     ownedArmoryIds: ['hangar_dojo_forge'],
     equippedHangar: 'dojo_forge',

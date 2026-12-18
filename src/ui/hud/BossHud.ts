@@ -29,7 +29,9 @@ export function mountBossHud(
   getState: () => BossHudState,
   doc?: Document,
 ): MountedScreenHandle {
-  return mountDynamicScreen(
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : undefined);
+  targetDoc?.body?.classList?.add('sa-boss-active');
+  const handle = mountDynamicScreen(
     'boss-hud',
     (container) => {
       const d = container.ownerDocument;
@@ -40,21 +42,39 @@ export function mountBossHud(
       const hpPct = st.maxHp > 0 ? Math.max(0, Math.min(100, (st.hp / st.maxHp) * 100)) : 0;
       const posturePct = st.maxPosture > 0 ? Math.max(0, Math.min(100, (st.posture / st.maxPosture) * 100)) : 0;
 
+      const head = d.createElement('div');
+      head.className = 'sa-boss-head';
       const title = d.createElement('div');
       title.className = 'sa-boss-title';
       title.textContent = `${st.name} · ${t('boss.phase', { phase: st.phase })}`;
+      const hpNums = d.createElement('div');
+      hpNums.className = 'sa-boss-hp-nums';
+      hpNums.textContent = `${Math.round(st.hp)} / ${Math.round(st.maxHp)} (${Math.round(hpPct)}%)`;
+      head.append(title, hpNums);
 
+      const hpTrack = d.createElement('div');
+      hpTrack.className = 'sa-boss-track hp';
+      const hpFill = d.createElement('div');
+      hpFill.className = 'sa-boss-fill hp';
+      if (hpFill.style) hpFill.style.width = `${hpPct.toFixed(1)}%`;
       const hpBar = d.createElement('div');
       hpBar.className = 'sa-boss-hp-bar';
       hpBar.dataset.role = 'hp';
       hpBar.textContent = `${t('boss.hp')}: ${Math.round(st.hp)} / ${Math.round(st.maxHp)} (${Math.round(hpPct)}%)`;
+      hpTrack.append(hpFill, hpBar);
 
+      const postureTrack = d.createElement('div');
+      postureTrack.className = 'sa-boss-track posture';
+      const postureFill = d.createElement('div');
+      postureFill.className = 'sa-boss-fill posture';
+      if (postureFill.style) postureFill.style.width = `${posturePct.toFixed(1)}%`;
       const postureBar = d.createElement('div');
       postureBar.className = 'sa-boss-posture-bar';
       postureBar.dataset.role = 'posture';
       postureBar.textContent = `${t('boss.posture')}: ${Math.round(posturePct)}%`;
+      postureTrack.append(postureFill, postureBar);
 
-      container.append(title, hpBar, postureBar);
+      container.append(head, hpTrack, postureTrack);
 
       if (st.staggered) {
         const badge = d.createElement('div');
@@ -83,6 +103,13 @@ export function mountBossHud(
         container.appendChild(ally);
       }
     },
-    doc,
+    { doc, blocking: false },
   );
+  return {
+    rerender: handle.rerender,
+    unmount(): void {
+      targetDoc?.body?.classList?.remove('sa-boss-active');
+      handle.unmount();
+    },
+  };
 }

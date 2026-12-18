@@ -307,6 +307,21 @@ async function main() {
       return { overlap, hit: hit ? (hit.closest('[data-action]')?.dataset?.action || hit.tagName) : null, barTop: Math.round(a.top), barBottom: Math.round(a.bottom), toolsBottom: Math.round(b.bottom) };
     })()`);
     check('title bar: sits below the topbar — profile / settings / help stay clickable', !!tbOverlap && !tbOverlap.overlap && tbOverlap.hit === 'settings', tbOverlap);
+    const titleFit = await s.eval(`(() => {
+      const vh = window.innerHeight;
+      const box = (sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { top: Math.round(r.top), bottom: Math.round(r.bottom), h: Math.round(r.height) };
+      };
+      const roster = box('#title-roster');
+      const cta = box('.title-cta');
+      const quick = box('.title-quick');
+      const ok = [roster, cta, quick].every((b) => b && b.h >= 24 && b.top >= 0 && b.bottom <= vh + 2);
+      return { ok, vh, roster, cta, quick, onboardVisible: !document.getElementById('title-onboard')?.classList.contains('hidden') };
+    })()`);
+    check('title: roster / CTA / quick nav stay unclipped even while onboarding card is visible', !!titleFit && titleFit.ok && titleFit.onboardVisible, titleFit);
     await s.shot('02_title_bar');
 
     // ================================================================
@@ -333,10 +348,20 @@ async function main() {
     await sleep(250);
     const armory = await s.eval(`(() => {
       const m = document.querySelector(${JSON.stringify(SCREEN('armory-modal'))});
+      const onboard = document.querySelector('#title-onboard');
       if (!m) return null;
-      return { talents: m.querySelectorAll('[data-talent-id]').length, items: m.querySelectorAll('[data-armory-item]').length, skins: m.querySelectorAll('[data-skin-preset]').length, text: m.textContent.slice(0, 120) };
+      const skinBtns = Array.from(m.querySelectorAll('[data-skin-preset]'));
+      const lockedBtns = skinBtns.filter((b) => b.dataset.skinPreset !== 'default');
+      return {
+        talents: m.querySelectorAll('[data-talent-id]').length,
+        items: m.querySelectorAll('[data-armory-item]').length,
+        skins: skinBtns.length,
+        allLockedDisabled: lockedBtns.length >= 7 && lockedBtns.every((b) => b.disabled === true),
+        onboardHidden: !onboard || getComputedStyle(onboard).display === 'none',
+        hasEnglishOwned: /\\[(OWNED|EQUIPPED)\\]|Coins|Milestones|Honors/.test(m.textContent || ''),
+      };
     })()`);
-    check('armory: 3 mercy talents + 10 armory items + skin presets rendered', !!armory && armory.talents === 3 && armory.items === 10 && armory.skins >= 1, armory);
+    check('armory: 3 mercy talents + 14 armory items + locked skins + onboarding hidden + zero EN mix', !!armory && armory.talents === 3 && armory.items === 14 && armory.skins >= 8 && armory.allLockedDisabled && armory.onboardHidden && !armory.hasEnglishOwned, armory);
     await s.shot('03_armory');
     await s.realClick('[data-action="close-armory"]');
     await sleep(250);
@@ -371,8 +396,8 @@ async function main() {
     await s.realClick(`${SCREEN('heat-pact-modal')} [data-action="confirm-heat"]`);
     await s.waitFor(`!!document.querySelector(${JSON.stringify(SCREEN('run-map-screen'))}) && __vanta.getCampaign().phase === 'map'`, STEP_TIMEOUT, 'run map after heat confirm');
     await sleep(200);
-    const mapInfo = await s.eval(`({ act: __vanta.getCampaign().graph.currentAct, selectable: document.querySelectorAll('.sa-node-btn[data-selectable="true"]').length, total: document.querySelectorAll('.sa-node-btn').length })`);
-    check('run map: Act 1 graph rendered with selectable layer-0 nodes', mapInfo.act === 1 && mapInfo.selectable >= 2 && mapInfo.total >= 9, mapInfo);
+    const mapInfo = await s.eval(`({ act: __vanta.getCampaign().graph.currentAct, selectable: document.querySelectorAll('.sa-node-btn[data-selectable="true"]').length, total: document.querySelectorAll('.sa-node-btn').length, layers: document.querySelectorAll('.sa-run-layer').length })`);
+    check('run map: Act 1 5-layer branching graph rendered with selectable layer-0 nodes', mapInfo.act === 1 && mapInfo.selectable >= 2 && mapInfo.total >= 12 && mapInfo.layers >= 7, mapInfo);
     const fitMap = await overlayFits(s, 'run-map-screen');
     check('run map: overlay fits 1280x720 viewport', fitMap.ok, fitMap.r);
     await s.shot('05_run_map');
@@ -391,6 +416,16 @@ async function main() {
     await s.waitFor(`!!document.querySelector(${JSON.stringify(SCREEN('run-map-screen'))}) && __vanta.getCampaign().graph.currentAct === 1`, STEP_TIMEOUT, 'fixed-seed act 1 map');
     await sleep(200);
     check('campaign: seed fixed run enters Act 1 map at Risk 0', await s.eval(`__vanta.getCampaign().seed === ${RUN_SEED} && __vanta.getCampaign().heat.riskLevel === 0 && __vanta.getCampaign().graph.acts.length === 4`));
+    // M2-03: BuildInspectModal opens from RunMap header button and closes cleanly
+    await s.realClick(`${SCREEN('run-map-screen')} [data-action="inspect-build"]`);
+    await s.waitFor(`!!document.querySelector(${JSON.stringify(SCREEN('build-inspect-modal'))})`, STEP_TIMEOUT, 'build inspect modal open');
+    const buildInspect = await s.eval(`(() => {
+      const m = document.querySelector(${JSON.stringify(SCREEN('build-inspect-modal'))});
+      return { hasCore: !!(m && m.querySelector('.is-core')), svgs: m ? m.querySelectorAll('.sa-badge svg').length : 0 };
+    })()`);
+    check('build inspect: opens from run map with equipped core and SVG badges', buildInspect.hasCore && buildInspect.svgs >= 1, buildInspect);
+    await s.realClick('[data-action="close-build-inspect"]');
+    await s.waitFor(`!document.querySelector(${JSON.stringify(SCREEN('build-inspect-modal'))})`, STEP_TIMEOUT, 'build inspect modal closed');
 
     let battleTested = false;
     let rewardTested = false;
@@ -400,7 +435,7 @@ async function main() {
     let equippedAfterReward = 0;
     const ACT1_MAP = 'dojo';
 
-    for (let iter = 0; iter < 14; iter++) {
+    for (let iter = 0; iter < 18; iter++) {
       const ph = await s.eval('__vanta.getCampaign().phase');
       if (ph === 'intermission') { intermissionReached = true; break; }
       if (ph !== 'map') throw new Error(`unexpected campaign phase before node pick: ${ph}`);
@@ -408,16 +443,16 @@ async function main() {
       await sleep(120);
       const nodes = await s.eval(`Array.from(document.querySelectorAll('.sa-node-btn[data-selectable="true"]')).map(b => ({ id: b.dataset.nodeId, kind: b.dataset.nodeKind }))`);
       if (!nodes.length) throw new Error('no selectable node on run map (iter ' + iter + ')');
-      // First: prefer a combat/elite/boss node to exercise the real 3D battle; otherwise the boss; otherwise first.
+      // First: prefer a combat/challenge node to exercise the real 3D battle; otherwise boss; otherwise first.
       let pick = null;
-      if (!battleTested) pick = nodes.find((n) => n.kind === 'combat') || nodes.find((n) => n.kind === 'elite') || nodes.find((n) => n.kind === 'boss');
+      if (!battleTested) pick = nodes.find((n) => n.kind === 'combat' || n.kind === 'challenge') || nodes.find((n) => n.kind === 'elite' || n.kind === 'hidden_elite') || nodes.find((n) => n.kind === 'boss');
       if (!pick) pick = nodes.find((n) => n.kind === 'boss' && !bossTested) || nodes[0];
       console.log(`  → iter ${iter}: act=${await s.eval('__vanta.getCampaign().graph.currentAct')} pick ${pick.id} (${pick.kind}) from [${nodes.map((n) => n.kind).join(', ')}]`);
 
       await s.eval(`(() => { const b = __vanta.getBattle(); if (b) b.__e2eSeen = true; return 1; })()`);
       await s.realClick(`.sa-node-btn[data-node-id="${pick.id}"]`);
 
-      if (pick.kind === 'combat' || pick.kind === 'elite' || pick.kind === 'boss') {
+      if (pick.kind === 'combat' || pick.kind === 'elite' || pick.kind === 'challenge' || pick.kind === 'hidden_elite' || pick.kind === 'boss') {
         await waitForNewBattle(s, `battle ready after ${pick.id}`);
         await sleep(250);
         const st0 = await s.eval(`(() => {
@@ -437,7 +472,24 @@ async function main() {
         check(`battle[${pick.kind}]: biome sky dome matches map (${ACT1_MAP})`, !!st0.dome && st0.dome.biome === ACT1_MAP && st0.dome.tris > 0, st0.dome);
         check(`battle[${pick.kind}]: rule core equipped on player (>=1)`, st0.rules >= 1, st0.rules);
         if (pick.kind === 'combat') {
-          check('battle[combat]: dummy duel slot hidden + 3-minion pack spawned', st0.p2Alive === false && st0.actors >= 5 && st0.enemies === 3 && st0.hasBoss === false, { actors: st0.actors, enemies: st0.enemies, p2Alive: st0.p2Alive });
+          const hudState = await s.eval(`(() => {
+            const p2 = document.getElementById('hud-p2');
+            const timerCol = document.getElementById('hud-timer')?.closest('.timer-col');
+            return {
+              p2Hidden: !p2 || getComputedStyle(p2).display === 'none',
+              timerHidden: !timerCol || getComputedStyle(timerCol).display === 'none',
+              fpDefault: __vanta.getFp().on === true,
+            };
+          })()`);
+          check('battle[combat]: dummy duel slot hidden + 3-minion pack spawned', st0.p2Alive === false && st0.actors >= 5 && st0.enemies === 3 && st0.hasBoss === false && hudState.p2Hidden && hudState.timerHidden, { actors: st0.actors, enemies: st0.enemies, p2Alive: st0.p2Alive, ...hudState });
+          // M1-05: KeyV must toggle ONLY between Third-Person (default) and First-Person (2 modes)
+          await s.press('KeyV', 'v', 86, 60);
+          await sleep(160);
+          const cam1 = await s.eval('__vanta.getFp().on');
+          await s.press('KeyV', 'v', 86, 60);
+          await sleep(160);
+          const cam2 = await s.eval('__vanta.getFp().on');
+          check('camera: KeyV toggles strictly between Third-Person (default) and First-Person', hudState.fpDefault === false && cam1 === true && cam2 === false, { fpDefault: hudState.fpDefault, cam1, cam2 });
         } else if (pick.kind === 'elite') {
           check('battle[elite]: corrupted elite boss handle alive via campaign spawn', st0.hasBoss === true && st0.bossId !== null && st0.enemies >= 1 && st0.actors >= 2, { bossId: st0.bossId, enemies: st0.enemies, actors: st0.actors });
         }
@@ -449,6 +501,11 @@ async function main() {
             await sleep(500);
             const tAfter = await s.eval('__vanta.getBattle().time');
             check('battle[boss]: simulation clock frozen while dialogue is open', Math.abs(tAfter - tBefore) < 0.001, { tBefore, tAfter });
+            const portraitOk = await s.eval(`(() => {
+              const img = document.querySelector(${JSON.stringify(`${SCREEN('boss-dialogue-overlay')} .sa-dialogue-portrait`)});
+              return !!img && img.complete && img.naturalWidth > 0;
+            })()`);
+            check('battle[boss]: 2D Boss portrait loads inside dialogue overlay', portraitOk);
             await s.shot('07_boss_dialogue');
             await s.realClick('[data-action="dialogue-skip"]');
             await s.waitFor(`!document.querySelector(${JSON.stringify(SCREEN('boss-dialogue-overlay'))})`, STEP_TIMEOUT, 'dialogue dismissed');
@@ -492,24 +549,41 @@ async function main() {
           let dealtBefore = null;
           while (!hit && attempt < 3) {
             attempt++;
-            dealtBefore = await s.eval(`(() => { const b = __vanta.getBattle(); const p = b.fighters[0]; const e = b.enemiesOf(p).find((x) => x.alive && x.invuln <= 0); if (!e) return null; p.x = e.x - 1.15; p.z = e.z; return { dealt: p.dealt, hp: e.hp }; })()`);
-            await sleep(120);
+            dealtBefore = await s.eval(`(() => {
+              const b = __vanta.getBattle();
+              const p = b.fighters[0];
+              const e = b.enemiesOf(p).find((x) => x.alive && x.invuln <= 0);
+              if (!e) return null;
+              p.x = e.x - 1.25; p.z = e.z; p.y = e.y;
+              p.vx = 0; p.vy = 0; p.vz = 0;
+              p.grounded = e.grounded; p.landingT = 0;
+              p.state = 'idle'; p.stateT = 0;
+              p.knockdown = false; p.airHitstun = 0; p.invuln = 0.8;
+              return { dealt: p.dealt, hp: e.hp, tStart: b.time };
+            })()`);
+            await sleep(80);
             samples = [];
-            if (canvasPt) {
+            if (canvasPt && dealtBefore) {
               await s.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: canvasPt.x, y: canvasPt.y, button: 'none', buttons: 0 });
               await s.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: canvasPt.x, y: canvasPt.y, button: 'left', buttons: 1, clickCount: 1 });
-              for (let k = 0; k < 7; k++) {
+              const wallStart = Date.now();
+              while (!hit && Date.now() - wallStart < 3500) {
                 await sleep(80);
-                samples.push(await s.eval(`(() => { const b = __vanta.getBattle(); const p = b.fighters[0]; const e = b.enemiesOf(p)[0]; const i = __vanta.getInput(); return { st: p.state, at: +(p.attackT || 0).toFixed(2), dealt: +p.dealt.toFixed(1), cap: i.captureMode, lock: i.lockOn, btn: Array.from(i.mouseButtons || []), cd: +(p.basicCd || 0).toFixed(2), d: e ? +Math.hypot(e.x - p.x, e.z - p.z).toFixed(2) : -1, hp: e ? +e.hp.toFixed(1) : -1, inv: e ? e.invuln : -1 }; })()`));
+                const cur = await s.eval(`(() => {
+                  const b = __vanta.getBattle(); const p = b.fighters[0]; const e = b.enemiesOf(p)[0]; const i = __vanta.getInput();
+                  return {
+                    t: +b.time.toFixed(2), st: p.state, at: +(p.attackT || 0).toFixed(2), dealt: +p.dealt.toFixed(1),
+                    cap: i.captureMode, lock: i.lockOn, btn: Array.from(i.mouseButtons || []),
+                    cd: +(p.basicCd || 0).toFixed(2), lt: +(p.landingT || 0).toFixed(2), hs: +(b.hitstopT || 0).toFixed(2),
+                    d: e ? +Math.hypot(e.x - p.x, e.z - p.z).toFixed(2) : -1,
+                    hp: e ? +e.hp.toFixed(1) : -1, hpP1: +p.hp.toFixed(1), inv: e ? e.invuln : -1,
+                  };
+                })()`);
+                samples.push(cur);
+                if (cur && cur.dealt > dealtBefore.dealt + 0.5) { hit = true; break; }
+                if (cur && cur.t >= dealtBefore.tStart + 0.65 && samples.length >= 4) break;
               }
               await s.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: canvasPt.x, y: canvasPt.y, button: 'left', buttons: 0, clickCount: 1 });
-            }
-            hit = samples.some((x) => dealtBefore && x.dealt > dealtBefore.dealt + 0.5);
-            for (let k = 0; k < 20 && !hit; k++) {
-              const cur = await s.eval(`(() => { const b = __vanta.getBattle(); const p = b.fighters[0]; if (!p) return null; return { dealt: p.dealt, alive: p.alive }; })()`);
-              if (cur && dealtBefore && cur.dealt > dealtBefore.dealt + 0.5) { hit = true; break; }
-              if (!cur || !cur.alive) break;
-              await sleep(100);
             }
             if (!hit) await sleep(150);
           }
@@ -524,16 +598,37 @@ async function main() {
           equippedAfterReward = st0.rules;
         }
 
-        // Assisted clear (same shortcut e2e-smoke uses): destroy every living enemy → CampaignController resolves victory.
+        // Assisted clear (same shortcut e2e-smoke uses): destroy Wave 1, verify Wave 2 reinforcements on combat/challenge nodes, then clear Wave 2.
         await s.eval(`(() => { const b = __vanta.getBattle(); const p = b.fighters[0]; for (const e of [...b.enemiesOf(p)]) { e.hp = 0; b.kill(e); } return 1; })()`);
+        if (pick.kind === 'combat' || pick.kind === 'challenge') {
+          await s.waitFor(`(() => { const b = __vanta.getBattle(); const c = __vanta.getCampaign(); return !b || c.phase !== 'combat' || b.enemiesOf(b.fighters[0]).length >= 1; })()`, STEP_TIMEOUT, 'wave 2 reinforcements or victory');
+          const wave2Count = await s.eval(`(() => { const b = __vanta.getBattle(); const c = __vanta.getCampaign(); return b && c.phase === 'combat' ? b.enemiesOf(b.fighters[0]).length : 0; })()`);
+          check(`battle[${pick.kind}]: clearing Wave 1 spawns Wave 2 reinforcements`, wave2Count >= 1, { wave2Count });
+          if (wave2Count > 0) {
+            await s.eval(`(() => { const b = __vanta.getBattle(); const p = b.fighters[0]; for (const e of [...b.enemiesOf(p)]) { e.hp = 0; b.kill(e); } return 1; })()`);
+          }
+        }
         await s.waitFor(`(() => { const ph = __vanta.getCampaign().phase; return ph === 'reward' || ph === 'intermission' || ph === 'ending' || __vanta.getState() !== 'battle'; })()`, STEP_TIMEOUT, 'victory resolution after clearing enemies');
         const vphase = await s.eval('__vanta.getCampaign().phase');
         console.log(`    victory → phase=${vphase}`);
         if (vphase === 'reward') {
           await s.waitFor(`!!document.querySelector(${JSON.stringify(SCREEN('card-reward-screen'))})`, STEP_TIMEOUT, 'card reward screen');
           await sleep(200);
-          const reward = await s.eval(`(() => { const e = document.querySelector(${JSON.stringify(SCREEN('card-reward-screen'))}); return { choices: e.querySelectorAll('.sa-card-grid button[data-card-id]').length, skip: !!e.querySelector('[data-action="skip-reward"]'), cards: __vanta.getCampaign().economy.players[0].cards.length, state: __vanta.getState(), hudVisible: !document.getElementById('hud').classList.contains('hidden') }; })()`);
-          check('reward: 3 card choices + skip rendered after victory', reward.choices === 3 && reward.skip, reward);
+          const reward = await s.eval(`(() => {
+            const e = document.querySelector(${JSON.stringify(SCREEN('card-reward-screen'))});
+            const ih = document.getElementById('impact-hud');
+            const text = e.textContent || '';
+            const descs = Array.from(e.querySelectorAll('.sa-card-desc')).map((d) => (d.textContent || '').trim());
+            return {
+              choices: e.querySelectorAll('.sa-card-grid button[data-card-id]').length,
+              skip: !!e.querySelector('[data-action="skip-reward"]'),
+              cards: __vanta.getCampaign().economy.players[0].cards.length,
+              hasRawKey: /\\[[a-z]+_[a-z_]+\\]|Rule Card/.test(text),
+              allHaveDescs: descs.length === 3 && descs.every((d) => d.length >= 6),
+              impactCleared: !ih || !ih.classList.contains('on'),
+            };
+          })()`);
+          check('reward: 3 structured cards + skip + localized archetypes + descriptions + no lingering FX', reward.choices === 3 && reward.skip && !reward.hasRawKey && reward.allHaveDescs && reward.impactCleared, reward);
           const fitReward = await overlayFits(s, 'card-reward-screen');
           check('reward: overlay fits 1280x720 viewport', fitReward.ok, fitReward.r);
           if (!rewardTested) await s.shot('09_card_reward');
@@ -541,6 +636,15 @@ async function main() {
           await s.waitFor(`!!document.querySelector(${JSON.stringify(SCREEN('run-map-screen'))}) && __vanta.getCampaign().phase === 'map'`, STEP_TIMEOUT, 'map after picking card');
           const cardsAfter = await s.eval('__vanta.getCampaign().economy.players[0].cards.length');
           check('reward: picked card is added to the run build', cardsAfter === reward.cards + 1, { before: reward.cards, after: cardsAfter });
+          if (!rewardTested) {
+            const snapCheck = await s.eval(`(() => {
+              const raw = localStorage.getItem('xuantie_active_run_v1');
+              if (!raw) return { ok: false };
+              const p = JSON.parse(raw);
+              return { ok: !!(p && p.payload && typeof p.checksum === 'number'), act: p?.payload?.graph?.currentAct, cards: p?.payload?.economy?.players?.[0]?.cards?.length };
+            })()`);
+            check('autosave: xuantie_active_run_v1 snapshot persisted cleanly after node reward', snapCheck.ok && snapCheck.act === 1 && snapCheck.cards >= 1, snapCheck);
+          }
           rewardTested = true;
         } else if (vphase === 'intermission') {
           await s.waitFor(`!!document.querySelector(${JSON.stringify(SCREEN('intermission-screen'))})`, STEP_TIMEOUT, 'intermission screen');
@@ -559,11 +663,11 @@ async function main() {
         await s.realClick('.sa-event-options button[data-option-id]');
         await s.waitFor(`!!document.querySelector(${JSON.stringify(SCREEN('run-map-screen'))}) && __vanta.getCampaign().phase === 'map'`, STEP_TIMEOUT, 'map after event');
         eventTested = true;
-      } else if (pick.kind === 'supply' || pick.kind === 'black_market') {
-        await s.waitFor(`!!document.querySelector(${JSON.stringify(SCREEN('card-reward-screen'))})`, STEP_TIMEOUT, 'supply/black market reward');
+      } else if (pick.kind === 'supply' || pick.kind === 'black_market' || pick.kind === 'treasure' || pick.kind === 'forge') {
+        await s.waitFor(`!!document.querySelector(${JSON.stringify(SCREEN('card-reward-screen'))})`, STEP_TIMEOUT, 'non-combat node reward');
         await sleep(150);
         await s.realClick(`${SCREEN('card-reward-screen')} [data-action="skip-reward"]`);
-        await s.waitFor(`!!document.querySelector(${JSON.stringify(SCREEN('run-map-screen'))}) && __vanta.getCampaign().phase === 'map'`, STEP_TIMEOUT, 'map after supply/market');
+        await s.waitFor(`!!document.querySelector(${JSON.stringify(SCREEN('run-map-screen'))}) && __vanta.getCampaign().phase === 'map'`, STEP_TIMEOUT, 'map after node reward');
       } else if (pick.kind === 'intermission') {
         await s.waitFor(`!!document.querySelector(${JSON.stringify(SCREEN('intermission-screen'))})`, STEP_TIMEOUT, 'intermission screen');
         intermissionReached = true;
@@ -583,8 +687,14 @@ async function main() {
       const fitInter = await overlayFits(s, 'intermission-screen');
       check('intermission: overlay fits 1280x720 viewport', fitInter.ok, fitInter.r);
       await s.shot('11_intermission');
-      const shopBefore = await s.eval(`(() => { const p = __vanta.getCampaign().economy.players[0]; const btn = document.querySelector('[data-action="buy-consumable"]'); return { shards: p.shards, consumables: p.consumables.length, canBuy: !!btn && !btn.disabled }; })()`);
-      check('intermission: shop offers affordable consumable with Act-1 rewards', shopBefore.canBuy && shopBefore.shards >= 70, shopBefore);
+      const shopBefore = await s.eval(`(() => {
+        const p = __vanta.getCampaign().economy.players[0];
+        const scr = document.querySelector(${JSON.stringify(SCREEN('intermission-screen'))});
+        const btn = document.querySelector('[data-action="buy-consumable"]');
+        const hasRawCardId = /\\b(?:a1_[bctg]_|u_|b_|c_|t_|d_|f_|n_|w_)[a-z0-9_]+/.test(scr ? scr.textContent || '' : '');
+        return { shards: p.shards, consumables: p.consumables.length, canBuy: !!btn && !btn.disabled, hasRawCardId };
+      })()`);
+      check('intermission: shop offers affordable consumable & hides raw internal card IDs', shopBefore.canBuy && shopBefore.shards >= 70 && !shopBefore.hasRawCardId, shopBefore);
       await s.realClick(`${SCREEN('intermission-screen')} [data-action="buy-consumable"]`);
       await sleep(250);
       const shopAfter = await s.eval(`(() => { const p = __vanta.getCampaign().economy.players[0]; const w = document.querySelector(${JSON.stringify(`${SCREEN('intermission-screen')} [data-role="shards"]`)}); return { shards: p.shards, consumables: p.consumables.length, wallet: w ? w.textContent : '' }; })()`);
@@ -598,9 +708,9 @@ async function main() {
     }
 
     // ================================================================
-    // 8) 跳至第四幕 Boss（测试捷径：直接把当前节点指向 Act 4 第 3 层）→ 结局页 → 返回标题
+    // 8) 跳至第四幕 Boss（测试捷径：直接把当前节点指向 Act 4 第 5 层）→ 结局页 → 返回标题
     // ================================================================
-    await s.eval(`(() => { const c = __vanta.getCampaign(); c.graph.currentAct = 4; c.graph.currentNodeId = 'a4_l2_0'; c.openRunMap(); return 1; })()`);
+    await s.eval(`(() => { const c = __vanta.getCampaign(); c.graph.currentAct = 4; c.graph.currentNodeId = 'a4_l4_0'; c.openRunMap(); return 1; })()`);
     await s.waitFor(`!!document.querySelector('.sa-node-btn[data-node-id="a4_boss"][data-selectable="true"]')`, STEP_TIMEOUT, 'act 4 boss node selectable');
     await sleep(150);
     await s.eval(`(() => { const b = __vanta.getBattle(); if (b) b.__e2eSeen = true; return 1; })()`);
@@ -623,23 +733,35 @@ async function main() {
       await sleep(250);
     }
     await s.shot('14_act4_boss_battle');
+    const bossOverlap = await s.eval(`(() => {
+      const hud = document.querySelector('#ui-root [data-screen-id="boss-hud"]');
+      const ann = document.getElementById('announcer');
+      if (!hud || !ann || getComputedStyle(ann).display === 'none') return { overlap: false, checked: false };
+      const a = hud.getBoundingClientRect();
+      const b = ann.getBoundingClientRect();
+      const ix = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const iy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      return { overlap: ix > 4 && iy > 4, checked: true, hudBottom: Math.round(a.bottom), annTop: Math.round(b.top) };
+    })()`);
+    check('boss hud: never overlaps announcer banner', !bossOverlap.overlap, bossOverlap);
     await s.eval(`(() => { const b = __vanta.getBattle(); const p = b.fighters[0]; for (const e of [...b.enemiesOf(p)]) { e.hp = 0; b.kill(e); } return 1; })()`);
     await s.waitFor(`!!document.querySelector(${JSON.stringify(SCREEN('ending-screen'))}) && __vanta.getCampaign().phase === 'ending'`, STEP_TIMEOUT, 'ending screen after act 4 boss');
     await sleep(300);
     const ending = await s.eval(`(() => {
       const e = document.querySelector(${JSON.stringify(SCREEN('ending-screen'))});
+      const ih = document.getElementById('impact-hud');
       const meta = __vanta.getMeta();
-      return { type: e.dataset.endingType, text: e.textContent.replace(/\\s+/g, ' ').slice(0, 260), honor: meta.p.armory.unlockedHonors.includes('honor_normal_clear'), endingCodex: meta.p.armory.codexEndings.includes('normal'), bossCodex: meta.p.armory.codexBosses.includes('taixu_colossus'), share: !!e.querySelector('[data-action="export-share"]'), home: !!e.querySelector('[data-action="return-home"]') };
+      return { type: e.dataset.endingType, impactCleared: !ih || !ih.classList.contains('on'), text: e.textContent.replace(/\\s+/g, ' ').slice(0, 260), artLoaded: !!(e.querySelector('.sa-ending-art') && e.querySelector('.sa-ending-art').complete && e.querySelector('.sa-ending-art').naturalWidth > 0), honor: meta.p.armory.unlockedHonors.includes('honor_normal_clear'), endingCodex: meta.p.armory.codexEndings.includes('normal'), bossCodex: meta.p.armory.codexBosses.includes('taixu_colossus'), share: !!e.querySelector('[data-action="export-share"]'), home: !!e.querySelector('[data-action="return-home"]') };
     })()`);
-    check('ending: normal ending screen with run summary + honor + codex recorded', ending.type === 'normal' && ending.text.includes('BLADE') && ending.text.includes('core_striker') && ending.honor && ending.endingCodex && ending.bossCodex && ending.share && ending.home, ending);
+    check('ending: normal ending screen with key visual art + run summary + honor + codex recorded + no lingering FX', ending.type === 'normal' && ending.artLoaded && ending.impactCleared && ending.text.includes('赤刃') && ending.text.includes('破军玄核') && !ending.text.includes('core_striker') && ending.honor && ending.endingCodex && ending.bossCodex && ending.share && ending.home, ending);
     const fitEnd = await overlayFits(s, 'ending-screen');
     check('ending: overlay fits 1280x720 viewport', fitEnd.ok, fitEnd.r);
     await s.shot('15_ending');
     await s.realClick('[data-action="return-home"]');
     await s.waitFor(`__vanta.getState() === 'title' && __vanta.getCampaign().phase === 'idle' && !document.querySelector(${JSON.stringify(SCREEN('ending-screen'))})`, STEP_TIMEOUT, 'return home after ending');
     await sleep(300);
-    const home = await s.eval(`(() => { const bar = document.querySelector('#ui-root [data-screen-id="title-bar"]'); return { state: __vanta.getState(), phase: __vanta.getCampaign().phase, battle: !!__vanta.getBattle(), titleBar: !!bar && bar.style.display !== 'none' }; })()`);
-    check('ending: return-home clears run + battle and restores the title bar', home.state === 'title' && home.phase === 'idle' && !home.battle && home.titleBar, home);
+    const home = await s.eval(`(() => { const bar = document.querySelector('#ui-root [data-screen-id="title-bar"]'); return { state: __vanta.getState(), phase: __vanta.getCampaign().phase, battle: !!__vanta.getBattle(), titleBar: !!bar && bar.style.display !== 'none', clearedSnap: !localStorage.getItem('xuantie_active_run_v1') }; })()`);
+    check('ending: return-home clears run + battle + autosave and restores the title bar', home.state === 'title' && home.phase === 'idle' && !home.battle && home.titleBar && home.clearedSnap, home);
 
     // ================================================================
     // 9) 每日种子入口（标题栏）→ 直接进入预设天劫的分支图 → Esc 退回标题

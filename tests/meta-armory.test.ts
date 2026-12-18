@@ -6,6 +6,7 @@ import {
   createDefaultArmoryProfile,
   HANGAR_THEMES,
   HONOR_MILESTONES,
+  isSkinUnlocked,
   MECH_UNLOCK_MILESTONES,
   MERCY_TALENTS,
   PREMIUM_PASS_ENABLED,
@@ -43,6 +44,12 @@ describe('S31 Meta Store Buy-to-Play Refactor, Armory & 7-Mech Codex', () => {
 
   it('supports Armory purchases, non-purchasable Honor milestones, and Codex completion %', () => {
     const armory = createDefaultArmoryProfile();
+    expect(ARMORY_ITEMS.filter((i) => i.kind === 'skin')).toHaveLength(7);
+    expect(isSkinUnlocked(armory, '')).toBe(true);
+    expect(isSkinUnlocked(armory, 'skin_blade_obsidian')).toBe(false);
+    expect(buyArmoryItem(armory, 500, 'skin_blade_obsidian').ok).toBe(true);
+    expect(isSkinUnlocked(armory, 'skin_blade_obsidian')).toBe(true);
+
     const cyberHangar = ARMORY_ITEMS.find((i) => i.id === 'hangar_cyber_spire')!;
     const buy = buyArmoryItem(armory, 500, cyberHangar.id);
     expect(buy.ok).toBe(true);

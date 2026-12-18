@@ -74,7 +74,7 @@ const CORRUPTED_BLADE_DEF: BossDef = {
     {
       phase: 1,
       hpThreshold: 1.0,
-      moveIds: ['cb_flash_cut', 'cb_crimson_lunge'],
+      moveIds: ['cb_flash_cut', 'cb_crimson_lunge', 'cb_tempest_whirl'],
     },
   ],
   moves: {
@@ -102,22 +102,35 @@ const CORRUPTED_BLADE_DEF: BossDef = {
       punishWindow: 1.15,
       damage: 30,
       postureOnParry: 0,
-      range: 6.5,
+      range: 7.5,
       arcDeg: 95,
       radius: 1.8,
+    },
+    cb_tempest_whirl: {
+      id: 'cb_tempest_whirl',
+      name: '赤岚旋刃阵',
+      kind: 'zone',
+      windup: 0.88,
+      active: 0.26,
+      recovery: 0.58,
+      punishWindow: 1.05,
+      damage: 24,
+      postureOnParry: 0,
+      range: 4.8,
+      arcDeg: 360,
+      radius: 4.2,
     },
   },
 };
 
-function makeCorruptedElite(
+function makeEliteDef(
   id: BossId,
   name: string,
   title: string,
   baseMech: MechId,
   maxHp: number,
   maxPosture: number,
-  move1Name: string,
-  move2Name: string,
+  moves: [BossMoveDef, BossMoveDef, BossMoveDef],
 ): BossDef {
   return {
     id,
@@ -130,37 +143,8 @@ function makeCorruptedElite(
     staggerDur: 3.5,
     staggerDmgMul: 1.5,
     isElite: true,
-    phases: [{ phase: 1, hpThreshold: 1.0, moveIds: [`${id}_m1`, `${id}_m2`] }],
-    moves: {
-      [`${id}_m1`]: {
-        id: `${id}_m1`,
-        name: move1Name,
-        kind: 'parryable',
-        windup: 0.62,
-        active: 0.22,
-        recovery: 0.48,
-        punishWindow: 0.95,
-        damage: 22,
-        postureOnParry: 38,
-        range: 5.2,
-        arcDeg: 160,
-        radius: 2.2,
-      },
-      [`${id}_m2`]: {
-        id: `${id}_m2`,
-        name: move2Name,
-        kind: 'unblockable',
-        windup: 0.84,
-        active: 0.24,
-        recovery: 0.6,
-        punishWindow: 1.2,
-        damage: 32,
-        postureOnParry: 0,
-        range: 7.2,
-        arcDeg: 105,
-        radius: 2.1,
-      },
-    },
+    phases: [{ phase: 1, hpThreshold: 1.0, moveIds: moves.map((m) => m.id) }],
+    moves: Object.fromEntries(moves.map((m) => [m.id, m])),
   };
 }
 
@@ -505,12 +489,36 @@ export const ALL_BOSS_DEFS: Record<BossId, BossDef> = {
     },
   },
   corrupted_blade: CORRUPTED_BLADE_DEF,
-  corrupted_cannon: makeCorruptedElite('corrupted_cannon', '腐蚀雷炮残影', '过载磁轨回响', 'cannon', 640, 82, '脉冲连射', '赤危·聚能炮'),
-  corrupted_tank: makeCorruptedElite('corrupted_tank', '腐蚀铁壁残影', '焦土盾卫回响', 'tank', 740, 95, '重盾连击', '赤危·裂地冲锋'),
-  corrupted_dash: makeCorruptedElite('corrupted_dash', '腐蚀疾影残影', '虚空瞬刃回响', 'dash', 600, 75, '残影十字斩', '赤危·音速贯穿'),
-  corrupted_falcon: makeCorruptedElite('corrupted_falcon', '腐蚀猎隼残影', '高空狙击回响', 'falcon', 620, 78, '长轨连点射', '赤危·天穹坠击'),
-  corrupted_anvil: makeCorruptedElite('corrupted_anvil', '腐蚀炽砧残影', '失控熔锤回响', 'anvil', 760, 96, '八边震锤', '赤危·过热重砸'),
-  corrupted_wolf: makeCorruptedElite('corrupted_wolf', '腐蚀荒狼残影', '狂化兽爪回响', 'wolf', 650, 80, '双爪狂扑', '赤危·嗜血撕咬'),
+  corrupted_cannon: makeEliteDef('corrupted_cannon', '腐蚀雷炮残影', '过载磁轨回响', 'cannon', 640, 82, [
+    { id: 'cc_pulse_burst', name: '脉冲连射', kind: 'parryable', windup: 0.56, active: 0.2, recovery: 0.42, punishWindow: 0.72, damage: 17, postureOnParry: 32, range: 13.5, arcDeg: 55, radius: 1.4 },
+    { id: 'cc_crimson_rail', name: '赤危·聚能炮', kind: 'unblockable', windup: 0.92, active: 0.2, recovery: 0.52, punishWindow: 1.15, damage: 36, postureOnParry: 0, range: 16.0, arcDeg: 45, radius: 1.6 },
+    { id: 'cc_static_shell', name: '磁暴落雷区', kind: 'zone', windup: 0.9, active: 0.25, recovery: 0.55, punishWindow: 0.95, damage: 24, postureOnParry: 0, range: 11.5, arcDeg: 360, radius: 4.0 },
+  ]),
+  corrupted_tank: makeEliteDef('corrupted_tank', '腐蚀铁壁残影', '焦土盾卫回响', 'tank', 740, 95, [
+    { id: 'ct_shield_combo', name: '重盾连击', kind: 'parryable', windup: 0.6, active: 0.2, recovery: 0.44, punishWindow: 0.8, damage: 20, postureOnParry: 34, range: 4.8, arcDeg: 135, radius: 2.0 },
+    { id: 'ct_crimson_bash', name: '赤危·裂地冲锋', kind: 'unblockable', windup: 0.88, active: 0.22, recovery: 0.56, punishWindow: 1.25, damage: 38, postureOnParry: 0, range: 8.5, arcDeg: 90, radius: 2.2 },
+    { id: 'ct_quake_ring', name: '震荡地裂波', kind: 'zone', windup: 0.94, active: 0.26, recovery: 0.58, punishWindow: 1.1, damage: 26, postureOnParry: 0, range: 5.5, arcDeg: 360, radius: 4.4 },
+  ]),
+  corrupted_dash: makeEliteDef('corrupted_dash', '腐蚀疾影残影', '虚空瞬刃回响', 'dash', 600, 75, [
+    { id: 'cd_cross_slash', name: '残影十字斩', kind: 'parryable', windup: 0.48, active: 0.18, recovery: 0.38, punishWindow: 0.78, damage: 18, postureOnParry: 36, range: 5.2, arcDeg: 145, radius: 1.8 },
+    { id: 'cd_crimson_pierce', name: '赤危·音速贯穿', kind: 'unblockable', windup: 0.76, active: 0.18, recovery: 0.48, punishWindow: 1.2, damage: 34, postureOnParry: 0, range: 9.2, arcDeg: 65, radius: 1.6 },
+    { id: 'cd_blink_vortex', name: '瞬步刃涡', kind: 'zone', windup: 0.84, active: 0.24, recovery: 0.5, punishWindow: 1.0, damage: 22, postureOnParry: 0, range: 5.5, arcDeg: 360, radius: 3.9 },
+  ]),
+  corrupted_falcon: makeEliteDef('corrupted_falcon', '腐蚀猎隼残影', '高空狙击回响', 'falcon', 620, 78, [
+    { id: 'cf_rail_snap', name: '长轨连点射', kind: 'parryable', windup: 0.54, active: 0.18, recovery: 0.42, punishWindow: 0.76, damage: 17, postureOnParry: 32, range: 14.5, arcDeg: 50, radius: 1.3 },
+    { id: 'cf_crimson_dive', name: '赤危·天穹坠击', kind: 'unblockable', windup: 0.86, active: 0.2, recovery: 0.52, punishWindow: 1.18, damage: 35, postureOnParry: 0, range: 16.5, arcDeg: 55, radius: 1.7 },
+    { id: 'cf_airburst_flak', name: '高空散射弹幕', kind: 'zone', windup: 0.9, active: 0.24, recovery: 0.54, punishWindow: 0.98, damage: 23, postureOnParry: 0, range: 12.0, arcDeg: 360, radius: 4.1 },
+  ]),
+  corrupted_anvil: makeEliteDef('corrupted_anvil', '腐蚀炽砧残影', '失控熔锤回响', 'anvil', 760, 96, [
+    { id: 'ca_octa_hammer', name: '八边震锤', kind: 'parryable', windup: 0.64, active: 0.22, recovery: 0.46, punishWindow: 0.86, damage: 22, postureOnParry: 35, range: 4.9, arcDeg: 145, radius: 2.1 },
+    { id: 'ca_crimson_melt', name: '赤危·过热重砸', kind: 'unblockable', windup: 0.94, active: 0.24, recovery: 0.58, punishWindow: 1.3, damage: 40, postureOnParry: 0, range: 7.2, arcDeg: 110, radius: 2.4 },
+    { id: 'ca_magma_vent', name: '熔炉泄压焰环', kind: 'zone', windup: 0.98, active: 0.28, recovery: 0.6, punishWindow: 1.15, damage: 28, postureOnParry: 0, range: 6.0, arcDeg: 360, radius: 4.5 },
+  ]),
+  corrupted_wolf: makeEliteDef('corrupted_wolf', '腐蚀荒狼残影', '狂化兽爪回响', 'wolf', 650, 80, [
+    { id: 'cw_twin_claw', name: '双爪狂扑', kind: 'parryable', windup: 0.5, active: 0.18, recovery: 0.4, punishWindow: 0.78, damage: 19, postureOnParry: 35, range: 5.0, arcDeg: 130, radius: 1.8 },
+    { id: 'cw_crimson_bite', name: '赤危·嗜血撕咬', kind: 'unblockable', windup: 0.78, active: 0.2, recovery: 0.5, punishWindow: 1.2, damage: 35, postureOnParry: 0, range: 8.2, arcDeg: 80, radius: 1.7 },
+    { id: 'cw_howl_rend', name: '狂嚎撕裂域', kind: 'zone', windup: 0.86, active: 0.24, recovery: 0.52, punishWindow: 1.0, damage: 24, postureOnParry: 0, range: 5.2, arcDeg: 360, radius: 4.0 },
+  ]),
   primordial_xuantie: {
     id: 'primordial_xuantie',
     name: '天枢·原初玄铁',

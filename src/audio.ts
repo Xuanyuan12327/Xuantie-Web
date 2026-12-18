@@ -1,4 +1,6 @@
-type SfxName =
+import { publicUrl } from './assetUrl';
+
+export type SfxName =
   | 'uiMove' | 'uiClick' | 'slash' | 'hit' | 'heavyHit' | 'block' | 'shoot' | 'rail'
   | 'explosion' | 'dash' | 'cast' | 'break' | 'guardBreak' | 'countdown' | 'go'
   | 'ko' | 'win' | 'lose' | 'hazard' | 'heal' | 'teleport' | 'shieldUp' | 'charge'
@@ -9,6 +11,17 @@ type SfxName =
 export const CORE_SAMPLE_SFX: readonly SfxName[] = [
   'parryCue', 'hazardCue', 'parry', 'staggerBreak', 'heavySlash', 'gunfire', 'impactHit',
 ];
+
+export const ALL_SAMPLE_SFX: readonly SfxName[] = [
+  'uiMove', 'uiClick', 'slash', 'hit', 'heavyHit', 'block', 'shoot', 'rail',
+  'explosion', 'dash', 'cast', 'break', 'guardBreak', 'countdown', 'go',
+  'ko', 'win', 'lose', 'hazard', 'heal', 'teleport', 'shieldUp', 'charge',
+  'jump', 'airJump', 'land', 'landHeavy', 'launch', 'slam',
+  'parry', 'crit', 'overdrive', 'burst', 'grab', 'tech',
+  'parryCue', 'hazardCue', 'staggerBreak', 'heavySlash', 'gunfire', 'impactHit',
+];
+
+export type BgmIntensity = 'calm' | 'combat' | 'boss_p2';
 
 export interface BgmTrackDef {
   id: string;
@@ -42,6 +55,28 @@ export const VOICE_CUES = [
 ] as const;
 export type VoiceCueId = typeof VOICE_CUES[number];
 
+const BGM_STEM_FILES: Record<string, { base: string; combat?: string }> = {
+  hangar: { base: 'bgm_hangar_base' },
+  act1_dojo: { base: 'bgm_act1_dojo_base', combat: 'bgm_act1_dojo_combat' },
+  act2_deepsea: { base: 'bgm_act2_deepsea_base', combat: 'bgm_act2_deepsea_combat' },
+  act3_cyber: { base: 'bgm_act3_cyber_base', combat: 'bgm_act3_cyber_combat' },
+  act4_lava: { base: 'bgm_act4_lava_base', combat: 'bgm_act4_lava_combat' },
+  boss_zhenyue: { base: 'bgm_boss_base', combat: 'bgm_boss_combat' },
+  boss_yuantong: { base: 'bgm_boss_base', combat: 'bgm_boss_combat' },
+  boss_lingshu: { base: 'bgm_boss_base', combat: 'bgm_boss_combat' },
+  boss_taixu: { base: 'bgm_boss_base', combat: 'bgm_boss_combat' },
+  boss_primordial: { base: 'bgm_boss_primordial_base', combat: 'bgm_boss_primordial_combat' },
+  boss_rush: { base: 'bgm_boss_base', combat: 'bgm_boss_combat' },
+  ending_dawn: { base: 'bgm_ending_base' },
+};
+
+const AMBIENCE_STEM_FILES: Record<string, string> = {
+  dojo: 'amb_dojo',
+  deepsea: 'amb_deepsea',
+  cyber: 'amb_cyber',
+  lava: 'amb_lava',
+};
+
 export interface AudioStats {
   unlocked: boolean;
   state: string;
@@ -59,11 +94,20 @@ export class AudioEngine {
   private sfxBus!: GainNode;
   private noiseBuf: AudioBuffer | null = null;
   private sampleBuffers = new Map<SfxName, AudioBuffer>();
+  private stemBuffers = new Map<string, AudioBuffer>();
+  private voiceBuffers = new Map<VoiceCueId, AudioBuffer>();
+  private preloadAllStarted = false;
   private bgmDuckTimer: number | null = null;
   private currentBgmId: string | null = null;
+  private activeBgmId: string | null = null;
+  private bgmIntensity: BgmIntensity = 'calm';
+  private pendingBgmId: string | null = null;
+  private bgmLoadToken = 0;
+  private bgmSources: AudioBufferSourceNode[] = [];
+  private bgmBaseGain: GainNode | null = null;
+  private bgmCombatGain: GainNode | null = null;
   private ambientNodes: AudioNode[] = [];
-  private ambientTimer: number | null = null;
-  private step = 0;
+  private ambientToken = 0;
   private mapId: string | null = null;
   private pendingAmbient: string | null = null;
   private volMaster = 0.8;
@@ -72,7 +116,6 @@ export class AudioEngine {
   private unlocked = false;
   private played = 0;
   private dropped = 0;
-  private confirmed = false;
   private readonly onGesture = (): void => { this.unlock(); };
   private readonly onVisibility = (): void => { this.handleVisibility(); };
 
@@ -96,14 +139,19 @@ export class AudioEngine {
     }
     this.createContext();
     if (this.ctx && this.ctx.state === 'suspended') void this.ctx.resume();
-    if (!this.confirmed) {
-      this.confirmed = true;
-      this.tone(880, 0.07, 'triangle', 0.06, 1100);
+    if (typeof fetch === 'function') {
+      void this.preloadAllSamples();
+      void this.preloadVoiceCues();
     }
     if (this.pendingAmbient) {
       const m = this.pendingAmbient;
       this.pendingAmbient = null;
       this.startAmbient(m);
+    }
+    if (this.pendingBgmId) {
+      const track = this.pendingBgmId;
+      this.pendingBgmId = null;
+      this.setBgmTrack(track, this.bgmIntensity);
     }
   }
 
@@ -217,39 +265,90 @@ export class AudioEngine {
     return this.sampleBuffers.has(name);
   }
 
-  async loadSample(name: SfxName, url: string): Promise<boolean> {
-    if (!this.ctx || typeof fetch !== 'function') return false;
+  private async fetchAndDecode(url: string): Promise<AudioBuffer | null> {
+    if (!this.ctx || typeof fetch !== 'function' || typeof this.ctx.decodeAudioData !== 'function') return null;
     try {
       const res = await fetch(url);
-      if (!res.ok) return false;
+      if (!res.ok) return null;
       const arr = await res.arrayBuffer();
-      const buf = await this.ctx.decodeAudioData(arr);
-      this.sampleBuffers.set(name, buf);
-      return true;
+      return await this.ctx.decodeAudioData(arr);
     } catch {
-      return false;
+      return null;
     }
+  }
+
+  async loadSample(name: SfxName, url: string): Promise<boolean> {
+    if (this.sampleBuffers.has(name)) return true;
+    const buf = await this.fetchAndDecode(url);
+    if (!buf) return false;
+    this.sampleBuffers.set(name, buf);
+    return true;
   }
 
   async preloadCoreSamples(baseUrl?: string): Promise<number> {
     let loaded = 0;
     await Promise.all(CORE_SAMPLE_SFX.map(async (name) => {
-      const url = baseUrl ? `${baseUrl}/${name}.wav` : `/art/audio/sfx/${name}.wav`;
+      const url = baseUrl ? `${baseUrl}/${name}.wav` : publicUrl(`/art/audio/sfx/${name}.wav`);
       if (await this.loadSample(name, url)) loaded++;
     }));
     return loaded;
   }
 
-  private playBufferSample(name: SfxName, pitchJitter = 0.08, outNode?: AudioNode): boolean {
+  async preloadAllSamples(baseUrl?: string): Promise<number> {
+    if (this.preloadAllStarted && !baseUrl) return this.sampleBuffers.size;
+    this.preloadAllStarted = true;
+    let loaded = 0;
+    await Promise.all(ALL_SAMPLE_SFX.map(async (name) => {
+      const url = baseUrl ? `${baseUrl}/${name}.wav` : publicUrl(`/art/audio/sfx/${name}.wav`);
+      if (await this.loadSample(name, url)) loaded++;
+    }));
+    return loaded;
+  }
+
+  private async preloadVoiceCues(): Promise<void> {
+    await Promise.all(VOICE_CUES.map(async (cue) => {
+      if (this.voiceBuffers.has(cue)) return;
+      const buf = await this.fetchAndDecode(publicUrl(`/art/audio/voice/${cue}.wav`));
+      if (buf) this.voiceBuffers.set(cue, buf);
+    }));
+  }
+
+  private async loadStem(cacheKey: string, url: string): Promise<AudioBuffer | null> {
+    const cached = this.stemBuffers.get(cacheKey);
+    if (cached) return cached;
+    const buf = await this.fetchAndDecode(url);
+    if (buf) this.stemBuffers.set(cacheKey, buf);
+    return buf;
+  }
+
+  loadedAudioCounts(): { sfx: number; bgm: number; voice: number } {
+    return {
+      sfx: this.sampleBuffers.size,
+      bgm: this.stemBuffers.size,
+      voice: this.voiceBuffers.size,
+    };
+  }
+
+  private playBufferSample(name: SfxName, pitchJitter = 0.06, outNode?: AudioNode): boolean {
     const buf = this.sampleBuffers.get(name);
     if (!buf || !this.ctx || !this.sfxBus) return false;
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
     src.playbackRate.value = 1 + (Math.random() * 2 - 1) * pitchJitter;
     const g = this.ctx.createGain();
-    g.gain.value = 0.9;
-    src.connect(g);
-    g.connect(outNode ?? this.sfxBus);
+    g.gain.value = 0.92;
+    const target = outNode ?? this.sfxBus;
+    if (typeof this.ctx.createBiquadFilter === 'function') {
+      const toneFilter = this.ctx.createBiquadFilter();
+      toneFilter.type = 'peaking';
+      toneFilter.frequency.value = 2600;
+      toneFilter.gain.value = (Math.random() * 2 - 1) * 2.2;
+      src.connect(toneFilter);
+      toneFilter.connect(g);
+    } else {
+      src.connect(g);
+    }
+    g.connect(target);
     src.start();
     return true;
   }
@@ -273,10 +372,113 @@ export class AudioEngine {
     }
   }
 
-  setBgmTrack(trackId: string): string {
+  private intensityMix(intensity: BgmIntensity): { base: number; combat: number; rate: number } {
+    if (intensity === 'boss_p2') return { base: 0.78, combat: 1.0, rate: 1.04 };
+    if (intensity === 'combat') return { base: 0.72, combat: 0.8, rate: 1.0 };
+    return { base: 0.85, combat: 0.0, rate: 1.0 };
+  }
+
+  setBgmIntensity(intensity: BgmIntensity): void {
+    this.bgmIntensity = intensity;
+    if (!this.ctx) return;
+    const mix = this.intensityMix(intensity);
+    const t = this.ctx.currentTime;
+    if (this.bgmBaseGain) {
+      this.bgmBaseGain.gain.cancelScheduledValues?.(t);
+      this.bgmBaseGain.gain.setValueAtTime(this.bgmBaseGain.gain.value, t);
+      this.bgmBaseGain.gain.linearRampToValueAtTime?.(mix.base, t + 0.55);
+    }
+    if (this.bgmCombatGain) {
+      this.bgmCombatGain.gain.cancelScheduledValues?.(t);
+      this.bgmCombatGain.gain.setValueAtTime(this.bgmCombatGain.gain.value, t);
+      this.bgmCombatGain.gain.linearRampToValueAtTime?.(mix.combat, t + 0.55);
+    }
+    for (const src of this.bgmSources) {
+      src.playbackRate?.setValueAtTime?.(mix.rate, t);
+    }
+  }
+
+  getBgmIntensity(): BgmIntensity {
+    return this.bgmIntensity;
+  }
+
+  stopBgm(): void {
+    this.bgmLoadToken++;
+    this.activeBgmId = null;
+    for (const src of this.bgmSources) {
+      try {
+        src.stop();
+        src.disconnect();
+      } catch { /* ignore */ }
+    }
+    this.bgmSources = [];
+    try { this.bgmBaseGain?.disconnect(); } catch { /* ignore */ }
+    try { this.bgmCombatGain?.disconnect(); } catch { /* ignore */ }
+    this.bgmBaseGain = null;
+    this.bgmCombatGain = null;
+  }
+
+  setBgmTrack(trackId: string, intensity?: BgmIntensity): string {
     const found = BGM_TRACKS.find((t) => t.id === trackId);
-    this.currentBgmId = found ? found.id : 'hangar';
-    return this.currentBgmId;
+    const resolved = found ? found.id : 'hangar';
+    this.currentBgmId = resolved;
+    if (intensity) this.bgmIntensity = intensity;
+    if (!this.unlocked) {
+      this.pendingBgmId = resolved;
+      return resolved;
+    }
+    this.createContext();
+    if (!this.ctx || !this.musicBus) return resolved;
+
+    if (this.activeBgmId === resolved && this.bgmSources.length > 0) {
+      if (intensity) this.setBgmIntensity(intensity);
+      return resolved;
+    }
+
+    const stems = BGM_STEM_FILES[resolved] ?? BGM_STEM_FILES.hangar;
+    const token = ++this.bgmLoadToken;
+    void (async () => {
+      const [baseBuf, combatBuf] = await Promise.all([
+        this.loadStem(`bgm:${stems.base}`, publicUrl(`/art/audio/bgm/${stems.base}.wav`)),
+        stems.combat
+          ? this.loadStem(`bgm:${stems.combat}`, publicUrl(`/art/audio/bgm/${stems.combat}.wav`))
+          : Promise.resolve(null),
+      ]);
+      if (token !== this.bgmLoadToken || !this.ctx || !this.musicBus || !baseBuf) return;
+      this.stopBgm();
+      this.activeBgmId = resolved;
+
+      const mix = this.intensityMix(this.bgmIntensity);
+      const t0 = this.ctx.currentTime + 0.04;
+      const baseGain = this.ctx.createGain();
+      baseGain.gain.setValueAtTime(0.001, t0);
+      baseGain.gain.linearRampToValueAtTime(mix.base, t0 + 0.45);
+      baseGain.connect(this.musicBus);
+      const baseSrc = this.ctx.createBufferSource();
+      baseSrc.buffer = baseBuf;
+      baseSrc.loop = true;
+      baseSrc.playbackRate.setValueAtTime(mix.rate, t0);
+      baseSrc.connect(baseGain);
+      baseSrc.start(t0);
+      this.bgmBaseGain = baseGain;
+      this.bgmSources.push(baseSrc);
+
+      if (combatBuf) {
+        const combatGain = this.ctx.createGain();
+        combatGain.gain.setValueAtTime(mix.combat, t0);
+        combatGain.connect(this.musicBus);
+        const combatSrc = this.ctx.createBufferSource();
+        combatSrc.buffer = combatBuf;
+        combatSrc.loop = true;
+        combatSrc.playbackRate.setValueAtTime(mix.rate, t0);
+        combatSrc.connect(combatGain);
+        combatSrc.start(t0);
+        this.bgmCombatGain = combatGain;
+        this.bgmSources.push(combatSrc);
+      }
+    })();
+
+    return resolved;
   }
 
   getBgmTrack(): string | null {
@@ -285,8 +487,33 @@ export class AudioEngine {
 
   playVoiceCue(cue: VoiceCueId): void {
     if (!this.unlocked || !VOICE_CUES.includes(cue)) return;
-    this.duckMusic(0.45, 0.65);
-    this.play('go');
+    this.duckMusic(0.42, 0.75);
+    const playCueBuf = (buf: AudioBuffer | null): boolean => {
+      if (!buf || !this.ctx || !this.sfxBus) return false;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.95;
+      src.connect(g);
+      g.connect(this.sfxBus);
+      src.start();
+      this.played++;
+      return true;
+    };
+    const cached = this.voiceBuffers.get(cue) ?? null;
+    if (playCueBuf(cached)) return;
+    if (typeof fetch === 'function') {
+      void this.fetchAndDecode(publicUrl(`/art/audio/voice/${cue}.wav`)).then((buf) => {
+        if (buf) {
+          this.voiceBuffers.set(cue, buf);
+          playCueBuf(buf);
+        } else {
+          this.play('go');
+        }
+      });
+    } else {
+      this.play('go');
+    }
   }
 
   /** Play 3D spatialized SFX using PannerNode distance attenuation (falls back to stereo play). */
@@ -379,68 +606,33 @@ export class AudioEngine {
     if (this.mapId === mapId) return;
     this.stopAmbient();
     this.mapId = mapId;
-    const ctx = this.ctx;
-    const configs: Record<string, { root: number; third: number; fifth: number; cutoff: number }> = {
-      lava: { root: 55, third: 65.4, fifth: 82.4, cutoff: 260 },
-      deepsea: { root: 49, third: 58.3, fifth: 73.4, cutoff: 320 },
-      cyber: { root: 61.7, third: 73.4, fifth: 92.5, cutoff: 420 },
-      menu: { root: 65.4, third: 82.4, fifth: 98, cutoff: 300 },
-    };
-    const cfg = configs[mapId] ?? configs.menu;
-    const filt = ctx.createBiquadFilter();
-    filt.type = 'lowpass';
-    filt.frequency.value = cfg.cutoff;
-    const g = ctx.createGain();
-    g.gain.value = 0.0001;
-    g.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + 1.5);
-    filt.connect(g);
-    g.connect(this.musicBus);
-    [cfg.root, cfg.third, cfg.fifth].forEach((f, i) => {
-      const o = ctx.createOscillator();
-      o.type = i === 0 ? 'sawtooth' : 'triangle';
-      o.frequency.value = f;
-      o.detune.value = (i - 1) * 7;
-      const og = ctx.createGain();
-      og.gain.value = i === 0 ? 0.5 : 0.22;
-      o.connect(og);
-      og.connect(filt);
-      o.start();
-      this.ambientNodes.push(o, og);
+    const stem = AMBIENCE_STEM_FILES[mapId];
+    if (!stem) return;
+    const token = ++this.ambientToken;
+    void this.loadStem(`amb:${stem}`, publicUrl(`/art/audio/ambience/${stem}.wav`)).then((buf) => {
+      if (token !== this.ambientToken || this.mapId !== mapId || !this.ctx || !this.musicBus || !buf) return;
+      const t0 = this.ctx.currentTime + 0.02;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.24, t0 + 0.9);
+      g.connect(this.musicBus);
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.connect(g);
+      src.start(t0);
+      this.ambientNodes.push(src, g);
     });
-    this.ambientNodes.push(filt, g);
-    // slow arpeggio / pulse
-    const scale = [0, 3, 5, 7, 10, 12, 15];
-    this.step = 0;
-    this.ambientTimer = window.setInterval(() => {
-      if (!this.ctx || this.mapId !== mapId) return;
-      if (document.hidden || this.ctx.state !== 'running') return;
-      const deg = scale[(this.step * 3 + (this.step >> 2)) % scale.length];
-      const freq = cfg.root * 4 * Math.pow(2, deg / 12);
-      this.step++;
-      const t = this.ctx.currentTime;
-      const o = this.ctx.createOscillator();
-      const eg = this.ctx.createGain();
-      o.type = mapId === 'cyber' ? 'square' : 'triangle';
-      o.frequency.value = freq;
-      eg.gain.setValueAtTime(0.0001, t);
-      eg.gain.exponentialRampToValueAtTime(0.05, t + 0.02);
-      eg.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
-      o.connect(eg);
-      eg.connect(this.musicBus);
-      o.start(t);
-      o.stop(t + 0.6);
-    }, 430);
   }
 
   stopAmbient(): void {
     this.pendingAmbient = null;
-    if (this.ambientTimer !== null) {
-      window.clearInterval(this.ambientTimer);
-      this.ambientTimer = null;
-    }
+    this.ambientToken++;
     for (const n of this.ambientNodes) {
       try {
-        if (n instanceof OscillatorNode) n.stop();
+        if ('stop' in n && typeof (n as AudioScheduledSourceNode).stop === 'function') {
+          (n as AudioScheduledSourceNode).stop();
+        }
         n.disconnect();
       } catch { /* ignore */ }
     }

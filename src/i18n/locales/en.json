@@ -8,9 +8,10 @@
     "cores": "Overclock Cores"
   },
   "camera": {
-    "tps": "Over-the-Shoulder (TPS)",
-    "fp": "First-Person (FP)",
-    "arena": "Tactical Arena"
+    "tp": "Third-Person Camera: Press V for First-Person",
+    "fp": "First-Person Camera: Press V for Third-Person",
+    "tps": "Cinematic Cutscene Camera (CG)",
+    "arena": "Third-Person Combat Camera"
   },
   "pve": {
     "act": "Act {act}",
@@ -20,6 +21,10 @@
     "eventNode": "Anomaly Event",
     "supplyNode": "Supply Drop",
     "blackMarketNode": "Black Market",
+    "treasureNode": "Relic Vault",
+    "challengeNode": "Trial Arena",
+    "forgeNode": "Abyssal Forge",
+    "hiddenEliteNode": "Apex Phantom",
     "shopNode": "Intermission Bay",
     "choosePath": "Choose Route (Layer {layer})",
     "intermissionTitle": "Intermission Bay · Act {act}",
@@ -75,6 +80,10 @@
     "normalTitle": "Campaign Cleared · Standard Ending",
     "trueTitle": "Astral Dawn · True Ending (Primordial Xuantie)",
     "buildSummary": "Run Build Summary",
+    "riskLabel": "Heat Risk",
+    "secUnit": "s",
+    "cardsUnit": "cards",
+    "relicsUnit": "relics",
     "shareExport": "Export Run Summary Card",
     "credits": "Credits · Thank you for playing XUANTIE",
     "returnHome": "Finish & Return to Title"
@@ -98,13 +107,48 @@
     "codexPct": "Codex {pct}%",
     "talents": "Mercy Talents (Cap Lv.3)",
     "shop": "Alloy Armory & Hangar Themes",
-    "skinsAndCodex": "Skin Presets & Codex Dossier"
+    "skinsAndCodex": "Skin Presets & Codex Dossier",
+    "coins": "{coins} Coins",
+    "owned": "Owned",
+    "equipped": "Equipped",
+    "locked": "Locked",
+    "defaultSkin": "Factory Default Finish",
+    "maxLevel": "MAX Lv.3",
+    "milestones": "Mech Milestones: {count}",
+    "honors": "Honors: {cur}/{total}"
+  },
+  "dialogue": {
+    "next": "Next",
+    "startFight": "Engage",
+    "skip": "Skip"
   },
   "titleBar": {
+    "resume": "Resume Run",
     "campaign": "Campaign",
     "bossRush": "Boss Rush",
     "daily": "Daily Seed",
     "armory": "Armory",
     "lang": "Lang: EN"
+  },
+  "event": {
+    "shardsGain": "+{val} Shards",
+    "shardsCost": "-{val} Shards",
+    "hpGain": "+{val}% Armor",
+    "hpCost": "-{val}% Armor",
+    "cardReward": "Random Card",
+    "relicReward": "Relic Drop",
+    "curseRisk": "Curse Risk"
+  },
+  "build": {
+    "inspectBtn": "Inspect Build ({count})",
+    "title": "Current Run Build",
+    "core": "Equipped Core",
+    "cards": "Rule Cards",
+    "relics": "Relics & Supplies",
+    "consumables": "Repair Kits",
+    "heat": "Active Heat Modifiers",
+    "empty": "None yet",
+    "close": "Close [B / Esc]",
+    "upgradeDelta": "Upgrade Delta"
   }
 }

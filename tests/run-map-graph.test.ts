@@ -26,20 +26,14 @@ describe('S09 RunMapGraph & Intermission Economy', () => {
     expect(generateRunMap(123456, 6).hiddenFinaleUnlocked).toBe(true);
   });
 
-  it('traverses Act 1 layers -> Boss -> Intermission -> Act 2 deterministically', () => {
+  it('traverses Act 1 5-branching-layers -> Boss -> Intermission -> Act 2 deterministically', () => {
     const g = generateRunMap(777, 0);
-    const layer0 = availableNextNodes(g);
-    expect(layer0.length).toBeGreaterThanOrEqual(2);
-    const n0 = advanceMapNode(g, layer0[0].id)!;
-    expect(n0.layer).toBe(0);
-
-    const layer1 = availableNextNodes(g);
-    const n1 = advanceMapNode(g, layer1[0].id)!;
-    expect(n1.layer).toBe(1);
-
-    const layer2 = availableNextNodes(g);
-    const n2 = advanceMapNode(g, layer2[0].id)!;
-    expect(n2.layer).toBe(2);
+    for (const expectedLayer of [0, 1, 2, 3, 4] as const) {
+      const choices = availableNextNodes(g);
+      expect(choices.length).toBeGreaterThanOrEqual(expectedLayer === 0 ? 2 : 1);
+      const picked = advanceMapNode(g, choices[0].id)!;
+      expect(picked.layer).toBe(expectedLayer);
+    }
 
     const bossChoices = availableNextNodes(g);
     expect(bossChoices).toHaveLength(1);
@@ -55,9 +49,38 @@ describe('S09 RunMapGraph & Intermission Economy', () => {
     expect(act2Start[0].layer).toBe(0);
   });
 
+  it('guarantees 1,000-seed 5-layer DAG connectivity, new room diversity & >=3 route signatures', () => {
+    const seenKinds = new Set<string>();
+    const pathSigs = new Set<string>();
+    for (let seed = 1; seed <= 1000; seed++) {
+      const g = generateRunMap(seed, seed % 7);
+      const act1 = g.acts[0];
+      const byId = new Map(act1.nodes.map((n) => [n.id, n]));
+      for (const n of act1.nodes) {
+        seenKinds.add(n.kind);
+        if (n.layer < 5) expect(n.nextIds.length).toBeGreaterThanOrEqual(1);
+        for (const nid of n.nextIds) {
+          expect(byId.has(nid) || n.kind === 'intermission').toBe(true);
+        }
+      }
+      for (let l = 1; l <= 4; l++) {
+        const parents = act1.nodes.filter((n) => n.layer === l - 1);
+        const children = act1.nodes.filter((n) => n.layer === l);
+        for (const ch of children) {
+          expect(parents.some((p) => p.nextIds.includes(ch.id))).toBe(true);
+        }
+      }
+      pathSigs.add(act1.nodes.filter((n) => n.layer < 5).map((n) => n.kind).join(','));
+    }
+    for (const req of ['treasure', 'challenge', 'forge', 'hidden_elite']) {
+      expect(seenKinds.has(req)).toBe(true);
+    }
+    expect(pathSigs.size).toBeGreaterThanOrEqual(10);
+  });
+
   it('hands off to the next Act from a clean layer-0 entry after the intermission (no softlock)', () => {
     const g = generateRunMap(20260401, 0);
-    for (let layer = 0; layer < 3; layer++) {
+    for (let layer = 0; layer < 5; layer++) {
       const n = availableNextNodes(g).find((x) => x.layer === layer)!;
       expect(n).toBeTruthy();
       expect(advanceMapNode(g, n.id)).not.toBeNull();

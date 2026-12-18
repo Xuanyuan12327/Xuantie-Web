@@ -28,7 +28,20 @@ const PS_GLYPHS: Record<KeyAction, string> = {
   lock: 'R3',
 };
 
+const DECK_GLYPHS: Record<KeyAction, string> = {
+  jump: 'A',
+  dash: 'B',
+  fastFall: 'L3/↓',
+  skillQ: 'L1',
+  skillE: 'R1',
+  skillR: 'Y',
+  interact: 'X',
+  overdrive: 'View',
+  lock: 'R3',
+};
+
 export function glyphForAction(act: KeyAction, keymap: KeyMap, device: InputDeviceMode = 'kbm'): string {
+  if (device === 'deck') return DECK_GLYPHS[act];
   if (device === 'xbox') return XBOX_GLYPHS[act];
   if (device === 'ps') return PS_GLYPHS[act];
   return keyLabel(keymap[act]);

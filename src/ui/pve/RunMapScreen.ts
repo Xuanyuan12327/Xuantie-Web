@@ -13,6 +13,10 @@ const NODE_LABEL_KEY: Record<MapNodeKind, string> = {
   event: 'pve.eventNode',
   supply: 'pve.supplyNode',
   black_market: 'pve.blackMarketNode',
+  treasure: 'pve.treasureNode',
+  challenge: 'pve.challengeNode',
+  forge: 'pve.forgeNode',
+  hidden_elite: 'pve.hiddenEliteNode',
   boss: 'pve.bossNode',
   intermission: 'pve.shopNode',
 };
@@ -21,6 +25,8 @@ export interface RunMapScreenOptions {
   graph: RunMapGraph;
   shards: number;
   hpRatio: number;
+  cardCount?: number;
+  onInspectBuild?: () => void;
   onSelectNode: (nodeId: string) => void;
   doc?: Document;
 }
@@ -41,21 +47,34 @@ export function mountRunMapScreen(opts: RunMapScreenOptions): MountedScreenHandl
       header.className = 'sa-run-header';
       const title = doc.createElement('h2');
       title.textContent = `${t('pve.act', { act: opts.graph.currentAct })} · ${t('pve.choosePath', { layer: nextLayer + 1 })}`;
+      const headTools = doc.createElement('div');
+      headTools.className = 'sa-header-tools';
       const stats = doc.createElement('div');
       stats.className = 'sa-run-stats';
       stats.textContent = `${t('common.shards')}: ${opts.shards} · ${t('pve.hpRatio', { hp: Math.round(opts.hpRatio * 100) })}`;
-      header.append(title, stats);
+      headTools.appendChild(stats);
+      if (opts.onInspectBuild) {
+        const inspectBtn = doc.createElement('button');
+        inspectBtn.type = 'button';
+        inspectBtn.className = 'sa-inspect-btn';
+        inspectBtn.dataset.action = 'inspect-build';
+        inspectBtn.textContent = t('build.inspectBtn', { count: opts.cardCount ?? 0 });
+        inspectBtn.addEventListener('click', opts.onInspectBuild);
+        headTools.appendChild(inspectBtn);
+      }
+      header.append(title, headTools);
       container.appendChild(header);
 
       const grid = doc.createElement('div');
       grid.className = 'sa-run-layers';
       if (actGraph) {
-        const layers = [0, 1, 2, 3, 4] as const;
+        const layers = [0, 1, 2, 3, 4, 5, 6] as const;
         for (const layer of layers) {
+          const nodes: RunMapNode[] = actGraph.nodes.filter((n) => n.layer === layer);
+          if (nodes.length === 0) continue;
           const row = doc.createElement('div');
           row.className = 'sa-run-layer';
           row.dataset.layer = String(layer);
-          const nodes: RunMapNode[] = actGraph.nodes.filter((n) => n.layer === layer);
           for (const node of nodes) {
             const btn = doc.createElement('button');
             btn.type = 'button';

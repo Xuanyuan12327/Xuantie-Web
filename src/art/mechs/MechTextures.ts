@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { publicUrl } from '../../assetUrl';
 
 /**
  * MechTextures — procedural PBR texture bakery for the eight mech material slots.
@@ -644,6 +645,34 @@ export function shadowTex(): THREE.CanvasTexture {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 64);
   return makeTex(key, c, true, false);
+}
+
+export interface SharedTrimMaps {
+  normalMap: THREE.Texture;
+  ormMap: THREE.Texture;
+}
+
+let sharedTrimCache: SharedTrimMaps | null = null;
+
+/** Lazily load shared 1024px hard-surface Trim Sheet normal + ORM textures in browser builds. */
+export function getSharedTrimMaps(): SharedTrimMaps | null {
+  if (sharedTrimCache) return sharedTrimCache;
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return null;
+  const loader = new THREE.TextureLoader();
+  const prep = (url: string): THREE.Texture => {
+    const tex = loader.load(url);
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+  };
+  sharedTrimCache = {
+    normalMap: prep(publicUrl('/art/textures/mech_trim_normal_01.png')),
+    ormMap: prep(publicUrl('/art/textures/mech_trim_orm_01.png')),
+  };
+  return sharedTrimCache;
 }
 
 /** Number of baked textures (dev diagnostics). */

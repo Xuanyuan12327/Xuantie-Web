@@ -31,7 +31,8 @@ body {
   -webkit-mask-image: radial-gradient(85% 75% at 50% 45%, #000 10%, transparent 90%);
   mask-image: radial-gradient(85% 75% at 50% 45%, #000 10%, transparent 90%);
 }
-.screen > * { position: relative; z-index: 1; }
+.screen > :not(.title-onboard) { position: relative; z-index: 1; }
+#title-onboard.title-onboard { position: absolute; inset: 0; z-index: 6; }
 
 /* 选机 / 选图保留 3D 舞台透视：强化左右对比与底部鎏金微光 */
 #screen-select,
@@ -212,7 +213,7 @@ kbd, .keycap {
   pointer-events: none;
   user-select: none;
 }
-@media (max-width: 1120px) {
+@media (max-width: 1480px) {
   .title-shell::before { display: none; }
 }
 .title-shell::after {
@@ -232,6 +233,9 @@ kbd, .keycap {
   letter-spacing: .24em;
   color: rgba(234, 181, 84, .52);
   pointer-events: none;
+}
+@media (max-height: 840px) {
+  .title-shell::after { display: none; }
 }
 
 .title-left {
@@ -325,10 +329,11 @@ kbd, .keycap {
 }
 .title-logo {
   position: relative;
-  display: inline-block;
-  padding: 6px 0 14px;
+  display: block;
+  margin: 0;
+  padding: 2px 0 10px;
   font-family: var(--font-myth);
-  font-size: clamp(70px, 8.8vw, 136px);
+  font-size: clamp(54px, 7.2vw, 112px);
   font-weight: 900;
   line-height: .94;
   letter-spacing: .1em;
@@ -365,11 +370,11 @@ kbd, .keycap {
 }
 .title-sub {
   position: relative;
-  display: inline-block;
-  margin-top: 8px;
-  padding-bottom: 10px;
+  display: block;
+  margin-top: 4px;
+  padding-bottom: 8px;
   font-family: var(--font-myth);
-  font-size: clamp(18px, 1.65vw, 24px);
+  font-size: clamp(16px, 1.45vw, 22px);
   font-weight: 700;
   letter-spacing: .24em;
   background: linear-gradient(180deg, #fffdf6 0%, #f0d9a8 75%, #c79a4b 100%);

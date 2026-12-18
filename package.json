@@ -22,7 +22,11 @@
     "sim:act1": "node scripts/run-act1-slice-bench.mjs",
     "sim:stress": "node scripts/run-m4-perf-stress.mjs",
     "i18n:check": "node scripts/check-i18n.mjs",
-    "analyze:telemetry": "node scripts/analyze-demo-telemetry.mjs"
+    "analyze:telemetry": "node scripts/analyze-demo-telemetry.mjs",
+    "desktop:verify": "node scripts/verify-desktop-pack.mjs",
+    "desktop:dev": "electron .",
+    "desktop:pack:win": "electron-builder --win portable dir",
+    "desktop:pack:linux": "electron-builder --linux tar.gz"
   },
   "dependencies": {
     "three": "^0.170.0"
@@ -38,5 +42,5 @@
     "vitest": "^3.2.7"
   },
   "description": "玄铁 — 东方赛博神话 3D 机甲对战游戏，支持第一人称战斗、立体空战、本地 AI、训练场与 WebRTC 联机。",
-  "license": "MIT"
+  "license": "UNLICENSED"
 }

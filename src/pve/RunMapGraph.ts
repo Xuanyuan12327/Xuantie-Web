@@ -5,12 +5,23 @@
 import { Rng } from '../sim/Rng';
 import type { RuleTier } from '../combat/rules/RuleEvents';
 
-export type MapNodeKind = 'combat' | 'elite' | 'event' | 'supply' | 'black_market' | 'boss' | 'intermission';
+export type MapNodeKind =
+  | 'combat'
+  | 'elite'
+  | 'event'
+  | 'supply'
+  | 'black_market'
+  | 'treasure'
+  | 'challenge'
+  | 'forge'
+  | 'hidden_elite'
+  | 'boss'
+  | 'intermission';
 
 export interface RunMapNode {
   id: string;
   act: 1 | 2 | 3 | 4;
-  layer: 0 | 1 | 2 | 3 | 4; // 0..2 branching layers, 3 = boss, 4 = intermission
+  layer: 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0..4 branching layers, 5 = boss, 6 = intermission
   lane: number;
   kind: MapNodeKind;
   nextIds: string[];
@@ -64,11 +75,15 @@ export interface RunEconomyState {
   players: PlayerEconomy[];
 }
 
-const LAYER_POOLS: Record<0 | 1 | 2, MapNodeKind[]> = {
+const LAYER_POOLS: Record<0 | 1 | 2 | 3 | 4, MapNodeKind[]> = {
   0: ['combat', 'combat', 'event', 'supply'],
-  1: ['combat', 'elite', 'event', 'black_market'],
-  2: ['elite', 'combat', 'supply', 'black_market'],
+  1: ['combat', 'event', 'treasure', 'supply', 'elite'],
+  2: ['elite', 'challenge', 'forge', 'event', 'black_market'],
+  3: ['combat', 'treasure', 'forge', 'hidden_elite', 'event'],
+  4: ['elite', 'forge', 'supply', 'black_market', 'challenge'],
 };
+
+const BRANCH_LAYERS = [0, 1, 2, 3, 4] as const;
 
 export function generateRunMap(seed: number, risk = 0): RunMapGraph {
   const s = (seed >>> 0) || 1;
@@ -77,16 +92,17 @@ export function generateRunMap(seed: number, risk = 0): RunMapGraph {
 
   for (const act of [1, 2, 3, 4] as const) {
     const nodes: RunMapNode[] = [];
-    const layerNodes: RunMapNode[][] = [[], [], []];
+    const layerNodes: RunMapNode[][] = [[], [], [], [], []];
 
-    for (const layer of [0, 1, 2] as const) {
-      const count = layer === 1 ? 3 : 2 + rng.int(2); // 2 or 3 nodes per layer
+    for (const layer of BRANCH_LAYERS) {
+      const count = layer % 2 === 1 ? 3 : 2 + rng.int(2); // 2 or 3 nodes per layer
       const pool = LAYER_POOLS[layer];
+      const anchorLane = rng.int(count);
       for (let lane = 0; lane < count; lane++) {
         let kind = pool[rng.int(pool.length)];
-        // Ensure every act layer 1+ has at least one combat/elite path
-        if (layer === 1 && lane === 0) kind = 'elite';
-        if (layer === 0 && lane === 0) kind = 'combat';
+        // Seed-randomized anchor guarantee: avoids rigid lane-0 lockstep while keeping combat/elite pace crisp
+        if (layer === 0 && lane === anchorLane) kind = 'combat';
+        else if (layer === 2 && lane === anchorLane) kind = rng.next() < 0.5 ? 'elite' : 'challenge';
         const node: RunMapNode = {
           id: `a${act}_l${layer}_${lane}`,
           act,
@@ -104,7 +120,7 @@ export function generateRunMap(seed: number, risk = 0): RunMapGraph {
     const bossNode: RunMapNode = {
       id: `a${act}_boss`,
       act,
-      layer: 3,
+      layer: 5,
       lane: 0,
       kind: 'boss',
       nextIds: [`a${act}_shop`],
@@ -113,15 +129,15 @@ export function generateRunMap(seed: number, risk = 0): RunMapGraph {
     const shopNode: RunMapNode = {
       id: `a${act}_shop`,
       act,
-      layer: 4,
+      layer: 6,
       lane: 0,
       kind: 'intermission',
       nextIds: act < 4 ? [`a${act + 1}_l0_0`] : [],
       cleared: false,
     };
 
-    // Connect layer 0 -> 1 -> 2 -> boss deterministically without orphan nodes
-    for (const l of [0, 1] as const) {
+    // Connect layer 0 -> 1 -> 2 -> 3 -> 4 -> boss deterministically without orphan nodes
+    for (const l of [0, 1, 2, 3] as const) {
       const cur = layerNodes[l];
       const nxt = layerNodes[l + 1];
       for (let i = 0; i < cur.length; i++) {
@@ -133,13 +149,14 @@ export function generateRunMap(seed: number, risk = 0): RunMapGraph {
         }
       }
       // Guarantee every node in next layer has >= 1 parent
-      for (const n of nxt) {
+      for (let ni = 0; ni < nxt.length; ni++) {
+        const n = nxt[ni];
         if (!cur.some((p) => p.nextIds.includes(n.id))) {
-          cur[0].nextIds.push(n.id);
+          cur[Math.min(cur.length - 1, ni)].nextIds.push(n.id);
         }
       }
     }
-    for (const n of layerNodes[2]) {
+    for (const n of layerNodes[4]) {
       n.nextIds.push(bossNode.id);
     }
 

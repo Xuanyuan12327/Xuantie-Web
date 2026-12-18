@@ -62,6 +62,8 @@ export interface PartGeo {
   geo: THREE.BufferGeometry;
   slot: MatSlot;
   tier: 0 | 1 | 2;
+  hasUv: boolean;
+  hasColor: boolean;
 }
 
 interface GroupTemplate {
@@ -223,12 +225,46 @@ function addBoxUV(geo: THREE.BufferGeometry, scale: number): void {
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
+/** Normalize a BufferAttribute (`color`) into 3-component linear Float32 RGB (`[0..1]`) for safe merging. */
+function normalizeColorAttribute(geo: THREE.BufferGeometry): boolean {
+  const srcCol = geo.attributes.color;
+  const count = geo.attributes.position.count;
+  const out = new Float32Array(count * 3);
+  if (!srcCol) {
+    out.fill(1);
+    geo.setAttribute('color', new THREE.BufferAttribute(out, 3));
+    return false;
+  }
+  const itemSize = srcCol.itemSize;
+  const arr = srcCol.array as ArrayLike<number>;
+  // BufferAttribute.getX/Y/Z already denormalizes when `normalized === true`;
+  // only scale if an integer buffer accidentally left `normalized === false`.
+  const scale = !srcCol.normalized
+    ? arr instanceof Uint16Array ? 1 / 65535 : arr instanceof Uint8Array ? 1 / 255 : 1
+    : 1;
+  const clampAo = (v: number): number => (!Number.isFinite(v) ? 1 : Math.max(0.45, Math.min(1, v)));
+  for (let i = 0; i < count; i++) {
+    const r = clampAo(srcCol.getX(i) * scale);
+    const g = itemSize >= 2 ? clampAo(srcCol.getY(i) * scale) : r;
+    const b = itemSize >= 3 ? clampAo(srcCol.getZ(i) * scale) : r;
+    out[i * 3] = r;
+    out[i * 3 + 1] = g;
+    out[i * 3 + 2] = b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(out, 3));
+  return true;
+}
+
 /** Clone + bake a mesh's transform into group-local space, normalising attributes for merging. */
-function normalizeGeo(src: THREE.BufferGeometry, matrix: THREE.Matrix4): THREE.BufferGeometry {
+function normalizeGeo(src: THREE.BufferGeometry, matrix: THREE.Matrix4): { geo: THREE.BufferGeometry; hadUv: boolean; hadColor: boolean } {
   const geo = src.clone();
   geo.applyMatrix4(matrix);
+  const hadUv = Boolean(geo.attributes.uv);
+  const hadColor = normalizeColorAttribute(geo);
   for (const name of Object.keys(geo.attributes)) {
-    if (name !== 'position' && name !== 'normal') geo.deleteAttribute(name);
+    if (name !== 'position' && name !== 'normal' && name !== 'uv' && name !== 'color') {
+      geo.deleteAttribute(name);
+    }
   }
   if (!geo.attributes.normal) geo.computeVertexNormals();
   if (!geo.index) {
@@ -239,9 +275,9 @@ function normalizeGeo(src: THREE.BufferGeometry, matrix: THREE.Matrix4): THREE.B
   }
   geo.morphAttributes = {};
   geo.clearGroups();
-  addBoxUV(geo, UV_SCALE);
+  if (!hadUv) addBoxUV(geo, UV_SCALE);
   geo.computeBoundingBox();
-  return geo;
+  return { geo, hadUv, hadColor };
 }
 
 function slotOf(material: THREE.Material | THREE.Material[]): MatSlot {
@@ -292,7 +328,7 @@ function buildTemplate(root: THREE.Object3D): MechTemplate {
 
   for (const gn of groupNodes) {
     const inv = new THREE.Matrix4().copy(gn.matrixWorld).invert();
-    const buckets = new Map<string, THREE.BufferGeometry[]>();
+    const buckets = new Map<string, { geos: THREE.BufferGeometry[]; hadUv: boolean; hadColor: boolean }>();
     gn.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || !mesh.geometry) return;
@@ -303,25 +339,30 @@ function buildTemplate(root: THREE.Object3D): MechTemplate {
         p = p.parent;
       }
       const m = new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld);
-      const geo = normalizeGeo(mesh.geometry as THREE.BufferGeometry, m);
+      const norm = normalizeGeo(mesh.geometry as THREE.BufferGeometry, m);
       const slot = slotOf(mesh.material as THREE.Material | THREE.Material[]);
-      const tier = tierOf(geo, slot);
+      const tier = tierOf(norm.geo, slot);
       const key = `${slot}:${tier}`;
-      const list = buckets.get(key);
-      if (list) list.push(geo);
-      else buckets.set(key, [geo]);
+      let entry = buckets.get(key);
+      if (!entry) {
+        entry = { geos: [], hadUv: true, hadColor: true };
+        buckets.set(key, entry);
+      }
+      entry.geos.push(norm.geo);
+      entry.hadUv = entry.hadUv && norm.hadUv;
+      entry.hadColor = entry.hadColor && norm.hadColor;
     });
 
     const parts: PartGeo[] = [];
-    for (const [key, geos] of buckets) {
+    for (const [key, entry] of buckets) {
       const [slot, tierStr] = key.split(':');
       const tier = Number(tierStr) as 0 | 1 | 2;
-      const merged = geos.length > 1 ? mergeGeometries(geos, false) : geos[0];
+      const merged = entry.geos.length > 1 ? mergeGeometries(entry.geos, false) : entry.geos[0];
       if (merged) {
-        if (geos.length > 1) merged.computeBoundingSphere();
-        parts.push({ geo: merged, slot: slot as MatSlot, tier });
+        if (entry.geos.length > 1) merged.computeBoundingSphere();
+        parts.push({ geo: merged, slot: slot as MatSlot, tier, hasUv: entry.hadUv, hasColor: entry.hadColor });
       } else {
-        for (const g of geos) parts.push({ geo: g, slot: slot as MatSlot, tier });
+        for (const g of entry.geos) parts.push({ geo: g, slot: slot as MatSlot, tier, hasUv: entry.hadUv, hasColor: entry.hadColor });
       }
     }
 
@@ -433,6 +474,21 @@ export function assembleGlbMech(kit: MechKit, id: MechId): boolean {
   if (!hip || !torso || !head || !armL || !armR || !elbowL || !elbowR || !legL || !legR || !shinL || !shinR) {
     console.warn(`[glb-mech] mech_${id}.glb 缺少关节节点`);
     return false;
+  }
+
+  // Enable baked GLB vertex-color AO on solid armor/joint/weapon slots when present
+  let anyAo = false;
+  for (const gt of tpl.groups.values()) {
+    if (gt.parts.some((p) => p.hasColor)) { anyAo = true; break; }
+  }
+  if (anyAo) {
+    for (const m of [
+      kit.mats.armorPrimary, kit.mats.armorSecondary, kit.mats.armorDark,
+      kit.mats.horn, kit.mats.joint, kit.mats.edgeWear, kit.mats.weapon, kit.mats.hazard,
+    ]) {
+      m.vertexColors = true;
+      m.needsUpdate = true;
+    }
   }
 
   // ---- joint pivots (MechKit convention: arm/leg roots in root space, elbows/shins/head relative) ----
@@ -589,4 +645,38 @@ export function mechTemplateStats(id: MechId): { groups: number; parts: number; 
   let parts = 0;
   for (const gt of tpl.groups.values()) parts += gt.parts.length;
   return { groups: tpl.groups.size, parts, mounts: tpl.mounts.length, flames: tpl.flames.length };
+}
+
+/** Verify whether the parsed GLB template supplies baked TEXCOORD_0 and COLOR_0 AO data. */
+export function mechTemplateHasAoAndUv(id: MechId): { hasUv: boolean; hasColor: boolean; minColor: number; meanColor: number } {
+  const tpl = getTemplate(id);
+  if (!tpl) return { hasUv: false, hasColor: false, minColor: 0, meanColor: 0 };
+  let total = 0;
+  let uvCount = 0;
+  let colCount = 0;
+  let minColor = 1;
+  let sumColor = 0;
+  let sumVerts = 0;
+  for (const gt of tpl.groups.values()) {
+    for (const p of gt.parts) {
+      total++;
+      if (p.hasUv) uvCount++;
+      if (p.hasColor) colCount++;
+      const col = p.geo.attributes.color;
+      if (col) {
+        for (let i = 0; i < col.count; i++) {
+          const r = col.getX(i);
+          if (r < minColor) minColor = r;
+          sumColor += r;
+          sumVerts++;
+        }
+      }
+    }
+  }
+  return {
+    hasUv: total > 0 && uvCount === total,
+    hasColor: total > 0 && colCount === total,
+    minColor: sumVerts > 0 ? minColor : 0,
+    meanColor: sumVerts > 0 ? sumColor / sumVerts : 0,
+  };
 }

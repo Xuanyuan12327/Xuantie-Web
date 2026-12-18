@@ -84,11 +84,11 @@ describe('S12 i18n & dynamic #ui-root mounting', () => {
     const root = doc.getElementById('ui-root') as unknown as { children: Array<{ textContent: string }> };
     expect(root).not.toBeNull();
     expect(root.children).toHaveLength(1);
-    expect(root.children[0].textContent).toBe('越肩动作视角（TPS）');
+    expect(root.children[0].textContent).toBe('过场演出视角（CG）');
     expect(renders).toBe(1);
 
     setLocale('en');
-    expect(root.children[0].textContent).toBe('Over-the-Shoulder (TPS)');
+    expect(root.children[0].textContent).toBe('Cinematic Cutscene Camera (CG)');
     expect(renders).toBe(2);
 
     handle.unmount();

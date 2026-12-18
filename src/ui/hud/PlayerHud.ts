@@ -43,6 +43,7 @@ export class PlayerHud {
   private adMax = -1;
   private readonly timer: HTMLElement;
   private readonly timerLabel: HTMLElement;
+  private readonly timerCol: HTMLElement | null;
   private readonly rpP1: HTMLElement;
   private readonly rpP2: HTMLElement;
   private readonly airCombo: HTMLElement;
@@ -84,6 +85,7 @@ export class PlayerHud {
     this.adBox = $('p1-ad');
     this.timer = $('hud-timer');
     this.timerLabel = $('hud-timer-label');
+    this.timerCol = this.timer.closest('.timer-col');
     this.rpP1 = $('rp-p1');
     this.rpP2 = $('rp-p2');
     this.airCombo = $('air-combo');
@@ -119,6 +121,11 @@ export class PlayerHud {
   }
 
   update(h: HudData, km: KeyMap): void {
+    // ---- Campaign / Boss mode: hide 1v1 opponent placeholder & frozen round timer ----
+    const hideP2 = Boolean(h.campaignMode);
+    toggleCls(this.p2.root, 'hidden', hideP2);
+    if (this.timerCol) toggleCls(this.timerCol, 'hidden', Boolean(h.hideTimer));
+
     // ---- 双方血条 / 能量 / 推进 ----
     const v1 = panelView(h.p1Hp, h.p1MaxHp, h.p1En, h.p1Prop, h.p1MaxProp, h.p1Guard, h.p1Parry, h.p1Broken);
     const v2 = panelView(h.p2Hp, h.p2MaxHp, h.p2En, h.p2Prop, h.p2MaxProp, h.p2Guard, h.p2Parry, h.p2Broken);

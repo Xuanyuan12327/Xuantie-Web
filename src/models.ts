@@ -11,7 +11,9 @@ import { buildCannon } from './art/mechs/builders/Cannon';
 import { buildTank } from './art/mechs/builders/Tank';
 import { buildDash } from './art/mechs/builders/Dash';
 import { assembleGlbMech } from './art/mechs/GlbMech';
-import { evaluatePoseTrack, findM2PoseTrack, type M2PoseClipKey } from './art/mechs/PoseTrack';
+import {
+  evaluatePoseTrack, findM2PoseTrack, type M2PoseClipKey, type PoseSample,
+} from './art/mechs/PoseTrack';
 
 export type RigClip =
   | 'idle' | 'attack' | 'skill' | 'dash' | 'guard' | 'hurt' | 'dead'
@@ -98,6 +100,8 @@ export interface RigAnim {
   castSkill?: number; // 0..2
   spin?: boolean;
   guard?: boolean;
+  parry?: boolean;
+  staggered?: boolean;
   charging?: boolean;
   fastFall?: boolean;
   hover?: boolean;
@@ -517,6 +521,19 @@ export class MechRig {
 
   // ---------------- pose / animation ----------------
 
+  private applyPoseSample(pose: PoseSample, includeElbows = true): void {
+    const k = this.kit;
+    k.torso.rotation.set(pose.torsoX, pose.torsoY, pose.torsoZ);
+    k.armR.rotation.x = pose.armRX; k.armR.rotation.z = pose.armRZ;
+    k.armL.rotation.x = pose.armLX; k.armL.rotation.z = pose.armLZ;
+    if (includeElbows) {
+      k.elbowR.rotation.x = pose.elbowRX;
+      k.elbowL.rotation.x = pose.elbowLX;
+    }
+    k.body.position.y += pose.bodyY;
+    k.body.position.z += pose.bodyZ;
+  }
+
   private resetPose(): void {
     const p = this.pose;
     const k = this.kit;
@@ -581,18 +598,7 @@ export class MechRig {
     if (clip === 'attack') {
       const track = findM2PoseTrack(id, 'attack');
       if (track) {
-        const pose = evaluatePoseTrack(track, st);
-        torso.rotation.x = pose.torsoX;
-        torso.rotation.y = pose.torsoY;
-        torso.rotation.z = pose.torsoZ;
-        armR.rotation.x = pose.armRX;
-        armR.rotation.z = pose.armRZ;
-        armL.rotation.x = pose.armLX;
-        armL.rotation.z = pose.armLZ;
-        elbowR.rotation.x = pose.elbowRX;
-        elbowL.rotation.x = pose.elbowLX;
-        body.position.y += pose.bodyY;
-        body.position.z += pose.bodyZ;
+        this.applyPoseSample(evaluatePoseTrack(track, st));
       } else {
         const k = Math.min(1, st / 0.16);
         if (this.def.basic.type === 'melee') {
@@ -620,18 +626,7 @@ export class MechRig {
       const skillKey: M2PoseClipKey = sid === 0 ? 'skill_q' : sid === 1 ? 'skill_e' : 'skill_r';
       const skillTrack = !a.spin && !a.charging ? findM2PoseTrack(id, skillKey) : null;
       if (skillTrack) {
-        const pose = evaluatePoseTrack(skillTrack, st);
-        torso.rotation.x = pose.torsoX;
-        torso.rotation.y = pose.torsoY;
-        torso.rotation.z = pose.torsoZ;
-        armR.rotation.x = pose.armRX;
-        armR.rotation.z = pose.armRZ;
-        armL.rotation.x = pose.armLX;
-        armL.rotation.z = pose.armLZ;
-        elbowR.rotation.x = pose.elbowRX;
-        elbowL.rotation.x = pose.elbowLX;
-        body.position.y += pose.bodyY;
-        body.position.z += pose.bodyZ;
+        this.applyPoseSample(evaluatePoseTrack(skillTrack, st));
       } else if (a.spin) {
         this.spinAngle += dt * 26;
         torso.rotation.y = 0;
@@ -682,32 +677,47 @@ export class MechRig {
         torso.rotation.x = 0.1;
       }
     } else if (clip === 'dash') {
-      torso.rotation.x = 0.42;
-      body.position.z = 0.2;
-      torso.position.y = -0.1;
-      armL.rotation.x = 1.0;
-      const heavyDash = id === 'tank' || id === 'anvil';
-      armR.rotation.x = heavyDash ? -0.5 : -0.2;
-      if (heavyDash) elbowR.rotation.x = -0.55;
+      const dashTrack = findM2PoseTrack(id, 'dash');
+      if (dashTrack) {
+        this.applyPoseSample(evaluatePoseTrack(dashTrack, st));
+      } else {
+        torso.rotation.x = 0.42;
+        body.position.z = 0.2;
+        torso.position.y = -0.1;
+        armL.rotation.x = 1.0;
+        const heavyDash = id === 'tank' || id === 'anvil';
+        armR.rotation.x = heavyDash ? -0.5 : -0.2;
+        if (heavyDash) elbowR.rotation.x = -0.55;
+      }
       legL.rotation.x = 0.55;
       legR.rotation.x = -0.5;
     } else if (clip === 'hurt') {
-      const k = Math.max(0, 1 - st / 0.24);
-      torso.rotation.x = -0.3 * k;
-      torso.position.z = -0.16 * k;
-      armL.rotation.x = 0.5 * k;
-      armR.rotation.x = this.baseWeaponX - 0.4 * k;
-    } else if (clip === 'guard') {
-      torso.rotation.x = 0.08;
-      torso.position.y -= 0.08;
-      if (id === 'tank') {
-        armL.rotation.set(-1.3, 0.4, 0);
-        elbowL.rotation.x = -1.25;
+      const hurtTrack = findM2PoseTrack(id, a.staggered ? 'staggered' : 'hurt');
+      if (hurtTrack) {
+        this.applyPoseSample(evaluatePoseTrack(hurtTrack, st));
       } else {
-        armL.rotation.x = -1.25;
-        armR.rotation.x = -1.15;
-        elbowL.rotation.x = -0.9;
-        elbowR.rotation.x = -0.9;
+        const k = Math.max(0, 1 - st / 0.24);
+        torso.rotation.x = -0.3 * k;
+        torso.position.z = -0.16 * k;
+        armL.rotation.x = 0.5 * k;
+        armR.rotation.x = this.baseWeaponX - 0.4 * k;
+      }
+    } else if (clip === 'guard') {
+      const parryTrack = a.parry ? findM2PoseTrack(id, 'parry') : null;
+      if (parryTrack) {
+        this.applyPoseSample(evaluatePoseTrack(parryTrack, st));
+      } else {
+        torso.rotation.x = 0.08;
+        torso.position.y -= 0.08;
+        if (id === 'tank') {
+          armL.rotation.set(-1.3, 0.4, 0);
+          elbowL.rotation.x = -1.25;
+        } else {
+          armL.rotation.x = -1.25;
+          armR.rotation.x = -1.15;
+          elbowL.rotation.x = -0.9;
+          elbowR.rotation.x = -0.9;
+        }
       }
     } else if (clip === 'dead') {
       const k = Math.min(1, st / 0.55);
@@ -717,16 +727,21 @@ export class MechRig {
       armL.rotation.x = 0.6 * k;
       armR.rotation.x = 0.6 * k;
     } else if (clip === 'jump') {
-      torso.rotation.x = -0.1;
-      body.position.y = 0.06;
+      const jumpTrack = findM2PoseTrack(id, 'jump');
+      if (jumpTrack) {
+        this.applyPoseSample(evaluatePoseTrack(jumpTrack, st), false);
+      } else {
+        torso.rotation.x = -0.1;
+        body.position.y = 0.06;
+        armL.rotation.x = -0.25;
+        armR.rotation.x = this.baseWeaponX - 0.2;
+        armL.rotation.z = 0.32;
+        armR.rotation.z = -0.26;
+      }
       legL.rotation.x = -0.55;
       legR.rotation.x = -0.2;
       shinL.rotation.x = 0.95;
       shinR.rotation.x = 0.6;
-      armL.rotation.x = -0.25;
-      armR.rotation.x = this.baseWeaponX - 0.2;
-      armL.rotation.z = 0.32;
-      armR.rotation.z = -0.26;
     } else if (clip === 'fall') {
       const fl = Math.sin(t * 14) * 0.04;
       if (a.hover) {
@@ -778,10 +793,16 @@ export class MechRig {
       shinR.rotation.x = 0.5;
     } else if (clip === 'landing') {
       // crouch absorbing the impact, recovering over the recovery window
+      const landTrack = findM2PoseTrack(id, 'landing');
+      if (landTrack) {
+        this.applyPoseSample(evaluatePoseTrack(landTrack, st), false);
+      } else {
+        const rec0 = Math.max(0, 1 - st / 0.16);
+        torso.position.y = -0.2 * rec0;
+        torso.rotation.x = 0.2 * rec0;
+        body.position.y = -0.05 * rec0;
+      }
       const rec = Math.max(0, 1 - st / 0.16);
-      torso.position.y = -0.2 * rec;
-      torso.rotation.x = 0.2 * rec;
-      body.position.y = -0.05 * rec;
       legL.rotation.x = -0.45 * rec;
       legR.rotation.x = -0.45 * rec;
       shinL.rotation.x = 0.9 * rec;

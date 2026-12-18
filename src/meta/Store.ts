@@ -332,11 +332,12 @@ export class MetaStore {
           if (s.armory && typeof s.armory === 'object') {
             const defArmory = createDefaultArmoryProfile();
             const rawA = s.armory as Partial<ArmoryProfileState>;
+            const rawTalents = rawA.talents as Record<string, unknown> | undefined;
             p.armory = {
               talents: {
-                emergency_armor: num(rawA.talents?.emergency_armor, 0),
-                intermission_discount: num(rawA.talents?.intermission_discount, 0),
-                revive_charge: num(rawA.talents?.revive_charge, 0),
+                emergency_armor: num(rawTalents?.emergency_armor, 0),
+                intermission_discount: num(rawTalents?.intermission_discount, 0),
+                posture_focus: num(rawTalents?.posture_focus ?? rawTalents?.revive_charge, 0),
               },
               ownedArmoryIds: Array.isArray(rawA.ownedArmoryIds) ? rawA.ownedArmoryIds.filter((x): x is string => typeof x === 'string') : defArmory.ownedArmoryIds,
               equippedHangar: typeof rawA.equippedHangar === 'string' ? rawA.equippedHangar : defArmory.equippedHangar,

@@ -3,7 +3,7 @@
  * 对外暴露 UI 门面与 main.ts 需要的更新接口；逐帧只做缓存 diff 写入。
  */
 import type { MechId } from '../../config';
-import type { KeyMap } from '../../input';
+import type { InputDeviceMode, KeyMap } from '../../input';
 import { $, setText, toggleCls } from '../core/dom';
 import { CombatFeed, type FeedKind } from './CombatFeed';
 import { ObjectiveTracker, type FieldInfo, type PveInfo } from './ObjectiveTracker';
@@ -39,9 +39,9 @@ export class HudController {
     this.objective.update(field, pve, ruleText);
   }
 
-  /** 键位变更后刷新技能栏键帽（主代理在设置应用后调用 ui.refreshKeyHints） */
-  refreshKeyHints(km: KeyMap): void {
-    this.deck.refreshKeys(km);
+  /** 键位或设备变更后刷新技能栏键帽（主代理在设置应用后调用 ui.refreshKeyHints） */
+  refreshKeyHints(km: KeyMap, device: InputDeviceMode = 'kbm'): void {
+    this.deck.refreshKeys(km, device);
   }
 
   setPing(ms: number | null, extra?: { jitter?: number }): void {

@@ -8,7 +8,10 @@ import {
 } from '../src/models';
 import type { MechDyn } from '../src/art/mechs/MechKit';
 import {
-  parseMechGlb, hasMechAsset, resetMechAssets, mechTemplateStats, preloadMechAssets,
+  ALL_M2_POSE_CLIP_KEYS, evaluatePoseTrack, findM2PoseTrack,
+} from '../src/art/mechs/PoseTrack';
+import {
+  parseMechGlb, hasMechAsset, resetMechAssets, mechTemplateStats, mechTemplateHasAoAndUv, preloadMechAssets,
 } from '../src/art/mechs/GlbMech';
 
 /** GLB 机甲由 scripts/blender-mech-export.py 从 mech-redesign/blend 导出到 public/art/mechs。 */
@@ -39,6 +42,12 @@ describe('GLB 新机甲接入（Blender .blend → GLB → MechKit）', () => {
       expect(st!.groups).toBeGreaterThanOrEqual(14);
       expect(st!.mounts).toBeGreaterThanOrEqual(12);
       expect(st!.flames).toBeGreaterThanOrEqual(2);
+      const aoUv = mechTemplateHasAoAndUv(id);
+      expect(aoUv.hasUv, `mech_${id}.glb 应含 TEXCOORD_0 UV`).toBe(true);
+      expect(aoUv.hasColor, `mech_${id}.glb 应含 COLOR_0 AO 顶点色`).toBe(true);
+      expect(aoUv.minColor, `mech_${id}.glb AO 不应发黑`).toBeGreaterThanOrEqual(0.45);
+      expect(aoUv.meanColor, `mech_${id}.glb AO 均值应在健康区间`).toBeGreaterThanOrEqual(0.65);
+      expect(aoUv.meanColor).toBeLessThanOrEqual(1.0);
     }
   }, HEAVY);
 
@@ -119,5 +128,21 @@ describe('GLB 新机甲接入（Blender .blend → GLB → MechKit）', () => {
     expect(hasMechAsset('blade')).toBe(true);
     expect(hasMechAsset('cannon')).toBe(false);
     expect(hasMechAsset('wolf')).toBe(false);
+  });
+
+  it('M2-02 PoseTrack 全 7 机覆盖全部 10 态动作关键帧且无 NaN', () => {
+    for (const id of MECH_ORDER) {
+      for (const clip of ALL_M2_POSE_CLIP_KEYS) {
+        const track = findM2PoseTrack(id, clip);
+        expect(track, `${id}.${clip} track`).not.toBeNull();
+        expect(track!.keyframes.length).toBeGreaterThanOrEqual(2);
+        for (const u of [0, 0.25, 0.5, 0.75, 1]) {
+          const sample = evaluatePoseTrack(track!, track!.duration * u);
+          for (const val of Object.values(sample)) {
+            expect(Number.isFinite(val), `${id}.${clip}@${u}`).toBe(true);
+          }
+        }
+      }
+    }
   });
 });

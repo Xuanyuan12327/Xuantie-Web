@@ -189,7 +189,7 @@ describe('S19 Act 1 Dynamic UI Screens & Slice Loop', () => {
   it('completes a full Act 1 slice progression from layer 0 through Zhenyue Boss and Intermission', () => {
     const runner = new Act1SliceRunner({ mech: 'blade', seed: 9001, risk: 0 });
 
-    for (let step = 0; step < 4; step++) {
+    for (let step = 0; step < 6; step++) {
       const choices = runner.availableNodes();
       expect(choices.length).toBeGreaterThan(0);
       const node = choices[0];

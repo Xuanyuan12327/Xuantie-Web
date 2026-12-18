@@ -8,9 +8,10 @@
     "cores": "オーバークロック核"
   },
   "camera": {
-    "tps": "肩越しアクション視点（TPS）",
-    "fp": "一人称視点（FP）",
-    "arena": "タクティカル俯瞰（Arena）"
+    "tp": "三人称視点：V で一人称へ切替",
+    "fp": "一人称視点：V で三人称へ切替",
+    "tps": "カットシーン演出カメラ（CG）",
+    "arena": "三人称バトルカメラ"
   },
   "pve": {
     "act": "第 {act} 幕",
@@ -20,6 +21,10 @@
     "eventNode": "選択イベント",
     "supplyNode": "補給ポッド",
     "blackMarketNode": "闇市ショップ",
+    "treasureNode": "玄鉄宝箱",
+    "challengeNode": "試練の檻",
+    "forgeNode": "鍛造炉",
+    "hiddenEliteNode": "禁忌残影",
     "shopNode": "戦間整備ドック",
     "choosePath": "ルート選択（第 {layer} 層）",
     "intermissionTitle": "戦間整備ドック・第 {act} 幕",
@@ -75,6 +80,10 @@
     "normalTitle": "第四幕制覇・通常エンディング",
     "trueTitle": "星穹黎明・真エンディング（原初玄鉄）",
     "buildSummary": "ビルド概要",
+    "riskLabel": "天劫リスク",
+    "secUnit": "秒",
+    "cardsUnit": "枚カード",
+    "relicsUnit": "個レリック",
     "shareExport": "戦績カードをエクスポート",
     "credits": "クレジット・『玄鉄』プレイ感謝",
     "returnHome": "記録してタイトルへ戻る"
@@ -98,13 +107,48 @@
     "codexPct": "図鑑達成率 {pct}%",
     "talents": "強化タレント（上限 Lv.3）",
     "shop": "合金ショップ＆ハンガー",
-    "skinsAndCodex": "スキンプリセット＆記録"
+    "skinsAndCodex": "スキンプリセット＆記録",
+    "coins": "{coins} 合金コイン",
+    "owned": "所持済み",
+    "equipped": "装備中",
+    "locked": "未開放",
+    "defaultSkin": "標準工場塗装",
+    "maxLevel": "最大 Lv.3",
+    "milestones": "機体マイルストーン：{count}",
+    "honors": "栄誉：{cur}/{total}"
+  },
+  "dialogue": {
+    "next": "次へ",
+    "startFight": "開戦",
+    "skip": "スキップ"
   },
   "titleBar": {
+    "resume": "作戦再開",
     "campaign": "4幕キャンペーン",
     "bossRush": "ボスラッシュ",
     "daily": "デイリーシード",
     "armory": "工廠・図鑑",
     "lang": "言語: 日本語"
+  },
+  "event": {
+    "shardsGain": "欠片 +{val}",
+    "shardsCost": "欠片 -{val}",
+    "hpGain": "装甲 +{val}%",
+    "hpCost": "装甲 -{val}%",
+    "cardReward": "ランダムカード",
+    "relicReward": "レリック獲得",
+    "curseRisk": "呪印リスク"
+  },
+  "build": {
+    "inspectBtn": "ビルド一覧 ({count})",
+    "title": "現在のラン・ビルド",
+    "core": "装備コア",
+    "cards": "ルールカード",
+    "relics": "レリック＆消耗品",
+    "consumables": "戦術修復キット",
+    "heat": "適用中の天劫効果",
+    "empty": "未獲得",
+    "close": "閉じる [B / Esc]",
+    "upgradeDelta": "強化効果"
   }
 }

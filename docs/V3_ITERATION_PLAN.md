@@ -22,8 +22,8 @@
 1. **入口与挂载点**：
    - 在 [index.html](file:///d:/trae-work/steel_arena/web/index.html) 显式放置 `<div id="ui-root" aria-live="polite"></div>`，启动时在 [src/main.ts](file:///d:/trae-work/steel_arena/web/src/main.ts) 调用 `ensureUiRoot()`。
    - “破阵试炼（PvE）”与新增入口统一通过 [CampaignController.ts](file:///d:/trae-work/steel_arena/web/src/pve/CampaignController.ts) 串联 `HeatPactModal` → `RunMapScreen` → 玩家手操 3D 战斗 → `CardRewardScreen` / `EventChoiceScreen` → `IntermissionScreen` → `EndingScreen`。
-2. **越肩动作视角默认化与多敌目标追踪**：
-   - [ThirdPersonActionController.ts](file:///d:/trae-work/steel_arena/web/src/camera/ThirdPersonActionController.ts) 设为主力默认视角（除非显式 `?fp=1` 或 `?arena=1`，`KeyV` 仍可 3 档切换）。
+2. **战斗双视角口径修正与多敌目标追踪**：
+   - 严格按 `STEAM_GAP_AUDIT.md` §8.8 / §9 口径：对战仅保留「第三人称（[BattleCameraRig.ts](file:///d:/trae-work/steel_arena/web/src/camera/BattleCameraRig.ts)，默认）↔ 第一人称（[FirstPersonController.ts](file:///d:/trae-work/steel_arena/web/src/camera/FirstPersonController.ts)）」2 档切换；[ThirdPersonActionController.ts](file:///d:/trae-work/steel_arena/web/src/camera/ThirdPersonActionController.ts) 降级为过场 CG / Boss 演出 / 处决运镜，不再作为战斗主力视角。
    - [src/main.ts](file:///d:/trae-work/steel_arena/web/src/main.ts) 相机、瞄准与 `Tab` 切锁改走 `battle.primaryTargetOf(own)`，不再写死唯一对手 `fighters[1]`。
 3. **18 个构筑钩子全触发 + Boss 走真实战斗判定**：
    - 在 [src/main.ts](file:///d:/trae-work/steel_arena/web/src/main.ts) / [CampaignController.ts](file:///d:/trae-work/steel_arena/web/src/pve/CampaignController.ts) 进入战斗时调用 `battle.rules.equip(0, core/cards/relics)`，使 170 张规则卡与 8 玄核真正影响实机数值与特效。
@@ -66,7 +66,7 @@
 | 编号 | 事项 | 状态 | 验收证据 / 说明 |
 | --- | --- | --- | --- |
 | P0-1 | `#ui-root` + `ensureUiRoot()` + `CampaignController` 串联全流程 | ✅ 完成 | `index.html` `#ui-root`；`main.ts` 启动调用 `ensureUiRoot()`；E2E 实测 标题栏 → 天劫仪 → 分支图 → 战斗 → 选卡 → 整备站 → 结局 全程真实点击 |
-| P0-2 | TPS 默认视角 + `primaryTargetOf` 多敌目标 | ✅ 完成 | E2E：真实 WASD 位移 4.43 单位、T 锁定 + 真实鼠标左键普攻命中（敌方 HP 131→117）；`Tab` 切锁由单测覆盖 |
+| P0-2 | 战斗仅保留第三人称+第一人称 2 档视角（越肩降级 CG） + `primaryTargetOf` | 🔄 已口径修正（M1-05） | 按 `STEAM_GAP_AUDIT.md` §8.8/§9 取消越肩作为战斗默认视角，改由 `BattleCameraRig` ↔ `FirstPersonController` 二档切换 |
 | P0-3 | 构筑钩子接入实机 + Boss 走真实战斗判定 | ✅ 完成 | 每场战斗 `battle.rules.equip(0, 核 + 已选卡)`；E2E 第 2 场起 `rules.getEquipped(0)` 1→2→3→4；Boss 经 `spawnCampaignBoss` + `applyBossStrike()` 进入真实 3D 战斗（BossHud / 对话暂停冻结 / 击杀结算） |
 | P0-4 | 产物接线审计 + Chrome 肉鸽 E2E 门禁 | ✅ 完成 | `npm run audit:bundle` 62/62；`npm run test:e2e:roguelike` 60/60、0 console error；`npm run test:e2e` 35/35 |
 | P1-1 | 军械库 / 七机图鉴 / 买断制界面挂主页 | ✅ 完成 | E2E：军械库弹窗 3 天赋 / 10 条目 / 8 涂装预设，真实点击关闭 |
@@ -98,3 +98,7 @@
 - E2E 清场为测试捷径（置 0 血量 + `kill()`）；真实输入只覆盖 WASD 位移与锁定普攻命中一次。
 - `spawnAct1MinionWave` 的 MechRig 替换存在少量 GPU 几何体未递归释放（每遭遇一次性）；`skyDome` 延迟到下一次 `setupBattleEnv()` 释放。
 - HUD 布局基线按本机 Windows 字体（Bahnschrift）刷新，跨平台可能超出 ±3px。
+
+### 4.5 复核追加项（2026-12-18）
+
+- **P0-2 视角验收口径不通过（追加缺陷）**：需求明确「对战视角只要求第一人称和第三人称」。当前实现把 `ThirdPersonActionController`（从机甲右后上方观察的越肩动作视角，`TPS_RIGHT_OFFSET=0.95 / TPS_ARM_LENGTH=4.8`）设为主力默认视角，并保留 `KeyV` 三档循环（越肩 / 第一人称 / 俯视 Arena）；该越肩后方视角**可以保留，但只能用于播放 CG/剧情演出时的运镜，不得用于对战**——对战需按"仅第一人称 + 第三人称"重新收敛。详见 `docs/STEAM_GAP_AUDIT.md` 8.8。

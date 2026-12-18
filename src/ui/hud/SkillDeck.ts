@@ -3,7 +3,8 @@
  * 技能图标全部来自 icons.ts 的内联 SVG（currentColor），不再引用 ui_icon_*.png。
  */
 import { MECHS, type MechId } from '../../config';
-import { keyLabel, type KeyMap } from '../../input';
+import type { InputDeviceMode, KeyMap } from '../../input';
+import { glyphForAction } from '../components/KeyCap';
 import { $, setStyle, toggleCls } from '../core/dom';
 import { SkillSlot } from '../components/SkillSlot';
 import { icon, mechSkillIcon } from '../icons';
@@ -57,12 +58,12 @@ export class SkillDeck {
     this.refreshKeys(km);
   }
 
-  /** 键位变更后刷新全部槽位键帽（不改图标） */
-  refreshKeys(km: KeyMap): void {
-    this.basic.setKey('LMB');
-    this.dash.setKey(keyLabel(km.dash));
-    for (let i = 0; i < 3; i++) this.skills[i].setKey(keyLabel(km[SKILL_ACTS[i]]));
-    this.od.setKey(keyLabel(km.overdrive));
+  /** 键位或输入设备变更后刷新全部槽位键帽（不改图标） */
+  refreshKeys(km: KeyMap, device: InputDeviceMode = 'kbm'): void {
+    this.basic.setKey(device === 'kbm' ? 'LMB' : device === 'ps' ? 'R2' : 'RT');
+    this.dash.setKey(glyphForAction('dash', km, device));
+    for (let i = 0; i < 3; i++) this.skills[i].setKey(glyphForAction(SKILL_ACTS[i], km, device));
+    this.od.setKey(glyphForAction('overdrive', km, device));
   }
 
   update(h: HudData, _km: KeyMap): void {

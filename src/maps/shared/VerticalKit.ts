@@ -680,19 +680,143 @@ function layoutDojo(ctx: KitCtx, f: Frame): void {
   }
 }
 
+export type ArenaLayoutVariant = 'atrium' | 'highways' | 'pillars';
+
+export interface ArenaExpandOptions {
+  variant?: ArenaLayoutVariant;
+  bossArena?: boolean;
+  /** Horizontal X/Z multiplier layered on top of ARENA_SCALE while preserving Y platform heights. */
+  horizontalMul?: number;
+}
+
+function addModularPillar(
+  ctx: KitCtx,
+  base: ArenaBase,
+  x: number,
+  z: number,
+  hw: number,
+  hd: number,
+  height: number,
+): void {
+  const grp = new THREE.Group();
+  grp.position.set(x, 0, z);
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(hw * 2.15, 0.34, hd * 2.15), ctx.trimMat);
+  plinth.position.y = 0.17;
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  const body = new THREE.Mesh(new THREE.BoxGeometry(hw * 2, height, hd * 2), ctx.sideMat);
+  body.position.y = height * 0.5;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(hw * 2.12, 0.24, hd * 2.12), ctx.trimMat);
+  cap.position.y = height + 0.12;
+  cap.castShadow = true;
+  cap.receiveShadow = true;
+  const glow = new THREE.Mesh(
+    new THREE.BoxGeometry(hw * 2.04, 0.08, hd * 2.04),
+    new THREE.MeshBasicMaterial({ color: ctx.t.edge, transparent: true, opacity: 0.45 }),
+  );
+  glow.position.y = height * 0.72;
+  grp.add(plinth, body, cap, glow);
+  ctx.vg.add(grp);
+
+  base.obstacles.push({
+    id: 200 + base.obstacles.length,
+    x,
+    z,
+    hw,
+    hd,
+    hp: 9999,
+    maxHp: 9999,
+    breakable: false,
+    alive: true,
+    mesh: grp,
+    baseY: 0,
+    height: height + 0.24,
+  });
+}
+
+function applyModularLayout(
+  ctx: KitCtx,
+  base: ArenaBase,
+  hw: number,
+  hd: number,
+  variant: ArenaLayoutVariant,
+): void {
+  if (variant === 'atrium') {
+    for (const [sx, sz] of [[0.78, 0.52], [-0.78, 0.52], [0.78, -0.52], [-0.78, -0.52]] as const) {
+      addPlatform(ctx, { type: 'one_way', x: sx * hw, z: sz * hd, y: 3.1, hw: 1.5, hd: 1.4, height: 0.16 });
+    }
+    addJumpPad(ctx, -hw * 0.72, 0, 1, 0, 18.5, 11.5);
+    addJumpPad(ctx, hw * 0.72, 0, -1, 0, 18.5, 11.5);
+    return;
+  }
+  if (variant === 'highways') {
+    for (const sz of [-0.58, 0.58] as const) {
+      addPlatform(ctx, { type: 'one_way', x: 0, z: sz * hd, y: 4.1, hw: Math.max(4.5, hw * 0.34), hd: 1.45, height: 0.18 });
+    }
+    addUpdraft(ctx, 0, hd * 0.36, 1.3, 10.5, 34, 11.2);
+    addUpdraft(ctx, 0, -hd * 0.36, 1.3, 10.5, 34, 11.2);
+    return;
+  }
+  // 'pillars': 4 cover columns breaking long ranged sightlines without clipping central duel spawn
+  for (const [sx, sz] of [[0.42, 0.38], [-0.42, 0.38], [0.42, -0.38], [-0.42, -0.38]] as const) {
+    addModularPillar(ctx, base, sx * hw, sz * hd, 0.95, 0.95, 3.6);
+  }
+}
+
+function applyBossArenaVariant(ctx: KitCtx, mapId: MapId, hw: number, hd: number): void {
+  const accentMat = new THREE.MeshBasicMaterial({ color: ctx.t.edge });
+  for (const [sx, sz] of [[0.76, 0.7], [-0.76, 0.7], [0.76, -0.7], [-0.76, -0.7]] as const) {
+    const px = sx * hw;
+    const pz = sz * hd;
+    const grp = new THREE.Group();
+    grp.position.set(px, 0, pz);
+    if (mapId === 'dojo') {
+      const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.65, 1.3, 8), ctx.trimMat);
+      basin.position.y = 0.65;
+      const flame = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), accentMat);
+      flame.position.y = 1.55;
+      grp.add(basin, flame);
+    } else if (mapId === 'deepsea') {
+      const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.68, 3.8, 10), ctx.sideMat);
+      pylon.position.y = 1.9;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.07, 6, 16), accentMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 3.1;
+      grp.add(pylon, ring);
+    } else if (mapId === 'cyber') {
+      const gate = new THREE.Mesh(new THREE.BoxGeometry(0.75, 4.4, 0.75), ctx.sideMat);
+      gate.position.y = 2.2;
+      const neon = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.25, 0.84), accentMat);
+      neon.position.y = 3.9;
+      grp.add(gate, neon);
+    } else {
+      const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.85, 2.8, 6), ctx.sideMat);
+      pier.position.y = 1.4;
+      const crucible = new THREE.Mesh(new THREE.TorusGeometry(0.65, 0.09, 6, 12), accentMat);
+      crucible.rotation.x = Math.PI / 2;
+      crucible.position.y = 2.85;
+      grp.add(pier, crucible);
+    }
+    ctx.vg.add(grp);
+  }
+}
+
 /**
  * Widen a base arena and layer the shared vertical kit (platforms, moving lifts,
  * jump pads, updrafts) on top. Gameplay coordinates (bounds, obstacles, hazards,
- * spawns) are scaled to match the enlarged geometry; the base group is kept intact
- * and simply scaled, while the vertical kit is authored on normalized anchors of
- * the effective bounds so the layout adapts to any ARENA_SCALE.
+ * spawns) are scaled to match the enlarged geometry; vertical height stays anchored
+ * to `k` even when horizontalMul > 1.0 so jump/updraft mechanics remain intact.
  */
-export function expandArena(base: ArenaBase, k: number): ArenaRuntime {
+export function expandArena(base: ArenaBase, k: number, opts: ArenaExpandOptions = {}): ArenaRuntime {
   const mapId = base.mapId;
   const t = THEMES[mapId];
+  const hMul = Math.max(1, opts.horizontalMul ?? 1);
+  const kx = k * hMul;
   const root = new THREE.Group();
   root.name = `arena-${mapId}`;
-  base.group.scale.setScalar(k);
+  base.group.scale.set(kx, k, kx);
   root.add(base.group);
   const vg = new THREE.Group();
   vg.name = 'vertical-kit';
@@ -700,17 +824,17 @@ export function expandArena(base: ArenaBase, k: number): ArenaRuntime {
 
   // ---- gameplay data scaled to the enlarged floor ----
   const b = base.bounds;
-  if (b.type === 'circle') b.r *= k;
-  else { b.hw *= k; b.hd *= k; }
+  if (b.type === 'circle') b.r *= kx;
+  else { b.hw *= kx; b.hd *= kx; }
   const baseObsH = mapId === 'lava' ? 2.3 : 2.2;
   for (const o of base.obstacles) {
-    o.x *= k; o.z *= k; o.hw *= k; o.hd *= k;
+    o.x *= kx; o.z *= kx; o.hw *= kx; o.hd *= kx;
     o.height = baseObsH * k;
   }
   for (const h of base.hazards) {
-    h.x *= k; h.z *= k; h.r *= k; h.hw *= k; h.hd *= k;
+    h.x *= kx; h.z *= kx; h.r *= kx; h.hw *= kx; h.hd *= kx;
   }
-  for (const s of base.spawns) { s.x *= k; s.z *= k; }
+  for (const s of base.spawns) { s.x *= kx; s.z *= kx; }
 
   // ---- shared kit materials ----
   const topTex = makeTopTexture(t);
@@ -743,6 +867,9 @@ export function expandArena(base: ArenaBase, k: number): ArenaRuntime {
     else if (mapId === 'cyber') layoutCyber(ctx, f);
     else layoutDojo(ctx, f);
   }
+
+  if (opts.variant) applyModularLayout(ctx, base, hw, hd, opts.variant);
+  if (opts.bossArena) applyBossArenaVariant(ctx, mapId, hw, hd);
 
   // keep spawn points out from under solid overhead slabs so a standing jump is never head-blocked
   for (const sp of base.spawns) {

@@ -21,6 +21,13 @@ function hexCss(c: number): string {
   return `#${(c & 0xffffff).toString(16).padStart(6, '0')}`;
 }
 
+export interface ThreatArcSpec {
+  /** Relative horizontal angle in radians from camera forward (0 = ahead, +PI/2 = right, PI = behind). */
+  angleRad: number;
+  urgent: boolean;
+  intensity: number;
+}
+
 export class ImpactHud {
   private readonly root: HTMLDivElement;
   private readonly combo: HTMLDivElement;
@@ -31,6 +38,7 @@ export class ImpactHud {
   private readonly cutin: HTMLDivElement;
   private readonly lines: HTMLDivElement;
   private readonly ink: HTMLDivElement;
+  private readonly threatArcs: HTMLDivElement[];
   private comboN = 0;
   private comboAt = 0;
   private comboDmg = 0;
@@ -43,6 +51,12 @@ export class ImpactHud {
     this.root.innerHTML = `
       <div class="ih-lines"></div>
       <div class="ih-ink"></div>
+      <div class="ih-threat-layer" aria-hidden="true">
+        <div class="ih-threat-arc"></div>
+        <div class="ih-threat-arc"></div>
+        <div class="ih-threat-arc"></div>
+        <div class="ih-threat-arc"></div>
+      </div>
       <div class="ih-combo" aria-hidden="true">
         <div class="ih-combo-main"><b class="ih-combo-n">0</b><span class="ih-combo-hits">HITS</span></div>
         <div class="ih-combo-sub"><span class="ih-combo-cn">连击</span><span class="ih-combo-dmg"></span><em class="ih-combo-rank"></em></div>
@@ -62,11 +76,33 @@ export class ImpactHud {
     this.cutin = this.root.querySelector('.ih-cutin')!;
     this.lines = this.root.querySelector('.ih-lines')!;
     this.ink = this.root.querySelector('.ih-ink')!;
+    this.threatArcs = Array.from(this.root.querySelectorAll('.ih-threat-arc'));
   }
 
   setVisible(on: boolean): void {
     this.root.classList.toggle('on', on);
-    if (!on) this.resetCombo();
+    if (!on) {
+      this.resetCombo();
+      this.updateThreatArcs([]);
+    }
+  }
+
+  /** M3-03: render up to 4 radial off-screen threat arcs around the reticle. */
+  updateThreatArcs(arcs: readonly ThreatArcSpec[]): void {
+    for (let i = 0; i < this.threatArcs.length; i++) {
+      const el = this.threatArcs[i];
+      const spec = arcs[i];
+      if (!spec) {
+        el.classList.remove('on', 'urgent');
+        el.style.opacity = '0';
+        continue;
+      }
+      const deg = (spec.angleRad * 180) / Math.PI;
+      el.classList.add('on');
+      el.classList.toggle('urgent', spec.urgent);
+      el.style.opacity = String(Math.max(0.25, Math.min(1, spec.intensity)).toFixed(2));
+      el.style.transform = `translate(-50%, -50%) rotate(${deg.toFixed(1)}deg) translateY(-195px)`;
+    }
   }
 
   /** Own hit landed: `n` is the defender's combo count (1 = first hit). */

@@ -557,8 +557,18 @@ export class BattleCameraRig {
     const focusK = this.focus.amp * envValue(this.focus);
 
     // ---- framing calibration for the current mech height / FOV ----
+    const rawSep = Math.hypot(a.x - b.x, a.z - b.z);
+    // In 1vN campaign encounters, if the fallback target is far away or momentarily replaced,
+    // clamp virtual framing target within 22m of the player so the camera stays tightly around P1.
+    const focusB: CameraFighterView = rawSep > 22
+      ? {
+          ...b,
+          x: a.x + ((b.x - a.x) / Math.max(0.001, rawSep)) * 22,
+          z: a.z + ((b.z - a.z) / Math.max(0.001, rawSep)) * 22,
+        }
+      : b;
     const ha = resolveFighterHeight(a, this.fixedHeight);
-    const hb = resolveFighterHeight(b, this.fixedHeight);
+    const hb = resolveFighterHeight(focusB, this.fixedHeight);
     this.mechHeight = THREE.MathUtils.clamp((ha + hb) * 0.5, 1, 3.5);
     const fov = this.camera.fov;
     this.ensureFraming(this.mechHeight, fov);
@@ -566,18 +576,18 @@ export class BattleCameraRig {
     const floorDist = this.floorDist;
     const narrowK = this.narrowK;
 
-    const cx = (a.x + b.x) * 0.5;
-    const cz = (a.z + b.z) * 0.5;
-    const sep = Math.hypot(a.x - b.x, a.z - b.z);
-    const avgY = (a.y + b.y) * 0.5;
-    const maxY = Math.max(a.y, b.y);
-    const gap = Math.abs(a.y - b.y);
+    const cx = (a.x + focusB.x) * 0.5;
+    const cz = (a.z + focusB.z) * 0.5;
+    const sep = Math.hypot(a.x - focusB.x, a.z - focusB.z);
+    const avgY = (a.y + focusB.y) * 0.5;
+    const maxY = Math.max(a.y, focusB.y);
+    const gap = Math.abs(a.y - focusB.y);
 
     // lead: bias the focus toward fast horizontal movement (dashes / knockback arcs)
     const ad = a.state === 'dash' ? 1.55 : 1;
-    const bd = b.state === 'dash' ? 1.55 : 1;
-    let leadX = (a.vx * ad + b.vx * bd) * 0.075;
-    let leadZ = (a.vz * ad + b.vz * bd) * 0.075;
+    const bd = focusB.state === 'dash' ? 1.55 : 1;
+    let leadX = (a.vx * ad + focusB.vx * bd) * 0.075;
+    let leadZ = (a.vz * ad + focusB.vz * bd) * 0.075;
     const leadL = Math.hypot(leadX, leadZ);
     const leadK = leadL > 2.9 ? 2.9 / leadL : 1;
     leadX *= leadK;
@@ -599,13 +609,13 @@ export class BattleCameraRig {
     let fitN = 0;
     this.fitZ[fitN] = a.z - cz; this.fitY[fitN] = a.y; fitN++;
     this.fitZ[fitN] = a.z - cz; this.fitY[fitN] = a.y + ha; fitN++;
-    this.fitZ[fitN] = b.z - cz; this.fitY[fitN] = b.y; fitN++;
-    this.fitZ[fitN] = b.z - cz; this.fitY[fitN] = b.y + hb; fitN++;
-    let minX = Math.min(a.x, b.x);
-    let maxX = Math.max(a.x, b.x);
+    this.fitZ[fitN] = focusB.z - cz; this.fitY[fitN] = focusB.y; fitN++;
+    this.fitZ[fitN] = focusB.z - cz; this.fitY[fitN] = focusB.y + hb; fitN++;
+    let minX = Math.min(a.x, focusB.x);
+    let maxX = Math.max(a.x, focusB.x);
     const landAx = this.pushLanding(a, cz, fitN);
     if (Number.isFinite(landAx)) { fitN++; if (landAx < minX) minX = landAx; if (landAx > maxX) maxX = landAx; }
-    const landBx = this.pushLanding(b, cz, fitN);
+    const landBx = this.pushLanding(focusB, cz, fitN);
     if (Number.isFinite(landBx)) { fitN++; if (landBx < minX) minX = landBx; if (landBx > maxX) maxX = landBx; }
 
     // horizontal safe framing (lets narrow windows pull back, clamped to the narrow floor framing)

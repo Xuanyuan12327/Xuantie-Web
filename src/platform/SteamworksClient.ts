@@ -67,6 +67,18 @@ export interface DesktopSteamApi {
   inviteFriendToLobby(lobbyId: string): Promise<boolean> | boolean;
   sendP2P(steamId: string, payload: string): Promise<boolean> | boolean;
   pollP2P(): Promise<Array<{ from: string; data: string }>> | Array<{ from: string; data: string }>;
+  showGamepadTextInput?(
+    description: string,
+    existingText: string,
+  ): Promise<{ available: boolean; submitted: boolean; text: string }>;
+  isSteamRunningOnSteamDeck?(): Promise<boolean> | boolean;
+}
+
+/** Mid-run snapshots stay local-only so offline Steam Deck play cannot clash with PC Steam Cloud. */
+export const CLOUD_EXCLUDED_KEYS = new Set<string>(['xuantie_active_run_v1']);
+
+export function isCloudSyncAllowed(key: string): boolean {
+  return !CLOUD_EXCLUDED_KEYS.has(key);
 }
 
 export class SteamworksClient {
@@ -79,15 +91,18 @@ export class SteamworksClient {
   createCloudMirror(): CloudMirror {
     return {
       read: (key: string) => {
+        if (!isCloudSyncAllowed(key)) return null;
         if (this.cloudCache.has(key)) return this.cloudCache.get(key) ?? null;
         const r = this.nativeBridge?.cloudRead?.(key);
         return typeof r === 'string' ? r : null;
       },
       write: (key: string, value: string) => {
+        if (!isCloudSyncAllowed(key)) return;
         this.cloudCache.set(key, value);
         void this.nativeBridge?.cloudWrite?.(key, value);
       },
       remove: (key: string) => {
+        if (!isCloudSyncAllowed(key)) return;
         this.cloudCache.delete(key);
         void this.nativeBridge?.cloudDelete?.(key);
       },

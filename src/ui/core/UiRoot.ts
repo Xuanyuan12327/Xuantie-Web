@@ -6,7 +6,7 @@
 import { $, $$ } from './dom';
 import { hasIcon, icon } from '../icons';
 import { hydrateKeyHints } from '../components/KeyCap';
-import type { KeyMap } from '../../input';
+import type { InputDeviceMode, KeyMap } from '../../input';
 
 export class UiRoot {
   readonly app: HTMLElement;
@@ -27,8 +27,8 @@ export class UiRoot {
     }
   }
 
-  /** 按当前键位刷新 HTML 中所有 data-keyact 键帽（操作说明等） */
-  hydrateKeyHints(keymap: KeyMap): void {
-    hydrateKeyHints(document, keymap);
+  /** 按当前键位与输入设备刷新 HTML 中所有 data-keyact 键帽（操作说明等） */
+  hydrateKeyHints(keymap: KeyMap, device: InputDeviceMode = 'kbm'): void {
+    hydrateKeyHints(document, keymap, device);
   }
 }

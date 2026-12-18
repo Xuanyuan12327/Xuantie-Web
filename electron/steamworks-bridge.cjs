@@ -1,15 +1,51 @@
 /**
- * Steamworks.js 统一封装与 Fallback B（WebRTC + TURN）探针桥接。
+ * Steamworks.js 统一封装、Electron Overlay 启用、回调泵与原子写盘（M4-02）。
  * 当未安装 steamworks.js 原生二进制或未登录 Steam 客户端时，优雅降级并输出结构化诊断。
  */
+const fs = require('node:fs');
+const path = require('node:path');
+
+function atomicWriteFile(filePath, content) {
+  const dir = path.dirname(filePath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.tmp`;
+  fs.writeFileSync(tmpPath, String(content), 'utf8');
+  fs.renameSync(tmpPath, filePath);
+  return true;
+}
+
+function readFileSafe(filePath) {
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    return fs.readFileSync(filePath, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
 function createSteamworksBridge(appId = 480) {
+  let sw = null;
   let client = null;
   let initError = null;
   let moduleAvailable = false;
 
+  function enableElectronOverlay() {
+    try {
+      sw = sw || require('steamworks.js');
+      moduleAvailable = true;
+      if (typeof sw.electronEnableSteamOverlay === 'function') {
+        sw.electronEnableSteamOverlay();
+        return { ok: true };
+      }
+      return { ok: false, reason: 'electronEnableSteamOverlay_not_exposed' };
+    } catch (err) {
+      return { ok: false, reason: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
   function init() {
     try {
-      const sw = require('steamworks.js');
+      sw = sw || require('steamworks.js');
       moduleAvailable = true;
       client = sw.init(appId);
       initError = null;
@@ -18,6 +54,47 @@ function createSteamworksBridge(appId = 480) {
       initError = err instanceof Error ? err.message : String(err);
       client = null;
       return { ok: false, appId, error: initError, fallback: 'webrtc-turn' };
+    }
+  }
+
+  function runCallbacks() {
+    try {
+      if (typeof client?.runCallbacks === 'function') {
+        client.runCallbacks();
+        return true;
+      }
+      if (typeof sw?.runCallbacks === 'function') {
+        sw.runCallbacks();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  function isSteamRunningOnSteamDeck() {
+    try {
+      return Boolean(client?.utils?.isSteamRunningOnSteamDeck?.());
+    } catch {
+      return false;
+    }
+  }
+
+  function showGamepadTextInput(description = 'Input', existingText = '') {
+    if (!client?.utils?.showGamepadTextInput) {
+      return { available: false, submitted: false, text: String(existingText ?? '') };
+    }
+    try {
+      const res = client.utils.showGamepadTextInput(0, 0, String(description), 128, String(existingText ?? ''));
+      if (typeof res === 'string') return { available: true, submitted: true, text: res };
+      return {
+        available: true,
+        submitted: Boolean(res?.submitted),
+        text: typeof res?.text === 'string' ? res.text : String(existingText ?? ''),
+      };
+    } catch (err) {
+      return { available: false, submitted: false, text: String(existingText ?? ''), reason: String(err) };
     }
   }
 
@@ -167,7 +244,11 @@ function createSteamworksBridge(appId = 480) {
   }
 
   return {
+    enableElectronOverlay,
     init,
+    runCallbacks,
+    isSteamRunningOnSteamDeck,
+    showGamepadTextInput,
     getStatus,
     cloudRead,
     cloudWrite,
@@ -184,4 +265,4 @@ function createSteamworksBridge(appId = 480) {
   };
 }
 
-module.exports = { createSteamworksBridge };
+module.exports = { createSteamworksBridge, atomicWriteFile, readFileSafe };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/sim/Rng';
 import { ACT1_BOSS_DEFS } from '../src/pve/boss/BossDefs';
-import { BossBrain } from '../src/pve/boss/BossBrain';
+import { BossBrain, aimLockCutoffSec, scoreMoveUtility } from '../src/pve/boss/BossBrain';
 import { resolveTelegraphStyle, type ColorblindPreset } from '../src/pve/boss/BossTelegraph';
 
 describe('S14 BossBrain & Accessible Telegraphs', () => {
@@ -73,5 +73,68 @@ describe('S14 BossBrain & Accessible Telegraphs', () => {
       expect(unb.audioCue).toBe('hazardCue');
       expect(parry.colorHex).not.toBe(unb.colorHex);
     }
+  });
+
+  it('uses Utility Scoring based on distance, guard state, and locks aim late in windup', () => {
+    const brain = new BossBrain(ACT1_BOSS_DEFS.zhenyue_remnant, new Rng(808));
+    const twin = ACT1_BOSS_DEFS.zhenyue_remnant.moves.zen_twin_slash;
+    const iai = ACT1_BOSS_DEFS.zhenyue_remnant.moves.zen_crimson_iai;
+
+    // Close range should score close slash higher than far-away penalty; guarding boosts unblockable score
+    const closeSlashScore = scoreMoveUtility(
+      twin,
+      1,
+      '',
+      [],
+      0,
+      { dist: 3.2, targetAirborne: false, targetGuarding: false },
+    );
+    const kitedSlashScore = scoreMoveUtility(
+      twin,
+      1,
+      '',
+      [],
+      0,
+      { dist: 14.0, targetAirborne: false, targetGuarding: false },
+    );
+    const guardUnbScore = scoreMoveUtility(
+      iai,
+      1,
+      '',
+      [],
+      0,
+      { dist: 8.5, targetAirborne: false, targetGuarding: true },
+    );
+    const repeatedUnbScore = scoreMoveUtility(
+      iai,
+      1,
+      '',
+      [iai.id],
+      0,
+      { dist: 8.5, targetAirborne: false, targetGuarding: true },
+    );
+    expect(closeSlashScore).toBeGreaterThan(kitedSlashScore * 3);
+    expect(guardUnbScore).toBeGreaterThan(repeatedUnbScore);
+
+    // Advance into windup with context and verify aimLocked starts false and flips true past cutoff
+    let sawUnlockedWindup = false;
+    let sawLockedWindup = false;
+    for (let i = 0; i < 180; i++) {
+      const out = brain.step(1 / 60, 0.9, { dist: 4.0, targetAirborne: false, targetGuarding: false });
+      if (out.state === 'windup' && out.activeMove) {
+        const remaining = out.activeMove.windup - brain.stateT;
+        const cutoff = aimLockCutoffSec(out.activeMove.windup);
+        if (remaining > cutoff + 0.05) {
+          expect(out.aimLocked).toBe(false);
+          sawUnlockedWindup = true;
+        } else if (remaining < cutoff - 0.01) {
+          expect(out.aimLocked).toBe(true);
+          sawLockedWindup = true;
+          break;
+        }
+      }
+    }
+    expect(sawUnlockedWindup).toBe(true);
+    expect(sawLockedWindup).toBe(true);
   });
 });
