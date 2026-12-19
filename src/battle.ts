@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MECHS, DIFFS, BATTLE_TIME, type MechId, type MapId, type Difficulty, type MechDef, type DiffDef } from './config';
 import { createArena, hazardCycle, type ArenaLayoutVariant, type ArenaRuntime, type HazardDef, type Obstacle, type JumpPadDef } from './arena';
+import type { GuardianFrame } from './art/mechs/GlbMech';
 import { MechRig, type RigAnim, type RigClip } from './models';
 import { FxSystem } from './fx';
 import { emptyInput, type InputState } from './input';
@@ -253,6 +254,7 @@ export interface BattleOptions {
   /** M3-01: Modular campaign arena layout, Boss arena prop variant & horizontal scaling multiplier. */
   arenaVariant?: ArenaLayoutVariant;
   bossArena?: boolean;
+  guardianFrame?: GuardianFrame;
   arenaHorizontalMul?: number;
 }
 
@@ -889,7 +891,7 @@ export class Battle {
     const sp = this.arena.spawns[team] ?? this.arena.spawns[0];
     const spawnX = spec?.x ?? sp.x;
     const spawnZ = spec?.z ?? sp.z;
-    const rig = new MechRig(def, team === 0);
+    const rig = new MechRig(def, team === 0, spec?.minionKind ?? (idx === 1 ? this.opts.guardianFrame : undefined));
     rig.setTeam(team);
     // 反壳描边在 GLB 薄片/武器上会穿模成大块青/红色（被误认为武器过曝）；
     // 对战改用脚下阵营光环 + Fresnel 轮廓色区分队伍，不再绘制描边壳。
@@ -5741,6 +5743,9 @@ export class Battle {
         : 0;
       const anim: RigAnim = {
         clip, stateT, moveAmt: f.moveAmt, speed: spd,
+        combo: f.comboStep, parry: f.parryT > 0, staggered: f.guardBreakT > 0,
+        lateral: (f.vx * Math.cos(f.yaw) - f.vz * Math.sin(f.yaw)) / Math.max(0.4, spd),
+        hitSide: (f.vx * Math.cos(f.yaw) - f.vz * Math.sin(f.yaw)) / Math.max(1, spd),
         castSkill: f.castSkill,
         spin: f.mech === 'blade' && f.state === 'skill' && f.castSkill === 2,
         guard: f.guard || (f.mech === 'tank' && f.drT > 0),

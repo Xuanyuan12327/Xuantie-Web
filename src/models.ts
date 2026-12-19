@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { MechDef } from './config';
+import { releaseRegalia } from './art/mechs/FrameSkin';
+import { FrameMotion } from './art/mechs/FrameMotion';
 import { heightShadowParams } from './art/vertical/HeightShadow';
 import * as G from './art/mechs/ArmorGeo';
 import { shadowTex } from './art/mechs/MechTextures';
@@ -10,7 +12,8 @@ import { buildBlade } from './art/mechs/builders/Blade';
 import { buildCannon } from './art/mechs/builders/Cannon';
 import { buildTank } from './art/mechs/builders/Tank';
 import { buildDash } from './art/mechs/builders/Dash';
-import { assembleGlbMech } from './art/mechs/GlbMech';
+import { assembleGlbMech, loadedFrameMaterials, hasMechAsset, isSentryFrame, type VariantFrame } from './art/mechs/GlbMech';
+import { equipSentry } from './art/mechs/builders/Minions';
 import {
   evaluatePoseTrack, findM2PoseTrack, type M2PoseClipKey, type PoseSample,
 } from './art/mechs/PoseTrack';
@@ -105,6 +108,10 @@ export interface RigAnim {
   charging?: boolean;
   fastFall?: boolean;
   hover?: boolean;
+  combo?: number;
+  lateral?: number;
+  hitSide?: number;
+  showcase?: boolean;
 }
 
 /** Mesh detail budget: low hides tier1+2, mid hides tier2, high shows everything. */
@@ -159,6 +166,7 @@ export class MechRig {
   /** Team side: 0 = P1 cold cyan look, 1 = enemy red look. */
   team: TeamId;
   /** Canonical animation state (§10.3); set through setAnimState(). */
+  encounterPose: RigAnim | null = null;
   animState: AnimState = 'idle';
 
   private readonly sockets: Record<string, THREE.Object3D> = {};
@@ -188,6 +196,7 @@ export class MechRig {
   // animation state
   private time = Math.random() * 10;
   private walkPhase = 0;
+  private motion?: FrameMotion;
   private flashAmt = 0;
   private flashPrev = 0;
   private spinAngle = 0;
@@ -209,9 +218,14 @@ export class MechRig {
   private shieldBlend = 0;
   private rippleT = 99;
 
-  constructor(public def: MechDef, isP1: boolean) {
+  private sentryGeometry?: THREE.BufferGeometry[];
+
+  constructor(public def: MechDef, isP1: boolean, variant?: VariantFrame) {
     const id: MechKey = def.id;
     this.id = id;
+    const visual = variant && (isSentryFrame(variant) || hasMechAsset(variant)) ? variant : id;
+    this.group.userData.frame = visual;
+    this.group.userData.mech = id;
     this.team = isP1 ? 0 : 1;
     this.bulk = id === 'tank' ? 1.26 : id === 'anvil' ? 1.22 : id === 'cannon' ? 1.06 : id === 'falcon' ? 1.0 : id === 'dash' ? 0.9 : id === 'wolf' ? 0.9 : 0.96;
     const P = PALETTES[id];
@@ -221,14 +235,17 @@ export class MechRig {
       // 推进火光用主发光色而非偏白 glowHot：加色混合下才不会把喷口烧成一团白
       color: P.glow, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false,
     });
-    this.mats = createMechMatSet(id, this.team);
+    this.mats = loadedFrameMaterials(id, this.team, visual) ?? createMechMatSet(id, this.team);
     this.dyn = emptyDyn();
     this.kit = new MechKit(this.mats, this.mounts, this.dyn, this.fireMat);
     // New redesigned mechs (GLB exported from the Blender .blend sources) replace the
     // procedural builders; the builders stay as the fallback when the asset is absent.
-    const fromGlb = assembleGlbMech(this.kit, id);
-    if (!fromGlb) BUILDERS[id](this.kit);
-    this.pose = fromGlb ? NEUTRAL_POSE : POSES[id];
+    const fromGlb = assembleGlbMech(this.kit, visual);
+    if (!fromGlb) {
+      if (isSentryFrame(visual)) this.sentryGeometry = equipSentry(this.kit,visual);
+      else BUILDERS[id](this.kit);
+    }
+    this.pose = fromGlb || this.sentryGeometry ? NEUTRAL_POSE : POSES[id];
     this.baseWeaponX = this.pose.armR[0];
     this.leftArmBaseX = this.pose.armL[0];
     this.torsoBase.copy(this.kit.torso.position);
@@ -240,7 +257,10 @@ export class MechRig {
 
     this.group.name = 'MechRoot';
     this.group.add(this.kit.group);
+    if (visual !== id) this.fireMat.color.copy(this.mats.energy.emissive);
+    if (fromGlb && visual === id) this.kit.group.scale.x = id === 'anvil' ? 1.24 : id === 'wolf' ? 1.13 : 1.045;
     this.setupNodeMeta();
+    if (this.kit.frame) this.motion = new FrameMotion(this.kit.frame);
     setOutlineTeam(this.kit.outlines, this.team);
     if (this.dyn.belt) this.beltDummy = new THREE.Object3D();
     this.stats = { tris: this.kit.tris, hullTris: this.kit.hullTris, meshes: this.kit.meshes };
@@ -337,6 +357,10 @@ export class MechRig {
    */
   setHotGlowBlend(mix: number): void {
     const k = Math.max(0, Math.min(1, mix));
+    if (this.group.userData.frame !== this.id) {
+      this.mats.energyCore.emissive.lerp(this.mats.energy.emissive, mix * 0.45);
+      return;
+    }
     const P = PALETTES[this.id];
     const c = new THREE.Color(P.glowHot);
     if (k > 0) c.lerp(new THREE.Color(P.glow), k);
@@ -362,6 +386,14 @@ export class MechRig {
 
   private applyDetail(): void {
     const q = this.detail;
+    if (this.kit.frame) {
+      const level = q === 'low' ? 2 : q === 'mid' ? 1 : 0;
+      for (const {mesh, levels} of this.kit.frame.surfaces) {
+        const geo = levels[level];
+        mesh.visible = !!geo;
+        if (geo) mesh.geometry = geo;
+      }
+    }
     const t1 = q !== 'low';
     const t2 = q === 'high';
     for (const o of this.kit.tier1) o.visible = t1;
@@ -439,17 +471,17 @@ export class MechRig {
     k.elbowL.name = 'LowerArm.L';
     k.elbowR.name = 'LowerArm.R';
 
-    const handL = new THREE.Object3D();
+    const handL = k.frame?.pivots.get('J_PalmL') ?? new THREE.Object3D();
     handL.name = 'Hand.L';
-    handL.position.set(0, -0.46, 0.04);
+    if (!k.frame) handL.position.set(0, -0.46, 0.04);
     k.elbowL.add(handL);
     const weaponMountL = new THREE.Object3D();
     weaponMountL.name = 'WeaponMount.L';
     handL.add(weaponMountL);
 
-    const handR = new THREE.Object3D();
+    const handR = k.frame?.pivots.get('J_PalmR') ?? new THREE.Object3D();
     handR.name = 'Hand.R';
-    handR.position.set(0, -0.46, 0.04);
+    if (!k.frame) handR.position.set(0, -0.46, 0.04);
     k.elbowR.add(handR);
     const weaponMountR = new THREE.Object3D();
     weaponMountR.name = 'WeaponMount.R';
@@ -467,16 +499,16 @@ export class MechRig {
     k.shinL.name = 'LowerLeg.L';
     k.shinR.name = 'LowerLeg.R';
 
-    const footL = new THREE.Object3D();
+    const footL = k.frame?.pivots.get('J_FootL') ?? new THREE.Object3D();
     footL.name = 'Foot.L';
     const footMountL = this.mounts.foot_l;
-    footL.position.copy(footMountL ? footMountL.position : new THREE.Vector3(0, -0.48, 0.1));
+    if (!k.frame) footL.position.copy(footMountL ? footMountL.position : new THREE.Vector3(0, -0.48, 0.1));
     k.shinL.add(footL);
 
-    const footR = new THREE.Object3D();
+    const footR = k.frame?.pivots.get('J_FootR') ?? new THREE.Object3D();
     footR.name = 'Foot.R';
     const footMountR = this.mounts.foot_r;
-    footR.position.copy(footMountR ? footMountR.position : new THREE.Vector3(0, -0.48, 0.1));
+    if (!k.frame) footR.position.copy(footMountR ? footMountR.position : new THREE.Vector3(0, -0.48, 0.1));
     k.shinR.add(footR);
 
     const nodeMap: Record<string, THREE.Object3D> = {
@@ -564,19 +596,12 @@ export class MechRig {
     }
   }
 
-  update(dt: number, a: RigAnim): void {
-    this.time += dt;
+  private updateFallbackPose(dt: number, a: RigAnim): void {
     const t = this.time;
     const kit = this.kit;
-    const D = this.dyn;
-    const mats = this.mats;
     const id = this.id;
-    const torso = kit.torso, head = kit.head, body = kit.body;
-    const armL = kit.armL, armR = kit.armR, elbowL = kit.elbowL, elbowR = kit.elbowR;
-    const legL = kit.legL, legR = kit.legR, shinL = kit.shinL, shinR = kit.shinR;
-
+    const {torso,head,body,armL,armR,elbowL,elbowR,legL,legR,shinL,shinR} = kit;
     this.resetPose();
-
     const clip = a.clip;
     const st = a.stateT;
     const sid = a.castSkill ?? 0;
@@ -829,6 +854,26 @@ export class MechRig {
       shinL.rotation.x = 0.55;
       shinR.rotation.x = 0.3;
     }
+  }
+
+  update(dt: number, a: RigAnim): void {
+    if (this.encounterPose && a.clip !== 'dead' && a.clip !== 'launched') a = this.encounterPose;
+    this.time += dt;
+    const t = this.time;
+    const D = this.dyn;
+    const mats = this.mats;
+    const id = this.id;
+    const clip = a.clip;
+    const st = a.stateT;
+    const sid = a.castSkill ?? 0;
+    const airClip = clip === 'jump' || clip === 'fall' || clip === 'air_dash' || clip === 'landing' || clip === 'launched';
+    const moveTarget = clip === 'dash' ? 1 : a.moveAmt;
+    if (this.motion) {
+      this.motion.update(dt, a, this.group.rotation.y);
+      this.walkPhase += dt * (5.0 + a.speed * 1.05);
+    } else {
+      this.updateFallbackPose(dt,a);
+    }
 
     // ---------------- flash / ripple bookkeeping ----------------
     const flashIn = this.flashAmt;
@@ -1019,6 +1064,9 @@ export class MechRig {
       this.dyn.belt.mesh.dispose();
       this.dyn.belt = undefined;
     }
+    releaseRegalia(this.group);
+    this.kit.frame?.skeleton.dispose();
+    this.sentryGeometry?.forEach(g=>g.dispose());
     this.kit.outlines.length = 0;
     this.group.removeFromParent();
   }

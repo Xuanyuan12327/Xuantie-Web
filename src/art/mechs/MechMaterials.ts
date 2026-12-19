@@ -41,7 +41,7 @@ export interface MechPalette {
 
 export const PALETTES: Record<MechKey, MechPalette> = {
   blade: {
-    primary: 0xb52429, secondary: 0x6d171d, dark: 0x1b2026, trim: 0xb39768,
+    primary: 0xa12229, secondary: 0x59181f, dark: 0x1b2026, trim: 0xb39768,
     glow: 0x4af1fc, glowHot: 0xe1fcff, horn: 0xbe2930,
     chipPrimary: 0xaab1c7, chipSecondary: 0xc4cade, chipDark: 0x6c6f86,
     hazard: [0xbd332e, 0x202227], stencil: 'B-01', seed: 11,
@@ -53,25 +53,25 @@ export const PALETTES: Record<MechKey, MechPalette> = {
     hazard: [0xffc81e, 0x1c1c20], stencil: 'C-07', seed: 23,
   },
   tank: {
-    primary: 0x25599b, secondary: 0x173457, dark: 0x172233, trim: 0xc59a5c,
+    primary: 0x21416c, secondary: 0x16283f, dark: 0x172233, trim: 0xc59a5c,
     glow: 0x57d7ff, glowHot: 0xdbf6ff, horn: 0xc08b44,
     chipPrimary: 0xc7d2de, chipSecondary: 0x8591a2, chipDark: 0x7f8fa5,
     hazard: [0x2f76c9, 0xe8b83c], stencil: 'T-03', seed: 37,
   },
   dash: {
-    primary: 0xbe205c, secondary: 0x5b1f52, dark: 0x1e1828, trim: 0x91989f,
+    primary: 0x99284e, secondary: 0x4b2043, dark: 0x1e1828, trim: 0x91989f,
     glow: 0x2de5df, glowHot: 0xdefff7, horn: 0x80325b,
     chipPrimary: 0xb9c3da, chipSecondary: 0x98a3bd, chipDark: 0x68789a,
     hazard: [0x32145f, 0x7e8aa8], stencil: 'D-09', seed: 53,
   },
   falcon: {
-    primary: 0x246561, secondary: 0xd6d9cd, dark: 0x192728, trim: 0xa9b3ad,
+    primary: 0x205958, secondary: 0xc4c8b9, dark: 0x192728, trim: 0xa9b3ad,
     glow: 0xff9a26, glowHot: 0xffe5a8, horn: 0xd0682a,
     chipPrimary: 0x93a29b, chipSecondary: 0xb9c2bb, chipDark: 0x6f7d79,
     hazard: [0xffa630, 0x131e1e], stencil: 'F-05', seed: 71,
   },
   anvil: {
-    primary: 0xba431a, secondary: 0x3c3431, dark: 0x231f1c, trim: 0xc0834b,
+    primary: 0x9e3d1e, secondary: 0x3b3634, dark: 0x231f1c, trim: 0xc0834b,
     glow: 0xff740d, glowHot: 0xffdda3, horn: 0xb88b59,
     chipPrimary: 0xa8a29a, chipSecondary: 0x8e8c90, chipDark: 0x6c6660,
     hazard: [0xffdd3c, 0x131115], stencil: 'A-06', seed: 83,
@@ -110,6 +110,46 @@ export interface MechMatSet {
   all: THREE.Material[];
 }
 
+/**
+ * Mesh and texture storage is shared, shader uniforms and hit flashes belong to
+ * one fighter. Keep the loader's UV orientation, ORM channels and tangent sign.
+ */
+export function frameMaterials(id: MechKey, team: TeamId, samples: Map<string, THREE.MeshStandardMaterial>): MechMatSet {
+  const rim = createRimUniforms(team, 0.19);
+  const P = PALETTES[id];
+  const all: THREE.Material[] = [];
+  function take(key: string, fallback: string, reflection: number, fresnel = false) {
+    const source = samples.get(key) ?? samples.get(fallback);
+    const mat = source?.clone() ?? new THREE.MeshStandardMaterial();
+    mat.name = id + ':' + key;
+    mat.userData.bakedFrame = true;
+    mat.envMapIntensity = reflection;
+    mat.vertexColors = true;
+    if (fresnel) applyFresnel(mat, rim);
+    all.push(mat);
+    return mat;
+  }
+  const armorPrimary = take('armor_primary', 'armor_primary', 1.08, true);
+  const armorSecondary = take('armor_secondary', 'armor_primary', 1.1, true);
+  const armorDark = take('armor_dark', 'armor_primary', 1.2, true);
+  const horn = take('horn_paint', 'armor_secondary', 1.08, true);
+  const joint = take('mechanical_joint', 'armor_dark', 1.14);
+  const weapon = take('weapon_metal', 'armor_dark', 1.32, true);
+  const edgeWear = take('edge_wear', 'weapon_metal', 1.24);
+  const hazard = take('hazard_stripe', 'edge_wear', 1);
+  const rubber = take('rubber_hose', 'armor_dark', 0.62);
+  const energy = take('energy_core', 'energy_core_hot', 0.57);
+  const energyCore = take('energy_core_hot', 'energy_core', 0.58);
+  if (!samples.has('energy_core')) energy.emissive.setHex(P.glow);
+  if (!samples.has('energy_core_hot')) energyCore.emissive.setHex(P.glowHot);
+  return {
+    armorPrimary, armorSecondary, armorDark, horn, joint, weapon, edgeWear, hazard, rubber, energy, energyCore,
+    all, rim, flash: [armorPrimary, armorSecondary, armorDark, horn],
+    energies: [{ mat: energy, idle: 1.48, hot: 3.85 }, { mat: energyCore, idle: 1.92, hot: 4.5 }],
+  };
+}
+
+/** Lightweight procedural fallback for missing or rejected frame assets. */
 export function createMechMatSet(id: MechKey, team: TeamId): MechMatSet {
   const P = PALETTES[id];
   const rim = createRimUniforms(team);

@@ -52,13 +52,13 @@ interface MechTitlePreset {
  *  - wolf → moor：荒月磷火——裂石磷火 + 冷月弧光 + 低伏地面雾。
  */
 const PRESETS: Record<MechId, MechTitlePreset> = {
-  blade: { ambiance: 'lava', pose: { yawDeg: 12, energy: 0.32 } },
+  blade: { ambiance: 'lava', pose: { yawDeg: 21, energy: 0.32 } },
   cannon: { ambiance: 'cyber', pose: { yawDeg: 10, energy: 0.26 } },
-  tank: { ambiance: 'deepsea', pose: { yawDeg: 9, energy: 0.24 } },
-  dash: { ambiance: 'dojo', pose: { yawDeg: 13, energy: 0.2 } },
-  falcon: { ambiance: 'gale', pose: { yawDeg: 11, energy: 0.28 } },
+  tank: { ambiance: 'deepsea', pose: { yawDeg: -19, energy: 0.24 } },
+  dash: { ambiance: 'dojo', pose: { yawDeg: 22, energy: 0.2 } },
+  falcon: { ambiance: 'gale', pose: { yawDeg: -16, energy: 0.28 } },
   anvil: { ambiance: 'forge', pose: { yawDeg: 10, energy: 0.36 } },
-  wolf: { ambiance: 'moor', pose: { yawDeg: 14, energy: 0.22 } },
+  wolf: { ambiance: 'moor', pose: { yawDeg: 21, energy: 0.22 } },
 };
 
 export const TITLE_MECHS: TitleMechContent[] = MECH_ORDER.map((id, index) => {

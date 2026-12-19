@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { MECHS } from '../../config';
+import { type VariantFrame } from '../../art/mechs/GlbMech';
+import { MECHS, type MechId } from '../../config';
 import { publicUrl } from '../../assetUrl';
 import { MechRig, type RigAnim } from '../../models';
+import { createBiomeEnvTarget } from '../../art/lighting/BiomeEnv';
 import { panoramaUrl } from '../../art/env/SkyDome';
 import { createSurface, tileGeometry } from '../../art/materials/Surface';
 import { applyMechSkinPreset, HANGAR_THEME_DEFS } from '../../art/mechs/SkinPresets';
@@ -12,13 +14,12 @@ import { TITLE_MECHS, titleMechAt } from './titleContent';
 
 const H = 2.6;
 const FOV = 36;
-const IDLE: RigAnim = { clip: 'idle', stateT: 0, moveAmt: 0, speed: 0 };
+const IDLE: RigAnim = { showcase: true, clip: 'idle', stateT: 0, moveAmt: 0, speed: 0 };
 
 export interface TitleStageOptions {
   aspect: number;
   width?: number;
   height?: number;
-  env?: THREE.Texture | null;
   renderer?: THREE.WebGLRenderer | null;
 }
 
@@ -27,15 +28,17 @@ export interface TitleStageOptions {
 export class TitleStageDirector {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.06, 120);
+  private exhibit: MechRig | null = null;
   private readonly rigs: (MechRig | undefined)[] = [];
   private readonly ambient = new TitleAmbientDirector();
-  private readonly key = new THREE.DirectionalLight(0xffead0, 3.85);
-  private readonly rim = new THREE.DirectionalLight(0xabddff, 5.6);
+  private readonly key = new THREE.DirectionalLight(0xffead0, 3.12);
+  private readonly rim = new THREE.DirectionalLight(0xabddff, 3.45);
   private readonly accent = new THREE.PointLight(0xfdb978, 4.6, 6, 2);
   private readonly marker = new THREE.MeshBasicMaterial({ color: 0xffad45 });
   private readonly activeColor = new THREE.Color();
   private readonly props = new THREE.Group();
   private readonly motion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  private probe: THREE.WebGLRenderTarget | null = null;
   private backdrop: THREE.Texture | null = null;
   private theme: HangarThemeId = 'dojo_forge';
   private skin = '';
@@ -55,8 +58,7 @@ export class TitleStageDirector {
   private distance = 6;
 
   constructor(private opts: TitleStageOptions) {
-    this.scene.environment = opts.env ?? null;
-    this.scene.environmentIntensity = 0.48;
+    this.scene.environmentIntensity = 0.83;
     this.scene.background = new THREE.Color(0x121b24);
     this.scene.add(this.props, this.ambient.group);
     this.resize(opts.aspect, opts.width, opts.height);
@@ -98,6 +100,13 @@ export class TitleStageDirector {
       this.backdrop?.dispose();
       this.backdrop = texture;
       this.scene.background = texture;
+      if (this.opts.renderer) {
+        const bi = theme === 'deepsea_dock' ? 'deepsea' : theme === 'cyber_spire' ? 'cyber' : theme === 'armillary_citadel' ? 'dojo' : 'lava';
+        const probe = createBiomeEnvTarget(this.opts.renderer, bi, texture);
+        this.scene.environment = probe.texture;
+        this.probe?.dispose();
+        this.probe = probe;
+      }
       this.layout();
     });
   }
@@ -160,7 +169,7 @@ export class TitleStageDirector {
   private buildHangar(): void {
     this.built = true;
     this.loadBackdrop();
-    this.key.position.set(-4.2, 6.2, 4.2);
+    this.key.position.set(-3.8, 5.7, 3.1);
     this.rim.position.set(3.2, 3.2, -4.6);
     this.accent.position.set(1.4, 0.9, -1.4);
     this.key.target.position.set(0, H * 0.46, 0);
@@ -173,9 +182,9 @@ export class TitleStageDirector {
     sc.updateProjectionMatrix();
     this.key.shadow.normalBias = 0.008;
     this.key.shadow.bias = -0.00017;
-    const fill = new THREE.DirectionalLight(0xa7d4ee, 1.25);
+    const fill = new THREE.DirectionalLight(0xb6d2f1, 0.72);
     fill.position.set(3, 1, 5);
-    this.scene.add(new THREE.HemisphereLight(0xd1e7fa, 0x574131, 1.08), this.key, this.rim,
+    this.scene.add(new THREE.HemisphereLight(0xd1e7fa, 0x60472a, 0.72), this.key, this.rim,
       this.key.target, this.rim.target, this.accent, fill);
     this.setQuality(this.quality);
 
@@ -208,22 +217,46 @@ export class TitleStageDirector {
     this.props.add(studs);
   }
 
+  /** Exhibit an unlocked frame or a livery without applying it to the save. */
+  exhibitFrame(id?: MechId, variant?: VariantFrame, skin?: string): void {
+    this.exhibit?.dispose(); this.exhibit = null;
+    const active = this.rigs[this.displayed];
+    if (active) active.group.visible = !id;
+    if (!id) return;
+    this.exhibit = new MechRig(MECHS[id],false,variant);
+    this.exhibit.setShowcase(true);
+    this.exhibit.setRimScale(0.12);
+    this.exhibit.setEnergyGlowScale(0.76);
+    if (skin) applyMechSkinPreset(this.exhibit.group,skin);
+    this.fitRig(this.exhibit);
+    this.yaw = this.speed = 0;
+  }
+
   private buildRig(i: number): MechRig {
     const c = titleMechAt(i);
     const rig = new MechRig(MECHS[c.id], true);
     rig.setDetail('high');
     rig.setShowcase(true);
     rig.setRimScale(0.18);
-    rig.setEnergyBoost(c.pose.energy);
+    rig.setEnergyBoost(c.pose.energy * 0.72);
+    rig.setHotGlowBlend(c.id === 'dash' || c.id === 'tank' ? 0.83 : 0.54);
+    rig.setEnergyGlowScale(0.7);
     if (this.skin) applyMechSkinPreset(rig.group, this.skin);
+    this.fitRig(rig);
+    return rig;
+  }
+
+  private fitRig(rig: MechRig): void {
     rig.group.updateMatrixWorld(true);
     const hull = rig.group.getObjectByName('mech') ?? rig.group;
     const box = new THREE.Box3().setFromObject(hull);
-    const scale = H / Math.max(0.5, box.max.y - box.min.y);
+    const airborne=rig.group.userData.frame==='drone';
+    // Hovering actors have a positive bind-height, center their silhouette.
+    const scale = H / Math.max(0.5, box.max.y - box.min.y, airborne ? (box.max.x-box.min.x)*0.89 : 0);
     rig.group.scale.setScalar(scale);
-    rig.group.position.set(0, 0.014 - Math.min(0, box.min.y) * scale, 0);
+    const y=airborne? H*0.5-(box.min.y+box.max.y)*0.5*scale:0.014-Math.min(0.11,box.min.y)*scale;
+    rig.group.position.set(0,y,0);
     this.scene.add(rig.group);
-    return rig;
   }
 
   update(dt: number): void {
@@ -241,7 +274,7 @@ export class TitleStageDirector {
       this.activeColor.set(c.accentHex);
       this.ambient.setTheme(c.ambiance);
     }
-    const rig = this.rigs[i] ??= this.buildRig(i);
+    const rig = this.exhibit ?? (this.rigs[i] ??= this.buildRig(i));
     rig.group.visible = true;
     if (this.resetting) {
       this.yaw = reduced ? 0 : this.yaw * Math.exp(-step * 10);
@@ -252,14 +285,14 @@ export class TitleStageDirector {
     }
     const t = this.time += reduced ? 0 : step;
     this.pulse *= Math.exp(-step * 6.5);
-    const yaw = THREE.MathUtils.degToRad(c.pose.yawDeg + 7);
+    const yaw = THREE.MathUtils.degToRad(this.exhibit ? 13 : c.pose.yawDeg);
     rig.group.rotation.y = this.yaw - yaw - this.pulse * 0.27 + (this.dragging ? 0 : Math.sin(t * 0.33) * 0.049);
     rig.update(reduced ? 0 : step, IDLE);
     const k = 1 - Math.exp(-step * 5);
     this.accent.color.lerp(this.activeColor, k);
     this.marker.color.lerp(this.activeColor, k);
-    this.accent.intensity = 4.2 + 2.4 * this.pulse;
-    this.camera.position.set(Math.sin(t * 0.67) * 0.041, H * 0.42, this.distance * (1 - this.pulse * 0.02));
+    this.accent.intensity = 2.05 + 2.4 * this.pulse;
+    this.camera.position.set(Math.sin(t * 0.67) * 0.041, H * 0.33, this.distance * (1 - this.pulse * 0.02));
     this.camera.lookAt(0, H * 0.5, 0);
     this.ambient.group.visible = !reduced;
     if (!reduced) this.ambient.update(step, t, this.opts.renderer?.domElement.height ?? this.h, FOV);
@@ -277,7 +310,10 @@ export class TitleStageDirector {
 
   dispose(): void {
     this.built = false;
+    this.exhibit?.dispose(); this.exhibit = null;
     this.ambient.dispose();
+    this.probe?.dispose();
+    this.probe = null;
     this.key.shadow.dispose();
     this.backdrop?.dispose();
     for (const rig of this.rigs) rig?.dispose();

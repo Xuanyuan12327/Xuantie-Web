@@ -1,3 +1,4 @@
+import { applyMechSkinPreset } from '../art/mechs/SkinPresets';
 /**
  * FirstPersonController：第一人称机甲战斗完整控制器（视角 / 锁定追踪 / 输入 / 战术准星 / 离屏雷达 / Viewmodel）。
  * 纯前端与表现层，输入仍通过标准 InputState 进入 Battle 模拟，不影响联机与回放确定性。
@@ -429,9 +430,11 @@ export class FirstPersonController {
   }
 
   private ensureViewmodel(f: Fighter): void {
-    if (this.vm && this.vm.mech === f.mech) return;
+    const paint = f.rig.group.userData.equippedSkin;
+    if (this.vm && this.vm.mech === f.mech && this.vm.rig.group.userData.equippedSkin === paint) return;
     this.disposeViewmodel();
     const rig = new MechRig(f.def, true);
+    if (paint) applyMechSkinPreset(rig.group,paint);
     rig.setTeam(0);
     rig.setOutlineVisible(false);
     rig.setRimScale(0.7);

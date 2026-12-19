@@ -41,7 +41,7 @@ from mathutils.bvhtree import BVHTree
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 DEFAULT_SRC = os.path.abspath(os.path.join(ROOT, '..', '..', 'mech-redesign', 'blend'))
-DEFAULT_OUT = os.path.join(ROOT, 'public', 'art', 'mechs')
+DEFAULT_OUT = os.path.join(ROOT, 'art-source', 'frames')  # input to npm run art:frames
 
 # ----------------------------------------------------------------------------
 # per-mech specs (Blender coordinates, pre-scale)

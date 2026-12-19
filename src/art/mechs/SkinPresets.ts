@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import type { MechId } from '../../config';
 import type { HangarThemeId } from '../../meta/ArmoryMeta';
+import { finishPlate, mountRegalia } from './FrameSkin';
 import { armorMaps, mixHex } from './MechTextures';
 
 export interface HangarThemeConfig {
@@ -48,7 +49,12 @@ export function applyMechSkinPreset(rigGroup: THREE.Object3D, skinId: string): M
   if (!skinId || skinId === 'default') return null;
   const preset = MECH_SKIN_PRESETS.find((s) => s.id === skinId);
   if (!preset) return null;
-  const primaryMaps = armorMaps(
+  const mech = rigGroup.userData.mech;
+  if (mech && preset.mech !== 'any' && mech !== preset.mech) return null;
+  if (rigGroup.userData.equippedSkin === preset.id) return preset;
+  rigGroup.userData.equippedSkin = preset.id;
+  const index = MECH_SKIN_PRESETS.indexOf(preset);
+  const primary = () => armorMaps(
     `skin:${preset.id}:pri`,
     preset.primaryHex,
     mixHex(preset.primaryHex, 0xffffff, 0.3),
@@ -57,7 +63,7 @@ export function applyMechSkinPreset(rigGroup: THREE.Object3D, skinId: string): M
     { rMax: Math.min(0.75, preset.roughness + 0.16), rMin: Math.max(0.22, preset.roughness - 0.1), mMax: preset.metalness, mMin: Math.max(0.38, preset.metalness - 0.2) },
   );
   const secondaryHex = mixHex(preset.primaryHex, preset.accentHex, 0.55);
-  const secondaryMaps = armorMaps(
+  const secondary = () => armorMaps(
     `skin:${preset.id}:sec`,
     secondaryHex,
     preset.accentHex,
@@ -78,7 +84,10 @@ export function applyMechSkinPreset(rigGroup: THREE.Object3D, skinId: string): M
       if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
         const std = mat as THREE.MeshStandardMaterial;
         const slot = std.name || '';
-        if (slot.endsWith(':armor_primary')) {
+        if (std.userData.bakedFrame && /:(armor_primary|armor_secondary|horn_paint)$/.test(slot)) {
+          finishPlate(std, preset, index);
+        } else if (slot.endsWith(':armor_primary')) {
+          const primaryMaps = primary();
           std.color.setHex(0xffffff);
           std.map = primaryMaps.map;
           std.normalMap = primaryMaps.normalMap;
@@ -89,6 +98,7 @@ export function applyMechSkinPreset(rigGroup: THREE.Object3D, skinId: string): M
           std.roughness = preset.roughness;
           std.needsUpdate = true;
         } else if (slot.endsWith(':armor_secondary') || slot.endsWith(':horn_paint')) {
+          const secondaryMaps = secondary();
           std.color.setHex(0xffffff);
           std.map = secondaryMaps.map;
           std.normalMap = secondaryMaps.normalMap;
@@ -115,5 +125,6 @@ export function applyMechSkinPreset(rigGroup: THREE.Object3D, skinId: string): M
       }
     }
   });
+  mountRegalia(rigGroup, preset, index);
   return preset;
 }

@@ -96,7 +96,15 @@ export interface NozzleOpts {
   shadow?: boolean;
 }
 
+export interface FrameInstance {
+  pivots: Map<string, THREE.Object3D>;
+  clips: THREE.AnimationClip[];
+  skeleton: THREE.Skeleton;
+  surfaces: { mesh: THREE.SkinnedMesh; levels: (THREE.BufferGeometry | null)[] }[];
+}
+
 export class MechKit {
+  frame?: FrameInstance;
   readonly group = new THREE.Group();
   readonly body = new THREE.Group();
   readonly torso = new THREE.Group();

@@ -348,6 +348,19 @@ async function main() {
     await s.waitFor(`document.querySelector('#title-inspect').getAttribute('aria-pressed') === 'true'`);
     await sleep(1150);
     await s.shot('inspect');
+    if (process.argv.includes('--guardians') || process.argv.includes('--liveries') || process.argv.includes('--sentries')) {
+      const ids = process.argv.includes('--sentries') ? ['drone','turret','trooper','shield_heavy','caster'] : process.argv.includes('--guardians')
+        ? ['zhenyue_remnant','yuantong_deep','lingshu_phantom','taixu_colossus','primordial_xuantie']
+        : ['blade_obsidian','cannon_cobalt','tank_vermilion','dash_phantom','falcon_arctic','anvil_magma','wolf_bloodmoon','honor_primordial'];
+      for (const id of ids) {
+        const args = !process.argv.includes('--liveries') ? [id] : [id.startsWith('honor') ? 'blade' : id.split('_')[0], 'skin_'+id];
+        await s.eval('__vanta.reviewFrame(...'+JSON.stringify(args)+')');
+        await sleep(920);
+        await s.shot('rig_'+id);
+      }
+      check('exhibits: no browser errors',s.errors.length===0,s.errors);
+      return;
+    }
     if (process.argv.includes('--roster')) {
       for (const id of ['blade', 'cannon', 'tank', 'dash', 'falcon', 'anvil', 'wolf']) {
         await s.realClick(`#title-roster [data-mech="${id}"]`);

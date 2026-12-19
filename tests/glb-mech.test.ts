@@ -14,7 +14,7 @@ import {
   parseMechGlb, hasMechAsset, resetMechAssets, mechTemplateStats, mechTemplateHasAoAndUv, preloadMechAssets,
 } from '../src/art/mechs/GlbMech';
 
-/** GLB 机甲由 scripts/blender-mech-export.py 从 mech-redesign/blend 导出到 public/art/mechs。 */
+/** 原始零件经 npm run art:frames 展开、绑定、烘焙后进入 public/art/mechs。 */
 async function loadAllGlbs(): Promise<void> {
   for (const id of MECH_ORDER) {
     const buf = fs.readFileSync(path.resolve('public/art/mechs', `mech_${id}.glb`));
@@ -43,11 +43,53 @@ describe('GLB 新机甲接入（Blender .blend → GLB → MechKit）', () => {
       expect(st!.mounts).toBeGreaterThanOrEqual(12);
       expect(st!.flames).toBeGreaterThanOrEqual(2);
       const aoUv = mechTemplateHasAoAndUv(id);
+      expect(aoUv.hasTangent).toBe(true);
+      expect(aoUv.hasWeights).toBe(true);
+      expect(st!.triangles[2]).toBeLessThan(st!.triangles[1]);
+      expect(st!.triangles[1]).toBeLessThan(st!.triangles[0]);
+      expect(st!.parts).toBeLessThan(40);
+      expect(st!.actions).toEqual(expect.arrayContaining(['idle','inspect','walk','run','turn','guard','start','stop','attack','attack_2','attack_3','hover','fall','dive','dead','victory',...ALL_M2_POSE_CLIP_KEYS]));
       expect(aoUv.hasUv, `mech_${id}.glb 应含 TEXCOORD_0 UV`).toBe(true);
       expect(aoUv.hasColor, `mech_${id}.glb 应含 COLOR_0 AO 顶点色`).toBe(true);
       expect(aoUv.minColor, `mech_${id}.glb AO 不应发黑`).toBeGreaterThanOrEqual(0.45);
       expect(aoUv.meanColor, `mech_${id}.glb AO 均值应在健康区间`).toBeGreaterThanOrEqual(0.65);
       expect(aoUv.meanColor).toBeLessThanOrEqual(1.0);
+    }
+  }, HEAVY);
+
+  it('七台成品模型的材质贴图、攻击帧、绑定权重、步态与低档索引实际生效', () => {
+    for (const id of MECH_ORDER) {
+      const rig = new MechRig(MECHS[id],true);
+      const data = fs.readFileSync(path.resolve('public/art/mechs','mech_' + id + '.glb'));
+      const json = JSON.parse(data.subarray(20,20+data.readUInt32LE(12)).toString());
+      expect(json.images).toHaveLength(3);
+      expect(json.skins[0].joints.length).toBeGreaterThanOrEqual(20);
+      expect(json.animations.find((a:{name:string})=>a.name==='attack')?.extras.contact).toBe(MECHS[id].basic.windup);
+      const meshes: THREE.SkinnedMesh[] = [];
+      rig.group.traverse(o => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(o as THREE.SkinnedMesh); });
+      expect(meshes.length).toBeGreaterThan(5);
+      expect(meshes.every(m => m.geometry.hasAttribute('tangent'))).toBe(true);
+      expect(meshes.some(m => m.geometry.getAttribute('skinWeight').array.some(w => w>0 && w<255))).toBe(true);
+      const armor = meshes.find(m=>m.name.endsWith(':armorPrimary'))!.material as THREE.MeshStandardMaterial;
+      expect(armor.map && armor.normalMap && armor.roughnessMap).toBeTruthy();
+      const count = () => meshes.reduce((n,m)=>n+(m.visible?m.geometry.index!.count:0),0);
+      const original=count();
+      rig.setDetail('low');
+      expect(count()).toBeLessThan(original*0.55);
+      rig.setDetail('high');
+      expect(count()).toBe(original);
+      const play = (moveAmt:number) => {
+        for (let i=0;i<25;i++) rig.update(1/60,{clip:'idle',stateT:0,moveAmt,speed:moveAmt*6});
+        rig.group.updateMatrixWorld(true);
+        meshes[0].skeleton.update();
+      };
+      play(0);
+      const knee = rig.getNode('LowerLeg.R')!;
+      const rest=knee.quaternion.clone();
+      play(1);
+      expect(knee.quaternion.angleTo(rest)).toBeGreaterThan(0.002);
+      expect(meshes[0].skeleton.boneMatrices.every(Number.isFinite)).toBe(true);
+      rig.dispose();
     }
   }, HEAVY);
 

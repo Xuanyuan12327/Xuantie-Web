@@ -20,7 +20,7 @@ interface Fit {
   leg: [number, number, number];
 }
 
-const FIT: Record<MechId, Fit> = {
+export const FIT: Record<MechId, Fit> = {
   blade:  { breast: [448, 247, 219, 81], mask: [213, 84, 119], shin: [33, 832, 131, 267, 384], shoulder: [148, 188, 225, 480], leg: [266, 473, 65] },
   cannon: { breast: [429, 365, 352, 149], mask: [219, 36, 164], shin: [51, 770, 189, 397, 545], shoulder: [65, 202, 306, 534], leg: [367, 364, 121] },
   tank:   { breast: [492, 350, 393, 93], mask: [260, 104, 167], shin: [62, 728, 222, 462, 629], shoulder: [97, 91, 267, 274], leg: [435, 336, 140] },
@@ -50,19 +50,12 @@ export function refineJoint(id: MechId, joint: string, attach: Attach): void {
 
   function part(geo: THREE.BufferGeometry, slot: MatSlot, tier: Level): void {
     const pos = geo.getAttribute('position'), normals = geo.getAttribute('normal');
-    // Box mapping at consistent physical scale. Shade the machined undersides
-    // and narrow bevels so separate plates read even with dynamic shadows off.
-    const uv = new Float32Array(pos.count * 2);
+    // UV charts are cut by the frame baker after every part is in bind space.
     const tint = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-      const nx = Math.abs(normals.getX(i)), ny = Math.abs(normals.getY(i)), nz = Math.abs(normals.getZ(i));
-      uv[2 * i] = (nx > nz && nx > ny ? z : x) * 0.00195 + 0.48;
-      uv[2 * i + 1] = (ny > nx && ny > nz ? z : y) * 0.00195 + 0.33;
       const shade = Math.min(1, 0.87 + normals.getY(i) * 0.19 - Math.abs(normals.getX(i)) * 0.08);
       tint.set([shade, shade, shade], i * 3);
     }
-    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setAttribute('color', new THREE.BufferAttribute(tint, 3));
     geo.scale(0.001, 0.001, 0.001);
     attach(geo, slot, tier);
@@ -141,7 +134,7 @@ export function refineJoint(id: MechId, joint: string, attach: Attach): void {
     const thick = heavy ? 44 : 31;
     for (const s of sides) {
       const taper = swift ? 39 : 0;
-      const coat = id === 'anvil' || id === 'falcon' ? 'armorSecondary' : main;
+      const coat = id === 'anvil' ? 'armorSecondary' : main;
       const profile: Point[] = [[r + 17, y + 29], [w * 0.68, y + 91 + taper], [w - 37, y + 93 + taper],
         [w + 3, y + 39], [w - 66, y - 41], [r + 37, y - 67], [r + 7, y - 26]];
       plate(dark, profile, z + 3, thick + 20, 10, 0, s);
@@ -242,6 +235,38 @@ export function refineJoint(id: MechId, joint: string, attach: Attach): void {
     plate(main, [[x - width, -116], [x - width * 0.8, 15], [x + width * 0.94, 10],
       [x + width, -147], [x + width * 0.61, tip], [x, tip - 64],
       [x - width * 0.54, tip]], z - 16, 92, 9, 0, side);
+    if (id === 'blade') {
+      // Extended poleyn articulated over the greave, with a floating brass hinge.
+      plate(dark, [[-116, 109], [0, 147], [106, 92], [112, -69], [0, -179], [-113, -57]], f + 9, 72, 10);
+      for (let j = 0; j < 3; j++) {
+        const k = 91 - j * 12, v = 83 - 74 * j;
+        plate(main, [[-k, v - 54], [-k, v], [0, v + 31], [k, v], [k, v - 54], [0, v - 96]], f + 53 - j * 7, 30, 6);
+        for (const s of sides) bolt(k * 0.76 * s, v - 32, f + 75 - j * 7, 7);
+      }
+      plate(dark, [[x - 78, -188], [x + 57, -168], [x + 27, tip + 38], [x, tip], [x - 42, tip + 53]], f + 7, 21, 4, 0, side);
+    } else if (id === 'anvil' || id === 'cannon' || id === 'tank') {
+      const k = width * (id === 'anvil' ? 1.15 : 0.93);
+      plate(dark, [[-k, -78], [-k, 49], [-k * 0.42, 98], [k * 0.7, 83], [k, 17], [k, -116], [0, -148]], f + 6, 51, 10);
+      const nose: Point[] = id === 'tank'
+        ? [[-k, 28], [0, 145], [k, 31], [k * 0.68, -96], [0, -222], [-k * 0.68, -109]]
+        : [[-k, -31], [-k * 0.72, 71], [k * 0.68, 71], [k, 1], [k * 0.87, -68], [k * 0.52, -106], [-k * 0.8, -81]];
+      plate(main, nose, f + 54, 42, 11);
+      for (const s of sides) bolt(k * 0.75 * s, 4, f + 89, 14);
+      for (let j = 0; j < (id === 'tank' ? 2 : 3); j++) {
+        const v = -186 - j * 107;
+        const span = k * (1 - j * 0.073);
+        plate(id === 'anvil' ? 'armorSecondary' : main,
+          [[x - span, v - 76], [x - span, v + 31], [x + span, v + 19], [x + span, v - 81], [x, v - 124]], f + 19 - j * 12, 57, 8, 0, side);
+        block(id === 'cannon' ? accent : trim, [x * side, v - 57, f + 57 - j * 12], [span * 1.62, 13, 11], -0.04 * side, 1);
+      }
+      if (id === 'cannon') block(metal, [0, 0, f + 91], [k * 1.1, 21, 8], 0, 1);
+    } else if (id === 'wolf') {
+      plate(metal, [[-81, 21], [-19, 94], [96, 47], [127, -59], [0, -162], [-71, -90]], f + 16, 67, 7, 0, side);
+      plate(main, [[-99, 41], [19, 143], [126, 86], [124, -32], [18, -81], [-76, -51]], f + 49, 44, 6, 0, side);
+      plate('energy', [[-41, -23], [84, 12], [42, -20], [-20, -33]], f + 81, 9, 1, 0, side);
+      plate(dark, [[x - 78, -170], [x + 57, -128], [x + 96, tip + 128], [x, tip], [x - 54, tip + 95]], f + 7, 21, 4, 0, side);
+      for (let j = 0; j < 3; j++) block(main, [x * side, -261 - 59 * j, f + 26], [119, 36, 16], 0.28 * side, 0);
+    } else {
     plate(dark, [[x - width * 0.55, -141], [x + width * 0.55, -151],
       [x + width * 0.22, tip + 32], [x, tip], [x - width * 0.21, tip + 67]], f, 21, 4, 0, side);
     plate(accent, [[x - 17, -158], [x + 16, -158], [x + 8, tip + 71],
@@ -255,6 +280,7 @@ export function refineJoint(id: MechId, joint: string, attach: Attach): void {
         [(x + sign * width * 0.62) * side, tip - 41, 0], w * 0.142, 0);
     }
     block('energy', [0, -39, f + 61], [k * 0.68, 11, 7], 0, 0);
+    }
     // Reinforced toe and tread. Keep the original sole height and toe reach.
     const low = -len + 14;
     const half = w * 0.45;

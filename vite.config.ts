@@ -57,7 +57,10 @@ export default defineConfig({
     rollupOptions: {
       output: {
         // v2.3.0: keep three.js & v3.0 i18n dictionaries in separate long-cache chunks so main stays lean.
+        // three/examples helpers (postprocessing loaders geometry utils) are split out so the three core chunk
+        // keeps its own ≤200 kB gzip budget.
         manualChunks(id: string) {
+          if (/node_modules[\\/]three[\\/]examples[\\/]/.test(id)) return 'gfx';
           if (/node_modules[\\/]three[\\/]/.test(id)) return 'three';
           if (/[\\/]src[\\/]i18n[\\/]/.test(id)) return 'locales';
           return undefined;

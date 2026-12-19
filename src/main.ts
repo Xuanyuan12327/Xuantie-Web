@@ -1,6 +1,5 @@
 import './art/ui/pixel-theme.css';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { MECHS, MAPS, DIFFS, MECH_ORDER, MAP_ORDER, type MechId, type MapId, type Difficulty } from './config';
 import type { ArenaLayoutVariant } from './arena';
 import { Battle, type BattleHooks, type BattleMode, type BattleResult, type ImpactEvent, type RoundInfo, type RoundStartInfo } from './battle';
@@ -17,7 +16,8 @@ import {
 import { Menus, esc as escHtml } from './Menus';
 import { TitleStageDirector } from './ui/title/TitleStageDirector';
 import { TitleRosterController } from './ui/title/TitleRosterController';
-import { loadMechAsset, prefetchRemainingMechs } from './art/mechs/GlbMech';
+import { loadMechAsset, prefetchRemainingMechs, isGuardianFrame, isSentryFrame } from './art/mechs/GlbMech';
+import { SENTRY_KINDS, SENTRY_STYLE } from './art/mechs/builders/Minions';
 import { icon, type IconName } from './ui/icons';
 import { meta, MetaStore, TITLES, PLATES, type MatchRewards } from './meta/Store';
 import { saveReplay, getReplayEntry, validateReplayData } from './meta/Replays';
@@ -53,7 +53,7 @@ import { CameraModeManager } from './app/CameraModeManager';
 import { createBiomeSkyDome, type SkyDomeBuild } from './art/env/SkyDome';
 import { setSurfaceFiltering, surfacesReady } from './art/materials/Surface';
 import { ALL_BOSS_DEFS } from './pve/boss/BossDefs';
-import { MECH_SKIN_PRESETS } from './art/mechs/SkinPresets';
+import { applyMechSkinPreset, MECH_SKIN_PRESETS } from './art/mechs/SkinPresets';
 import { publicUrl } from './assetUrl';
 import { getAvailableLocales, getLocale, setLocale, t as tr } from './i18n';
 import { installDomI18n } from './i18n/domI18n';
@@ -79,10 +79,6 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-// image-based reflections for stylized PBR metal armor / wet floors / energy materials
-const pmrem = new THREE.PMREMGenerator(renderer);
-const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-pmrem.dispose();
 bootDone('renderer');
 await bootPaint();
 
@@ -118,7 +114,6 @@ const menu = new TitleStageDirector({
   aspect: window.innerWidth / window.innerHeight,
   width: window.innerWidth,
   height: window.innerHeight,
-  env: envTex,
   renderer,
 });
 bootDone('menu');
@@ -1860,6 +1855,12 @@ function startBattle(cfg: BattleCfg): void {
   // background: the env probe + scene build run after the veil has painted, and the first
   // draw happens behind it, so neither VS nor the battle opener freeze on a cold scene.
   const seq = ++prewarmSeq;
+  const encounter = cfg.mode === 'campaign' ? campaign.activeBossId : null;
+  const guardianFrame = isGuardianFrame(encounter) ? encounter : undefined;
+  const requiredFrames = Promise.all([
+    loadMechAsset(cfg.p1), loadMechAsset(guardianFrame ?? cfg.p2),
+    ...(cfg.mode === 'campaign' ? SENTRY_KINDS.map(kind=>loadMechAsset(kind)) : []),
+  ]);
   pendingEnterBattle = true;
   showArenaLoading(true, isReplay ? '正在载入回放…' : '正在载入竞技场…');
   if (cfg.mode === 'training') {
@@ -1884,6 +1885,7 @@ function startBattle(cfg: BattleCfg): void {
       p1Core: cfg.p1Core,
       p2Core: cfg.p2Core,
       arenaVariant: cfg.arenaVariant,
+      guardianFrame,
       bossArena: cfg.bossArena,
       arenaHorizontalMul: cfg.arenaHorizontalMul,
       net: {
@@ -1896,6 +1898,7 @@ function startBattle(cfg: BattleCfg): void {
     // v3.0 Campaign: equip rule core/cards/relics, carry HP over, apply skin preset and spawn
     // the encounter's minion pack or campaign boss on the freshly built arena (before warm-up draw).
     if (cfg.mode === 'campaign') campaign.onBattleCreated(battle);
+    else if (equippedSkinId && !isReplay) applyMechSkinPreset(battle.fighters[cfg.mode === 'guest' ? 1 : 0].rig.group, equippedSkinId);
     battle.setInputBuffer(settings.extendBuffer ? 0.45 : 0.3);
     battle.reduceSlowmo = !settings.slowmo;
     const bnd = battle.arena.bounds;
@@ -1929,7 +1932,9 @@ function startBattle(cfg: BattleCfg): void {
       enter();
     });
   };
-  requestAnimationFrame(() => requestAnimationFrame(build));
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    void Promise.race([requiredFrames, new Promise(resolve => setTimeout(resolve, 7500))]).then(build);
+  }));
 }
 
 /** Skip the VS splash (timer end or player input) and roll into the round intro. */
@@ -2803,6 +2808,18 @@ bootDone('systems');
 if (import.meta.env.DEV) {
   (window as unknown as { __vanta: unknown }).__vanta = {
     getState: () => state,
+    reviewFrame: async (frame: string, skin?: string) => {
+      if (isSentryFrame(frame)) {
+        if (!await loadMechAsset(frame)) throw Error('Sentry failed to load');
+        menu.exhibitFrame(SENTRY_STYLE[frame],frame);
+      } else if (isGuardianFrame(frame)) {
+        if (!await loadMechAsset(frame)) throw Error('Guardian failed to load');
+        menu.exhibitFrame(ALL_BOSS_DEFS[frame].baseMech,frame);
+      } else {
+        if (!await loadMechAsset(frame as MechId)) throw Error('Hero failed to load');
+        menu.exhibitFrame(frame as MechId,undefined,skin);
+      }
+    },
     getBattle: () => battle,
     getBattleCfg: () => battleCfg,
     getCampaign: () => campaign,

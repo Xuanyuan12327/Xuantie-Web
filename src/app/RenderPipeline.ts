@@ -7,6 +7,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { MapId } from '../config';
 import type { Quality } from '../ui';
@@ -67,7 +68,7 @@ const GradeShader = {
 };
 
 const MENU_GRADE: GradePreset = {
-  saturation: 1.07, contrast: 1.0,
+  saturation: 0.97, contrast: 1.045,
   shadowTint: [0.97, 0.985, 1.03], highlightTint: [1.02, 1.0, 0.98],
   vignette: 0.24, grain: 0.009, scanline: 0, aberration: 0,
   bloomStrength: 0.26, bloomRadius: 0.42, bloomThreshold: 0.92, exposure: 0.96,
@@ -201,6 +202,13 @@ export class RenderPipeline {
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.composer = new EffectComposer(this.renderer);
+    // Default canvas antialiasing does not apply to offscreen HDR targets.
+    // Prefer MSAA at native scale, use morphological AA at very high resolutions
+    // or on implementations without multisampled RGBA16F renderbuffers.
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const supported = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array | null;
+    const samples = q === 'high' && w*h*dpr*dpr <= 2800000 && supported?.includes(4) ? 4 : 0;
+    this.composer.renderTarget1.samples = this.composer.renderTarget2.samples = samples;
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(w, h);
     this.renderPass = new RenderPass(activeScene ?? new THREE.Scene(), activeCamera ?? new THREE.PerspectiveCamera());
@@ -217,6 +225,7 @@ export class RenderPipeline {
     this.impactPass = new ShaderPass(ImpactShader);
     this.impactPass.enabled = false;
     this.composer.addPass(this.impactPass);
+    if (!samples) this.composer.addPass(new SMAAPass(w*dpr,h*dpr));
     this.composer.addPass(new OutputPass());
     this.refreshPostParams();
   }
