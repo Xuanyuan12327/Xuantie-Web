@@ -3,7 +3,7 @@
  * 由主循环每帧调用 sync()（弹层显隐通过 class 切换，无需各处手动登记）。
  */
 
-const DIALOG_SELECTOR = '.modal:not(.hidden), #title-onboard:not(.hidden), #signal-wheel:not(.hidden)';
+const DIALOG_SELECTOR = '.modal:not(.hidden), #signal-wheel:not(.hidden), #ui-root .sa-overlay';
 const FOCUSABLE_SELECTOR = [
   'button:not([disabled])',
   '[href]',

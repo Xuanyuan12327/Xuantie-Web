@@ -72,7 +72,7 @@ check('index.html 引用构建后的 JS / CSS 产物', /assets\/index-[\w-]+\.js
 // ------------------------------------------------------------
 group('三语 i18n 文案（简中 / EN / JP）');
 mustContainJs('zh · 标题栏 四幕战役', '四幕战役');
-mustContainJs('zh · 标题栏 军械库·档案', '军械库·档案');
+mustContainJs('zh · 标题栏 军械库', '军械库');
 mustContainJs('zh · 天劫仪标题', '天劫仪 · 机制修饰器');
 mustContainJs('zh · Demo 徽标', '免费试玩版');
 mustContainJs('en · Campaign', 'Campaign');

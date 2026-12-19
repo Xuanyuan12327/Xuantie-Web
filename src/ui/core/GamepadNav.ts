@@ -150,12 +150,13 @@ export class GamepadNav {
     const items = Array.from(
       root.querySelectorAll<HTMLElement>('button:not(:disabled), [role="tab"], input:not(:disabled), select:not(:disabled)'),
     ).filter(isVisibleControl);
-    if (items.length > 0) return items;
+    // The hangar is one spatial menu even though the campaign buttons are mounted separately.
+    if (items.length > 0 && root !== doc.getElementById('screen-title')) return items;
     const tb = doc.querySelector<HTMLElement>('[data-screen-id="title-bar"]');
     if (tb && isVisibleControl(tb)) {
-      return Array.from(tb.querySelectorAll<HTMLElement>('button:not(:disabled)')).filter(isVisibleControl);
+      return [...Array.from(tb.querySelectorAll<HTMLElement>('button:not(:disabled)')).filter(isVisibleControl), ...items];
     }
-    return [];
+    return items;
   }
 
   private moveFocus(doc: Document, dir: NavDirection): void {

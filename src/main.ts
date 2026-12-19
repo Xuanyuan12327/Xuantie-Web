@@ -1,4 +1,3 @@
-import './style.css';
 import './art/ui/pixel-theme.css';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -18,7 +17,8 @@ import {
 import { Menus, esc as escHtml } from './Menus';
 import { TitleStageDirector } from './ui/title/TitleStageDirector';
 import { TitleRosterController } from './ui/title/TitleRosterController';
-import { preloadMechAssets, prefetchRemainingMechs } from './art/mechs/GlbMech';
+import { loadMechAsset, prefetchRemainingMechs } from './art/mechs/GlbMech';
+import { icon, type IconName } from './ui/icons';
 import { meta, MetaStore, TITLES, PLATES, type MatchRewards } from './meta/Store';
 import { saveReplay, getReplayEntry, validateReplayData } from './meta/Replays';
 import { PerfMonitor } from './perf/PerfMonitor';
@@ -40,7 +40,7 @@ import { ImpactDirector } from './art/impact/ImpactDirector';
 import { HitSparkFx } from './art/impact/HitSparkFx';
 import { ImpactHud } from './ui/hud/ImpactHud';
 import { applyBiomeLighting, fitShadowToBounds } from './art/lighting/BiomeLighting';
-import { createBiomeEnvTexture, BIOME_ENV_INTENSITY } from './art/lighting/BiomeEnv';
+import { createBiomeEnvTarget, BIOME_ENV_INTENSITY } from './art/lighting/BiomeEnv';
 import { bootDone, bootFont, bootPaint, bootReveal } from './boot';
 import { CampaignController, type LaunchCampaignBattleSpec } from './pve/CampaignController';
 import { ensureUiRoot, mountDynamicScreen, type MountedScreenHandle } from './ui/core/MountRoot';
@@ -51,6 +51,7 @@ import { createPlatformServices } from './app/DesktopBridge';
 import { RenderPipeline } from './app/RenderPipeline';
 import { CameraModeManager } from './app/CameraModeManager';
 import { createBiomeSkyDome, type SkyDomeBuild } from './art/env/SkyDome';
+import { setSurfaceFiltering, surfacesReady } from './art/materials/Surface';
 import { ALL_BOSS_DEFS } from './pve/boss/BossDefs';
 import { MECH_SKIN_PRESETS } from './art/mechs/SkinPresets';
 import { publicUrl } from './assetUrl';
@@ -65,11 +66,13 @@ const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 ensureUiRoot();
 installDomI18n(document);
 const fontReady = bootFont();
+const firstMech = loadMechAsset('blade');
 
 // ============================================================
 // Renderer
 // ============================================================
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+setSurfaceFiltering(renderer);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -110,8 +113,7 @@ function setBiomePost(mapId: MapId | null): void {
 // ============================================================
 // Title 3D hangar stage（M1 首页：TitleStageDirector 替代旧 MenuBackdrop）
 // ============================================================
-// 首屏仅阻塞加载主展示机甲 GLB（~1MB），其余 6 机在后台异步预取，失败时自动回退程序化模型。
-await preloadMechAssets('blade');
+// The illustrated hangar can be entered while GLBs are still streaming.
 const menu = new TitleStageDirector({
   aspect: window.innerWidth / window.innerHeight,
   width: window.innerWidth,
@@ -120,7 +122,7 @@ const menu = new TitleStageDirector({
   renderer,
 });
 bootDone('menu');
-void prefetchRemainingMechs('blade', (id) => menu.refreshMechRig(id));
+void firstMech.then(loaded => { if (loaded) menu.refreshMechRig('blade'); });
 
 // ============================================================
 // Battle scene
@@ -158,16 +160,8 @@ const camMgr = new CameraModeManager({
 const { camRig, fpCtrl, tpsCtrl } = camMgr;
 
 let battleLights: THREE.Object3D[] = [];
-const biomeEnvs = new Map<MapId, THREE.Texture>();
-
-function getBiomeEnv(mapId: MapId): THREE.Texture {
-  let t = biomeEnvs.get(mapId);
-  if (!t) {
-    t = createBiomeEnvTexture(renderer, mapId);
-    biomeEnvs.set(mapId, t);
-  }
-  return t;
-}
+// Keep only the active probe. The render target also owns depth and framebuffer resources.
+let biomeEnv: { key: string; target: THREE.WebGLRenderTarget } | null = null;
 
 let skyDome: SkyDomeBuild | null = null;
 
@@ -178,17 +172,33 @@ function disposeSkyDome(): void {
   skyDome = null;
 }
 
-function setupBattleEnv(mapId: MapId, finale = false): void {
-  for (const l of battleLights) l.removeFromParent();
-  battleLights = [];
-  const rig = applyBiomeLighting(scene, mapId, renderPipeline.quality, getBiomeEnv(mapId), BIOME_ENV_INTENSITY[mapId] ?? 0.6);
+function setupBattleEnv(mapId: MapId, finale = false): Promise<void> {
+  for (const l of battleLights) {
+    if (l instanceof THREE.DirectionalLight) l.shadow.dispose();
+    l.removeFromParent();
+  }
+  const sky = finale ? 'armillary_finale' : mapId;
+  const key = mapId + '/' + sky;
+  if (biomeEnv && biomeEnv.key !== key) {
+    biomeEnv.target.dispose();
+    biomeEnv = null;
+  }
+  const intensity = BIOME_ENV_INTENSITY[mapId];
+  const rig = applyBiomeLighting(scene, mapId, renderPipeline.quality, biomeEnv?.target.texture ?? null, intensity);
   battleKey = rig.key;
   battleLights = rig.lights;
   setBiomePost(mapId);
-  // v3.0 procedural sky dome per biome (Risk 6 true finale swaps in the armillary star-dome)
   disposeSkyDome();
-  skyDome = createBiomeSkyDome(finale ? 'armillary_finale' : mapId);
-  scene.add(skyDome.group);
+  const dome = skyDome = createBiomeSkyDome(sky);
+  scene.add(dome.group);
+  // A late network response must never bind another arena's reflections.
+  return dome.ready.then(panorama => {
+    if (skyDome !== dome || biomeEnv) return;
+    const target = createBiomeEnvTarget(renderer, mapId, panorama);
+    biomeEnv = { key, target };
+    scene.environment = target.texture;
+    scene.environmentIntensity = intensity;
+  });
 }
 
 function refitBattleShadow(): void {
@@ -719,7 +729,6 @@ const menus = new Menus({
     meta.setTutorialDone(true);
     menus.showOnboardCard(false);
     menus.renderTitleProfile();
-    ui.toast('已跳过新兵引导，可随时从单人挑战重新开始');
   },
   onTrainingDummy: (mode) => { if (!trainingActive() || !battle) return; battle.setDummyMode(mode); refreshTrainingPanel(true); },
   onTrainingInfHp: (v) => { if (!battle) return; battle.setTrainingInfinite(v); refreshTrainingPanel(true); },
@@ -803,6 +812,8 @@ const { demoGate, steam, desktop } = createPlatformServices(storage);
 const SKIN_STORE_KEY = 'xuantie_skin_v1';
 const rawSkinId = storage.readRaw(SKIN_STORE_KEY) || '';
 let equippedSkinId = MECH_SKIN_PRESETS.some((p) => p.id === rawSkinId) ? rawSkinId : '';
+menu.setTheme(meta.p.armory.equippedHangar);
+menu.setSkin(equippedSkinId);
 
 function coreIdForSelCore(): string {
   return `core_${selCore}`;
@@ -832,7 +843,7 @@ let titleBarShown: boolean | null = null;
 function syncTitleBarChrome(): void {
   const host = document.querySelector<HTMLElement>('#ui-root [data-screen-id="title-bar"]');
   if (!host) return;
-  const show = state === 'title' && !campaign.isInRun() && !armoryHandle;
+  const show = state === 'title' && !campaign.isInRun() && !armoryHandle && !menus.anyOpen() && !ui.anyModalOpen();
   if (titleBarShown === show) return;
   titleBarShown = show;
   host.style.display = show ? '' : 'none';
@@ -851,12 +862,14 @@ function openArmoryModal(): void {
     equippedSkinId,
     onEquipSkin: (skinId) => {
       equippedSkinId = skinId;
+      menu.setSkin(skinId);
       campaign.equippedSkinId = skinId;
       storage.writeRaw(SKIN_STORE_KEY, skinId);
       const found = MECH_SKIN_PRESETS.find((p) => p.id === skinId);
       ui.toast(tr('armory.toastSkin', { name: locArmoryItem(skinId, found?.name ?? skinId) }));
     },
     onHangarChange: (theme) => {
+      menu.setTheme(theme);
       audio.play('uiClick');
       ui.toast(tr('armory.toastHangar', { theme: locArmoryItem(`hangar_${theme}`, theme) }));
     },
@@ -887,11 +900,15 @@ function ensureTitleBar(): void {
       pill.textContent = tr('demo.badge');
       container.appendChild(pill);
     }
+    const symbols: Record<string, IconName> = {
+      campaign: 'campaign', daily: 'calendar', bossRush: 'skull', armory: 'armory', lang: 'globe', resume: 'play',
+    };
     const mk = (key: string, label: string, handler: () => void): HTMLButtonElement => {
       const btn = doc.createElement('button');
       btn.type = 'button';
       btn.dataset.tb = key;
       btn.textContent = label;
+      btn.insertAdjacentHTML('afterbegin', icon(symbols[key], 22, { stroke: 1.55 }));
       btn.addEventListener('click', handler);
       return btn;
     };
@@ -1853,7 +1870,7 @@ function startBattle(cfg: BattleCfg): void {
 
   const build = (): void => {
     if (seq !== prewarmSeq) return;
-    setupBattleEnv(cfg.mapId, cfg.mode === 'campaign' && cfg.campaignFinale === true);
+    const envReady = setupBattleEnv(cfg.mapId, cfg.mode === 'campaign' && cfg.campaignFinale === true);
     battle = new Battle(scene, {
       p1: cfg.p1, p2: cfg.p2, mapId: cfg.mapId,
       mode: cfg.mode, difficulty: cfg.difficulty, bestOf: cfg.bestOf,
@@ -1895,7 +1912,8 @@ function startBattle(cfg: BattleCfg): void {
       ui.showHud(true);
       try { await warmHudPaint(); } finally { ui.showHud(false); }
     })();
-    void Promise.all([prewarmBattleScene(), warmHud]).then(() => {
+    const ready = Promise.race([Promise.all([envReady, surfacesReady()]), new Promise(resolve => setTimeout(resolve, 2000))]);
+    void Promise.all([ready.then(() => seq === prewarmSeq ? prewarmBattleScene() : undefined), warmHud]).then(() => {
       if (seq !== prewarmSeq) return;
       // Warm draw behind the veil: uploads geometry/textures and fills the shadow map so the
       // first VS / battle frames have no first-use GPU stalls. Hidden pools are revealed for
@@ -2616,6 +2634,7 @@ function handleBackAction(): void {
     return;
   }
   if (closeTopModal()) return;
+  if (state === 'title' && titleRoster.inspecting) { titleRoster.setInspect(false); return; }
   if (state === 'battle') {
     if (battleCfg?.mode === 'replay') {
       if (replayClean) {
@@ -2691,6 +2710,13 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
+  if (state === 'title' && !e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+      e.preventDefault();
+      titleRoster.select(titleRoster.selectedIndex + (e.code === 'ArrowLeft' ? -1 : 1), { source: 'keyboard' });
+    }
+    return;
+  }
   if (state === 'select') {
     if (e.code === 'ArrowRight' || e.code === 'KeyD') moveSelect(1);
     else if (e.code === 'ArrowLeft' || e.code === 'KeyA') moveSelect(-1);
@@ -2712,7 +2738,7 @@ function isStageInteractiveTarget(target: EventTarget | null): boolean {
 window.addEventListener('pointerdown', (e) => {
   if (state === 'vs') { skipVs(); return; }
   if ((state !== 'title' && state !== 'select') || e.button !== 0) return;
-  if (menus.anyOpen() || ui.anyModalOpen() || isStageInteractiveTarget(e.target)) return;
+  if (menus.anyOpen() || ui.anyModalOpen() || document.body.classList.contains('sa-modal-open') || isStageInteractiveTarget(e.target)) return;
   stageDragId = e.pointerId;
   stageDragX = e.clientX;
   menu.dragStart();
@@ -2721,6 +2747,10 @@ window.addEventListener('pointerdown', (e) => {
 window.addEventListener('pointermove', (e) => {
   if (stageDragId === null || e.pointerId !== stageDragId) return;
   const dx = e.clientX - stageDragX;
+  if (state === 'title' && !titleRoster.inspecting) {
+    if (Math.abs(dx) < 4) return;
+    titleRoster.setInspect(true);
+  }
   stageDragX = e.clientX;
   menu.dragMove(dx);
 });
@@ -2924,6 +2954,12 @@ function frame(now: number): void {
     menu.update(dt);
     activeScene = menu.scene;
     activeCamera = menu.camera;
+  } else if (state === 'title' && !titleRoster.inspecting) {
+    // Static illustrated plate and compositor particles fully cover the canvas.
+    // Keep UI/gamepad polling alive, without drawing an occluded WebGL scene.
+    syncTitleBarChrome();
+    syncFpView();
+    return;
   } else if (state === 'title' || state === 'select' || state === 'map' || state === 'records' || state === 'career' || state === 'editor') {
     menu.update(dt);
     activeScene = menu.scene;
@@ -3036,6 +3072,7 @@ function frame(now: number): void {
 }
 requestAnimationFrame(frame);
 void bootReveal(fontReady).then(() => {
+  void prefetchRemainingMechs('blade', (id) => menu.refreshMechRig(id));
   const qs = new URLSearchParams(window.location.search);
   const joinCode = normalizeRoomCode(qs.get('join') ?? qs.get('room') ?? '');
   if (joinCode.length === ROOM_CODE_LENGTH) openOnlineModal();

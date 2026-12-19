@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createSurface, tileGeometry, artRandom } from '../../art/materials/Surface';
 import { type MapDef } from '../../config';
 import { canvasTexture, noiseDots, disposeArenaGroup, addBox, addCyl, emissiveMat } from '../shared/ArenaBuilder';
 import { hazardCycle, type ArenaBase, type Obstacle, type HazardDef } from '../shared/ArenaTypes';
@@ -17,81 +18,15 @@ export function buildDeepsea(def: MapDef): ArenaBase {
   const hazards: HazardDef[] = [];
   let id = 0;
 
-  // ---- floor: dark welded armor plates, big plate rhythm, low contrast ----
-  const floorTex = canvasTexture(1024, 640, (ctx) => {
-    const g = ctx.createLinearGradient(0, 0, 0, 640);
-    g.addColorStop(0, '#0b2230'); g.addColorStop(0.5, '#0e2836'); g.addColorStop(1, '#071722');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, 1024, 640);
-    // plate layout 8x5
-    const pw = 128, ph = 128;
-    for (let i = 0; i < 8; i++) {
-      for (let j = 0; j < 5; j++) {
-        const x = i * pw, y = j * ph;
-        // tone variation
-        ctx.fillStyle = `rgba(${16 + (i * 3 + j * 5) % 16},${50 + (i * 7 + j * 3) % 14},${70 + (i + j * 4) % 14},0.30)`;
-        ctx.fillRect(x, y, pw, ph);
-        // rust / corrosion clusters (low alpha)
-        if ((i * 3 + j * 7) % 4 === 0) {
-          const rx = x + 20 + ((i * 53) % 80), ry = y + 20 + ((j * 41) % 80);
-          const rg = ctx.createRadialGradient(rx, ry, 0, rx, ry, 46);
-          rg.addColorStop(0, 'rgba(130,76,38,0.26)');
-          rg.addColorStop(0.6, 'rgba(96,56,30,0.12)');
-          rg.addColorStop(1, 'rgba(0,0,0,0)');
-          ctx.fillStyle = rg; ctx.fillRect(x, y, pw, ph);
-          ctx.fillStyle = 'rgba(140,82,40,0.16)';
-          for (let k = 0; k < 5; k++) ctx.fillRect(rx - 24 + Math.random() * 48, ry - 24 + Math.random() * 48, 2 + Math.random() * 5, 2 + Math.random() * 5);
-        }
-        // rivets on plate border
-        ctx.fillStyle = 'rgba(0,0,0,0.45)';
-        for (let k = 0; k < 4; k++) {
-          ctx.beginPath(); ctx.arc(x + 10 + k * 36, y + 10, 2.4, 0, 7); ctx.fill();
-          ctx.beginPath(); ctx.arc(x + 10 + k * 36, y + ph - 10, 2.4, 0, 7); ctx.fill();
-          ctx.beginPath(); ctx.arc(x + 10, y + 10 + k * 36, 2.4, 0, 7); ctx.fill();
-        }
-        ctx.fillStyle = 'rgba(150,205,230,0.07)';
-        for (let k = 0; k < 4; k++) {
-          ctx.beginPath(); ctx.arc(x + 9 + k * 36, y + 9, 1.2, 0, 7); ctx.fill();
-        }
-      }
-    }
-    // seams
-    ctx.strokeStyle = 'rgba(2,10,16,0.85)'; ctx.lineWidth = 4;
-    for (let x = 0; x <= 1024; x += 128) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 640); ctx.stroke(); }
-    for (let y = 0; y <= 640; y += 128) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(1024, y); ctx.stroke(); }
-    // highlight seams (kept faint)
-    ctx.strokeStyle = 'rgba(120,190,220,0.06)'; ctx.lineWidth = 1.5;
-    for (let x = 0; x <= 1024; x += 128) { ctx.beginPath(); ctx.moveTo(x + 3, 0); ctx.lineTo(x + 3, 640); ctx.stroke(); }
-    for (let y = 0; y <= 640; y += 128) { ctx.beginPath(); ctx.moveTo(0, y + 3); ctx.lineTo(1024, y + 3); ctx.stroke(); }
-    // boundary warning band along the outer rim (visual edge cue, dim)
-    ctx.strokeStyle = 'rgba(96,186,214,0.20)'; ctx.lineWidth = 8;
-    ctx.strokeRect(9, 9, 1006, 622);
-    // hazard chevrons near top/bottom edges pointing inward
-    ctx.fillStyle = 'rgba(110,200,230,0.11)';
-    for (let i = 0; i < 12; i++) {
-      const cx = 40 + i * 84, cy = 26;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy); ctx.lineTo(cx + 16, cy); ctx.lineTo(cx + 30, cy + 14); ctx.lineTo(cx + 16, cy + 14); ctx.closePath(); ctx.fill();
-    }
-    for (let i = 0; i < 12; i++) {
-      const cx = 40 + i * 84, cy = 614;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy); ctx.lineTo(cx + 16, cy); ctx.lineTo(cx + 2, cy - 14); ctx.lineTo(cx + 16, cy - 14); ctx.closePath(); ctx.fill();
-    }
-    // scratches
-    for (let k = 0; k < 24; k++) {
-      ctx.strokeStyle = `rgba(170,215,235,${0.03 + Math.random() * 0.05})`; ctx.lineWidth = 1;
-      const x = Math.random() * 1024, y = Math.random() * 640, l = 10 + Math.random() * 40, a = Math.random() * 3.14;
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); ctx.stroke();
-    }
-    noiseDots(ctx, 1024, 640, 900, 0.09, true);
-    noiseDots(ctx, 1024, 640, 600, 0.10);
-  });
-  const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.42, metalness: 0.55, color: 0xd9e4ea });
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(26, 0.6, 16), floorMat);
+  const random = artRandom(531189);
+  const floorMat = createSurface('deepsea');
+  const floor = new THREE.Mesh(tileGeometry(new THREE.BoxGeometry(26, 0.6, 16), 5, 3), floorMat);
+  floor.name = 'arena-deck';
   floor.position.y = -0.3; floor.receiveShadow = true; group.add(floor);
 
   // ---- perimeter walls: armored bulkhead panels + round rivets + cyan edge lines ----
-  const wallMetal = new THREE.MeshStandardMaterial({ color: 0x142a3a, metalness: 0.82, roughness: 0.36 });
+  const wallMetal = floorMat.clone();
+  wallMetal.color.set(0x91b8ca);
   const wallTrim = new THREE.MeshStandardMaterial({ color: 0x22475c, metalness: 0.8, roughness: 0.32 });
   const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x5fc0ee, transparent: true, opacity: 0.1, roughness: 0.08, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false });
   const stripMat = emissiveMat(0x46b4dc, 0.62, 0.42);
@@ -202,10 +137,10 @@ export function buildDeepsea(def: MapDef): ArenaBase {
     g.addColorStop(0, '#1d6a94'); g.addColorStop(0.5, '#114a6e'); g.addColorStop(1, '#0a2e46');
     ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 256);
     ctx.fillStyle = 'rgba(170,225,245,0.22)';
-    for (let i = 0; i < 20; i++) ctx.fillRect(Math.random() * 128, Math.random() * 256, 2 + Math.random() * 4, 10 + Math.random() * 34);
+    for (let i = 0; i < 20; i++) ctx.fillRect(random() * 128, random() * 256, 2 + random() * 4, 10 + random() * 34);
     ctx.strokeStyle = 'rgba(180,230,250,0.26)'; ctx.lineWidth = 2;
     for (let i = 0; i < 8; i++) {
-      ctx.beginPath(); ctx.arc(Math.random() * 128, Math.random() * 256, 3 + Math.random() * 5, 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.arc(random() * 128, random() * 256, 3 + random() * 5, 0, 7); ctx.stroke();
     }
   }, true);
   waterTex.repeat.set(1, 1.6);
@@ -237,7 +172,7 @@ export function buildDeepsea(def: MapDef): ArenaBase {
     ctx.strokeStyle = 'rgba(140,220,248,0.20)'; ctx.lineWidth = 1.8;
     for (let i = 0; i < 26; i++) {
       ctx.beginPath();
-      const y0 = Math.random() * 512;
+      const y0 = random() * 512;
       for (let x = 0; x <= 512; x += 16) {
         const yy = y0 + Math.sin(x * 0.045 + i * 1.7) * 16 + Math.sin(x * 0.11 + i) * 6;
         if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
@@ -246,7 +181,7 @@ export function buildDeepsea(def: MapDef): ArenaBase {
     }
     ctx.strokeStyle = 'rgba(110,200,240,0.09)'; ctx.lineWidth = 3.5;
     for (let i = 0; i < 10; i++) {
-      ctx.beginPath(); ctx.arc(Math.random() * 512, Math.random() * 512, 20 + Math.random() * 46, 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.arc(random() * 512, random() * 512, 20 + random() * 46, 0, 7); ctx.stroke();
     }
   }, true);
   causticTex.repeat.set(3.0, 1.9);
@@ -324,35 +259,6 @@ export function buildDeepsea(def: MapDef): ArenaBase {
   const centerRing = new THREE.Mesh(new THREE.RingGeometry(1.8, 1.86, 44), centerRingMat);
   centerRing.rotation.x = -Math.PI / 2; centerRing.position.y = 0.055; group.add(centerRing);
 
-  // ---- background: deep-sea backdrop + cold light shafts + ancient ruins + coral ----
-  const seaTex = canvasTexture(512, 512, (ctx) => {
-    const g = ctx.createLinearGradient(0, 0, 0, 512);
-    g.addColorStop(0, '#0a3550'); g.addColorStop(0.4, '#051f32'); g.addColorStop(1, '#01070d');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 16; i++) {
-      const x = Math.random() * 512;
-      const grd = ctx.createLinearGradient(x, 0, x + 90, 512);
-      grd.addColorStop(0, 'rgba(120,205,240,0.12)'); grd.addColorStop(1, 'rgba(120,205,240,0)');
-      ctx.fillStyle = grd;
-      ctx.beginPath(); ctx.moveTo(x - 18, 0); ctx.lineTo(x + 26, 0); ctx.lineTo(x + 150, 512); ctx.lineTo(x + 60, 512); ctx.fill();
-    }
-    ctx.strokeStyle = 'rgba(140,215,245,0.08)'; ctx.lineWidth = 2;
-    for (let i = 0; i < 26; i++) {
-      ctx.beginPath();
-      const y = Math.random() * 512;
-      for (let x = 0; x <= 512; x += 32) {
-        const yy = y + Math.sin(x * 0.05 + i) * 10;
-        if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
-      }
-      ctx.stroke();
-    }
-  }, true);
-  seaTex.repeat.set(3, 1.5);
-  const sea = new THREE.Mesh(new THREE.CylinderGeometry(34, 34, 30, 36, 1, true), new THREE.MeshBasicMaterial({ map: seaTex, side: THREE.BackSide, color: 0x2c536a, fog: false }));
-  sea.position.y = 8;
-  sea.rotation.y = Math.PI;
-  group.add(sea);
-
   // volumetric cold-blue light shafts (additive cones, dim)
   const shaftMat = new THREE.MeshBasicMaterial({ color: 0x3fa6d0, transparent: true, opacity: 0.03, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   const shafts: THREE.Mesh[] = [];
@@ -397,8 +303,8 @@ export function buildDeepsea(def: MapDef): ArenaBase {
     const g = new THREE.Group();
     for (let i = 0; i < 5; i++) {
       const mat = coralMats[i % coralMats.length];
-      const a = (i / 5) * Math.PI * 2 + Math.random();
-      const h = (0.5 + Math.random() * 0.7) * scale;
+      const a = (i / 5) * Math.PI * 2 + random();
+      const h = (0.5 + random() * 0.7) * scale;
       const br = addCyl(g, 0.06 * scale, 0.13 * scale, h, 6, mat, Math.cos(a) * 0.18 * scale, h / 2, Math.sin(a) * 0.18 * scale, Math.sin(a) * 0.45, 0, -Math.cos(a) * 0.45, false);
       br.castShadow = false;
       const tip = new THREE.Mesh(new THREE.SphereGeometry(0.13 * scale, 7, 6), mat);
@@ -413,7 +319,7 @@ export function buildDeepsea(def: MapDef): ArenaBase {
     m.position.set(x, h / 2, z);
     m.castShadow = false;
     group.add(m);
-    seaWeeds.push({ m, ph: Math.random() * 6, amp: 0.14 + Math.random() * 0.08 });
+    seaWeeds.push({ m, ph: random() * 6, amp: 0.14 + random() * 0.08 });
   };
   mkCoral(-12.2, -7.2, 1.0); mkCoral(12.2, -7.2, 0.9); mkCoral(-12.2, 7.2, 0.9); mkCoral(12.2, 7.2, 1.0);
   mkCoral(-16.2, -3.6, 1.4); mkCoral(16.0, 4.4, 1.3); mkCoral(-16.0, 6.2, 1.15); mkCoral(16.4, -5.4, 1.25);
@@ -517,7 +423,7 @@ export function buildDeepsea(def: MapDef): ArenaBase {
         ctx.beginPath(); ctx.ellipse(128, 64, 10 + i * 15, 5 + i * 7.5, 0, 0, 7); ctx.stroke();
       }
       ctx.fillStyle = 'rgba(170,225,245,0.3)';
-      for (let i = 0; i < 12; i++) { ctx.beginPath(); ctx.arc(Math.random() * 256, Math.random() * 128, 1 + Math.random() * 2.5, 0, 7); ctx.fill(); }
+      for (let i = 0; i < 12; i++) { ctx.beginPath(); ctx.arc(random() * 256, random() * 128, 1 + random() * 2.5, 0, 7); ctx.fill(); }
       ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 4;
       ctx.strokeRect(4, 4, 248, 120);
     });
@@ -590,15 +496,15 @@ export function buildDeepsea(def: MapDef): ArenaBase {
     const crack = (x: number, y: number, len: number, ang: number, depth: number): void => {
       let px = x, py = y;
       for (let i = 0; i < len; i++) {
-        const step = 6 + Math.random() * 9;
-        ang += (Math.random() - 0.5) * 0.9;
+        const step = 6 + random() * 9;
+        ang += (random() - 0.5) * 0.9;
         const nx = px + Math.cos(ang) * step, ny = py + Math.sin(ang) * step;
         ctx.strokeStyle = 'rgba(2,7,10,0.9)'; ctx.lineWidth = Math.max(1, 4.2 - depth * 1.2);
         ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(nx, ny); ctx.stroke();
         ctx.strokeStyle = 'rgba(180,225,245,0.22)'; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(px + 1, py + 1); ctx.lineTo(nx + 1, ny + 1); ctx.stroke();
         px = nx; py = ny;
-        if (depth < 2 && Math.random() < 0.3) crack(px, py, Math.max(2, len * 0.45), ang + (Math.random() < 0.5 ? 0.8 : -0.8), depth + 1);
+        if (depth < 2 && random() < 0.3) crack(px, py, Math.max(2, len * 0.45), ang + (random() < 0.5 ? 0.8 : -0.8), depth + 1);
       }
     };
     crack(12, 120, 6, -0.9, 0);
@@ -686,8 +592,8 @@ export function buildDeepsea(def: MapDef): ArenaBase {
     mapId: 'deepsea', def, group, bounds, obstacles, hazards, spawns, environment: env,
     update(time, dt) {
       env.update(time, dt);
-      seaTex.offset.x = (time * 0.008) % 1;
-      seaTex.offset.y = (time * 0.004) % 1;
+
+
       waterTex.offset.y = (-time * 0.22) % 1;
       causticTex.offset.x = (time * 0.018) % 1;
       causticTex.offset.y = (time * 0.011) % 1;
@@ -713,9 +619,9 @@ export function buildDeepsea(def: MapDef): ArenaBase {
         leakBurstAcc = 0;
         for (const h of hazards) {
           if (h.kind === 'leak') {
-            if (Math.random() < 0.6) env.bubbles?.bubbleBurst(h.x + (Math.random() - 0.5) * h.hw * 1.5, 0.08, h.z + (Math.random() - 0.5) * h.hd * 1.2, 1, 0.5);
+            if (random() < 0.6) env.bubbles?.bubbleBurst(h.x + (random() - 0.5) * h.hw * 1.5, 0.08, h.z + (random() - 0.5) * h.hd * 1.2, 1, 0.5);
           } else if (h.kind === 'pad') {
-            env.bubbles?.bubbleBurst(h.x + (Math.random() - 0.5) * 0.9, 0.18, h.z + (Math.random() - 0.5) * 0.9, 1, 1.4);
+            env.bubbles?.bubbleBurst(h.x + (random() - 0.5) * 0.9, 0.18, h.z + (random() - 0.5) * 0.9, 1, 1.4);
           }
         }
       }
@@ -766,7 +672,7 @@ export function buildDeepsea(def: MapDef): ArenaBase {
           fx.col.position.y = 2.8 * sy; fx.core.position.y = 2.8 * sy;
           fx.light.intensity = 7 * yk;
           if (ventTick) {
-            env.bubbles?.bubbleBurst(fx.h.x + (Math.random() - 0.5) * 1.4, 0.3, fx.h.z + (Math.random() - 0.5) * 1.4, 2, 2.4);
+            env.bubbles?.bubbleBurst(fx.h.x + (random() - 0.5) * 1.4, 0.3, fx.h.z + (random() - 0.5) * 1.4, 2, 2.4);
           }
         } else if (c.state === 'recovery') {
           const k = c.k; // 1 -> 0
@@ -784,7 +690,7 @@ export function buildDeepsea(def: MapDef): ArenaBase {
           fx.col.position.y = 2.8 * sy; fx.core.position.y = 2.8 * sy;
           fx.light.intensity = 4 * k;
           if (ventTick && k > 0.45) {
-            env.bubbles?.bubbleBurst(fx.h.x + (Math.random() - 0.5) * 1.0, 0.25, fx.h.z + (Math.random() - 0.5) * 1.0, 1, 1.4);
+            env.bubbles?.bubbleBurst(fx.h.x + (random() - 0.5) * 1.0, 0.25, fx.h.z + (random() - 0.5) * 1.0, 1, 1.4);
           }
         } else {
           fx.ringMat.opacity = 0.03;

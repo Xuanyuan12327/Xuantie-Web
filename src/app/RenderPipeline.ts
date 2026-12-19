@@ -52,23 +52,24 @@ const GradeShader = {
       vec3 col = vec3(cr, cg, cb);
       float luma = dot(col, vec3(0.299, 0.587, 0.114));
       col = mix(vec3(luma), col, uSat);
-      col = (col - 0.5) * uContrast + 0.5;
-      col = mix(col, col * uShadow, (1.0 - smoothstep(0.0, 0.5, luma)) * 0.65);
+      // Keep energy above 1.0 for the ACES output pass and pivot around linear 18% grey.
+      col = max(col, vec3(0.0)) * pow(max(0.001, luma) / 0.18, uContrast - 1.0);
+      col = mix(col, col * uShadow, (1.0 - smoothstep(0.0, 0.34, luma)) * 0.30);
       col = mix(col, col * uHighlight, smoothstep(0.5, 1.0, luma) * 0.6);
-      float vig = smoothstep(1.02, 0.24, r2 * 1.85);
+      float vig = 1.0 - smoothstep(0.24, 1.02, r2 * 1.85);
       col *= mix(1.0, vig, uVig * 1.15);
       float scan = 0.5 + 0.5 * sin(gl_FragCoord.y * 1.5708);
       col *= 1.0 - uScan * scan;
-      float g = fract(sin(dot(uv * vec2(12.9898, 78.233) + uTime * 0.7, vec2(1.0, 0.0))) * 43758.5453);
-      col += (g - 0.5) * uGrain;
-      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+      float g = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)) + floor(uTime * 24.0) * .031));
+      col += (g - 0.5) * uGrain * min(luma * 1.8, .33);
+      gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
     }`,
 };
 
 const MENU_GRADE: GradePreset = {
   saturation: 1.07, contrast: 1.0,
   shadowTint: [0.97, 0.985, 1.03], highlightTint: [1.02, 1.0, 0.98],
-  vignette: 0.34, grain: 0.02, scanline: 0.022, aberration: 0.0042,
+  vignette: 0.24, grain: 0.009, scanline: 0, aberration: 0,
   bloomStrength: 0.26, bloomRadius: 0.42, bloomThreshold: 0.92, exposure: 0.96,
 };
 
@@ -184,7 +185,11 @@ export class RenderPipeline {
       battleKey.castShadow = q !== 'low';
     }
 
-    if (this.composer) { this.composer.dispose(); this.composer = null; }
+    if (this.composer) {
+      for (const pass of this.composer.passes) pass.dispose();
+      this.composer.dispose();
+      this.composer = null;
+    }
     this.renderPass = null;
     this.bloomPass = null;
     this.gradePass = null;

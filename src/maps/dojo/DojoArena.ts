@@ -1,11 +1,11 @@
 import * as THREE from 'three';
+import { createSurface, tileGeometry } from '../../art/materials/Surface';
 import { type MapDef } from '../../config';
-import { canvasTexture, noiseDots, disposeArenaGroup, addBox, addCyl, emissiveMat } from '../shared/ArenaBuilder';
+import { canvasTexture, disposeArenaGroup, addBox, addCyl, emissiveMat } from '../shared/ArenaBuilder';
 import { hazardCycle, type ArenaBase, type Obstacle, type HazardDef } from '../shared/ArenaTypes';
 import { softColumnTexture, tacticalRingTexture } from '../shared/HazardArt';
 import { ArenaEnvironmentImpl } from '../../art/vegetation/VegetationRegistry';
 import { DecalLibrary } from '../../art/materials/DecalLibrary';
-import { bakeMaterialMaps, fbm, disposeBakedMaps } from '../../art/materials/TextureBaker';
 import { getArtQuality } from '../../art/ArtDirector';
 import { clearCanopyCaches } from '../../art/vegetation/PixelCanopy';
 
@@ -20,126 +20,16 @@ export function buildDojo(def: MapDef): ArenaBase {
   const hazards: HazardDef[] = [];
   let id = 0;
 
-  // ---- floor: low-contrast wooden planks + muted tatami border (no central crest medallion) ----
-  const floorTex = canvasTexture(1024, 640, (ctx) => {
-    const plankH = 32;
-    const tones = ['#684326', '#6d4829', '#633f23', '#714b2b', '#6a4527'];
-    for (let row = 0; row * plankH < 640; row++) {
-      const y = row * plankH;
-      ctx.fillStyle = tones[(row * 2 + (row % 3)) % tones.length];
-      ctx.fillRect(0, y, 1024, plankH);
-      // plank seams (soft)
-      ctx.fillStyle = 'rgba(28,14,7,0.42)'; ctx.fillRect(0, y, 1024, 2);
-      const joint = ((row * 197) % 420) + 60;
-      ctx.fillStyle = 'rgba(26,13,6,0.34)'; ctx.fillRect(joint, y, 3, plankH);
-      ctx.fillRect((joint + 512) % 1024, y, 3, plankH);
-      // faint wood grain
-      ctx.strokeStyle = 'rgba(40,20,10,0.1)'; ctx.lineWidth = 1;
-      for (let g = 0; g < 2; g++) {
-        ctx.beginPath();
-        const gy = y + 9 + g * 12 + (row % 2) * 2;
-        for (let x = 0; x <= 1024; x += 64) {
-          const yy = gy + Math.sin(x * 0.02 + row * 1.3 + g) * 2;
-          if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
-        }
-        ctx.stroke();
-      }
-      ctx.strokeStyle = 'rgba(220,170,110,0.05)'; ctx.lineWidth = 1;
-      ctx.beginPath();
-      for (let x = 0; x <= 1024; x += 64) {
-        const yy = y + 15 + Math.sin(x * 0.015 + row * 2.1) * 3;
-        if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
-      }
-      ctx.stroke();
-    }
-    // fewer, subtler knot marks
-    for (let i = 0; i < 5; i++) {
-      const kx = 80 + ((i * 233) % 860), ky = 90 + ((i * 151) % 470);
-      ctx.strokeStyle = 'rgba(36,16,8,0.26)'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.ellipse(kx, ky, 8, 5, 0.2, 0, 7); ctx.stroke();
-    }
-    // muted tatami border frame (narrower band, lower contrast)
-    const B = 56;
-    const drawTatamiBand = (x: number, y: number, w: number, h: number): void => {
-      ctx.fillStyle = '#9a8a5c'; ctx.fillRect(x, y, w, h);
-      ctx.strokeStyle = 'rgba(92,80,44,0.3)'; ctx.lineWidth = 1;
-      if (w >= h) {
-        for (let yy = y + 3; yy < y + h; yy += 4) { ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x + w, yy); ctx.stroke(); }
-      } else {
-        for (let xx = x + 3; xx < x + w; xx += 4) { ctx.beginPath(); ctx.moveTo(xx, y); ctx.lineTo(xx, y + h); ctx.stroke(); }
-      }
-      ctx.fillStyle = '#2b4236';
-      if (w >= h) { ctx.fillRect(x, y, w, 6); ctx.fillRect(x, y + h - 6, w, 6); }
-      else { ctx.fillRect(x, y, 6, h); ctx.fillRect(x + w - 6, y, 6, h); }
-      ctx.fillStyle = '#2b4236';
-      if (w >= h) { for (let xx = x + 128; xx < x + w; xx += 128) ctx.fillRect(xx, y, 4, h); }
-      else { for (let yy = y + 128; yy < y + h; yy += 128) ctx.fillRect(x, yy, w, 4); }
-    };
-    drawTatamiBand(0, 0, 1024, B);
-    drawTatamiBand(0, 640 - B, 1024, B);
-    drawTatamiBand(0, B, B, 640 - B * 2);
-    drawTatamiBand(1024 - B, B, B, 640 - B * 2);
-    // inner wood frame line
-    ctx.strokeStyle = 'rgba(30,14,8,0.55)'; ctx.lineWidth = 4;
-    ctx.strokeRect(B, B, 1024 - B * 2, 640 - B * 2);
-    // subtle carved inlay ring where the central dais meets the floor (low contrast, lets the hazard rings read clearly)
-    const cx = 512, cy = 320;
-    ctx.strokeStyle = 'rgba(48,28,14,0.34)'; ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.arc(cx, cy, 100, 0, 7); ctx.stroke();
-    ctx.strokeStyle = 'rgba(196,160,100,0.16)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(cx, cy, 106, 0, 7); ctx.stroke();
-    // gentle edge darkening only (no bright center pool)
-    const lg = ctx.createRadialGradient(cx, cy, 120, cx, cy, 560);
-    lg.addColorStop(0, 'rgba(0,0,0,0)'); lg.addColorStop(0.7, 'rgba(0,0,0,0.12)'); lg.addColorStop(1, 'rgba(0,0,0,0.34)');
-    ctx.fillStyle = lg; ctx.fillRect(0, 0, 1024, 640);
-    noiseDots(ctx, 1024, 640, 650, 0.07, true);
-    noiseDots(ctx, 1024, 640, 600, 0.1);
-  });
-  const floorBake = bakeMaterialMaps({
-    size: 128, normalStrength: 4.6, aoStrength: 2.0,
-    color: () => [0, 0, 0],
-    height: (u, v) => {
-      const bu = 56 / 1024, bv = 56 / 640;
-      const inTatami = u < bu || u > 1 - bu || v < bv || v > 1 - bv;
-      if (inTatami) {
-        const horiz = v < bv || v > 1 - bv;
-        const t = horiz ? v * 170 : u * 170;
-        const weave = 0.5 + 0.5 * Math.sin(t * Math.PI * 2);
-        return 0.56 + weave * 0.18 + fbm(u, v, 16, 5, 2) * 0.05;
-      }
-      const row = Math.floor(v * 20);
-      const fv = v * 20 - row;
-      const seam = Math.min(fv, 1 - fv);
-      let h = 0.6;
-      if (seam < 0.07) h -= 0.26 * (1 - seam / 0.07);
-      const jx = ((row * 197) % 420 + 60) / 1024;
-      const du = Math.min(Math.abs(u - jx), Math.abs(u - ((jx + 0.5) % 1)));
-      if (du < 0.004) h -= 0.2;
-      const grain = fbm(u, (v * 4) % 1, 16, 3 + row, 3) - 0.5;
-      h += grain * 0.18 + (fbm(u, v, 8, 11, 2) - 0.5) * 0.08;
-      return Math.max(0.05, Math.min(1, h));
-    },
-    roughness: (u, v) => {
-      const bu = 56 / 1024, bv = 56 / 640;
-      const inTatami = u < bu || u > 1 - bu || v < bv || v > 1 - bv;
-      if (inTatami) return 0.8;
-      const row = Math.floor(v * 20);
-      const grain = fbm(u, (v * 4) % 1, 16, 3 + row, 3) - 0.5;
-      return 0.52 + grain * 0.2;
-    },
-  });
-  const floorMat = new THREE.MeshStandardMaterial({
-    map: floorTex, roughness: 1.0, metalness: 0.06, color: 0xe8e2d8,
-    normalMap: floorBake.normalMap, normalScale: new THREE.Vector2(0.65, 0.65),
-    roughnessMap: floorBake.roughnessMap, aoMap: floorBake.aoMap, aoMapIntensity: 0.7,
-  });
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(25, 0.6, 16), floorMat);
+  const floorMat = createSurface('dojo');
+  const floor = new THREE.Mesh(tileGeometry(new THREE.BoxGeometry(25, 0.6, 16), 6, 4), floorMat);
+  floor.name = 'arena-deck';
   floor.position.y = -0.3; floor.receiveShadow = true; group.add(floor);
 
   // ---- boundary: wooden railings, shoji walls (dimmed + heavier lattice), pillars, beams ----
-  const woodDark = new THREE.MeshStandardMaterial({ color: 0x34200f, roughness: 0.66, metalness: 0.08 });
+  const woodDark = floorMat.clone();
+  woodDark.color.set(0x966d54);
   const woodMid = new THREE.MeshStandardMaterial({ color: 0x50301c, roughness: 0.62, metalness: 0.08 });
-  const woodRed = new THREE.MeshStandardMaterial({ color: 0x5e2719, roughness: 0.6, metalness: 0.08 });
+  const woodRed = new THREE.MeshStandardMaterial({ color: 0x963320, roughness: 0.38, metalness: 0.14 });
   const shojiTexLong = canvasTexture(512, 128, (ctx) => {
     const g = ctx.createLinearGradient(0, 0, 0, 128);
     g.addColorStop(0, '#b09a76'); g.addColorStop(1, '#8f7b5c');
@@ -163,8 +53,10 @@ export function buildDojo(def: MapDef): ArenaBase {
     p.castShadow = true;
     group.add(p);
   };
-  mkShojiWall(0, -8.4, 25.4, 0.22, 0, 5);
-  mkShojiWall(0, 8.4, 25.4, 0.22, 0, 5);
+  // Open the centre bays onto the valley, leaving the side galleries enclosed.
+  for (const x of [-10.6, 10.6]) {
+    for (const z of [-8.4, 8.4]) mkShojiWall(x, z, 4.2, 0.22, 0, 1);
+  }
   mkShojiWall(-12.9, 0, 16.4, 0.22, Math.PI / 2, 3);
   mkShojiWall(12.9, 0, 16.4, 0.22, Math.PI / 2, 3);
   // wall base + top beams (dark wood) + tiled roof lip
@@ -492,26 +384,6 @@ export function buildDojo(def: MapDef): ArenaBase {
   mkWoodCrate(4.375, -3.4375);
   mkWoodCrate(-2.1875, -6.5625);
 
-  // distant backdrop: night sky gradient + moon disc + far pagoda silhouette
-  const skyDome = new THREE.Mesh(
-    new THREE.SphereGeometry(60, 20, 12),
-    new THREE.MeshBasicMaterial({ color: 0x190f1c, side: THREE.BackSide, fog: false }),
-  );
-  skyDome.position.y = 6;
-  group.add(skyDome);
-  const moon = new THREE.Mesh(new THREE.CircleGeometry(4.0, 28), new THREE.MeshBasicMaterial({ color: 0xe8dcc4, fog: false }));
-  moon.position.set(-16, 22, -44);
-  moon.lookAt(0, 2, 0);
-  group.add(moon);
-  const farMat = new THREE.MeshStandardMaterial({ color: 0x20121c, roughness: 0.9, metalness: 0.02 });
-  const eaveFarMat = new THREE.MeshStandardMaterial({ color: 0x180d16, roughness: 0.9 });
-  for (let i = 0; i < 4; i++) {
-    const w = 7 - i * 1.4, h = 2.2;
-    addBox(group, w, h, w * 0.6, farMat, 21, 3 + i * 2.5, -24, false);
-    addBox(group, w + 1.6, 0.3, w * 0.6 + 1.6, eaveFarMat, 21, 4.2 + i * 2.5, -24, false);
-  }
-  addCyl(group, 0.12, 0.2, 3.4, 6, farMat, 21, 13.6, -24, 0, 0, 0, false);
-
   // ---- art environment: pixel-canopy sakura trees, GPU petals (thinned), litter (bounds-derived), swayables, decals ----
   const q = getArtQuality();
   const detail = q === 'high' ? 'high' : q === 'mid' ? 'mid' : 'low';
@@ -627,6 +499,6 @@ export function buildDojo(def: MapDef): ArenaBase {
         cs.hole.visible = st >= 3;
       }
     },
-    dispose() { env.dispose(); decals.dispose(); disposeArenaGroup(group); disposeBakedMaps(floorBake); floorTex.dispose(); clearCanopyCaches(); },
+    dispose() { env.dispose(); decals.dispose(); disposeArenaGroup(group); clearCanopyCaches(); },
   };
 }

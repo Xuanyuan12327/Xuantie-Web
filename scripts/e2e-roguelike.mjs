@@ -322,6 +322,12 @@ async function main() {
       return { ok, vh, roster, cta, quick, onboardVisible: !document.getElementById('title-onboard')?.classList.contains('hidden') };
     })()`);
     check('title: roster / CTA / quick nav stay unclipped even while onboarding card is visible', !!titleFit && titleFit.ok && titleFit.onboardVisible, titleFit);
+    const obstructed = await s.eval(`Array.from(document.querySelectorAll('#screen-title button, .sa-title-bar button'))
+      .filter(button => {
+        const r = button.getBoundingClientRect();
+        return r.width && r.height && !button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }).map(button => button.id || button.dataset.tb || button.dataset.action || button.dataset.mech)`);
+    check('title: first-run actions are individually clickable', obstructed.length === 0, obstructed);
     await s.shot('02_title_bar');
 
     // ================================================================

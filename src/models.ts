@@ -319,6 +319,12 @@ export class MechRig {
     for (const m of this.kit.outlines) m.visible = visible;
   }
 
+  /** Hide gameplay-only markers while displaying the rig in the hangar. */
+  setShowcase(on: boolean): void {
+    this.ring.visible = !on;
+    this.setOutlineVisible(!on);
+  }
+
   /** 缩放 Fresnel 轮廓光强度（展示场景压低高光，防止白色装甲过曝）。 */
   setRimScale(scale: number): void {
     this.rimScale = Math.max(0, scale);

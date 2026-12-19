@@ -1,0 +1,472 @@
+/* Hangar, splash and first-run privacy share the same light, ink and spacing. */
+:root {
+  --hangar-x: clamp(34px, 5.9vw, 146px);
+  --hangar-right: clamp(28px, 4.2vw, 116px);
+  --hangar-nav: clamp(264px, min(26vw, 45vh), 510px);
+  --hangar-y: 33.8vh;
+  --hangar-step: clamp(42px, 6.6vh, 84px);
+  --hangar-lead: calc(var(--hangar-step) * 1.21);
+  --hangar-foot: clamp(52px, 8.6vh, 98px);
+  --hangar-pad: clamp(14px, 1.55vw, 32px);
+  --hangar-tool: clamp(30px, 4.8vh, 49px);
+  --rice: #f8f0dc;
+  --brass: #e6c48a;
+  --lacquer: #d4422e;
+  --engraved: rgba(237, 222, 190, .26);
+}
+
+.ink-logo {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2;
+  font: 700 clamp(42px, 6vw, 98px)/1 var(--font-myth);
+  color: var(--rice);
+  text-align: center;
+  display: grid;
+  place-items: center;
+}
+:lang(zh) .ink-logo, :lang(ja) .ink-logo {
+  color: transparent;
+  font-size: 0;
+  background: linear-gradient(165deg, #fff 15%, #fdf6e5 48%, #c2aa85);
+  mask: url('/art/ui/brand/ui_wordmark_ink.webp') center/contain no-repeat luminance;
+}
+.brand-roman {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8%;
+  padding-left: 4%;
+  width: 99%;
+  margin-top: .55vh;
+  font: 600 clamp(11px, 1.47vh, 18px)/1.3 var(--font-tech);
+  letter-spacing: .62em;
+  color: var(--brass);
+}
+.brand-roman::before, .brand-roman::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: linear-gradient(90deg, transparent, #dfbf86);
+}
+.brand-roman::after { transform: rotate(180deg); margin-left: -.62em; }
+:lang(en) .ink-logo { font: 800 min(4.6vw, 8vh)/1 var(--font-tech); letter-spacing: -.035em; font-style: italic; }
+:lang(en) .brand-roman { display: none; }
+
+#boot {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-boot);
+  background: linear-gradient(90deg, #060a10 0%, #090d11eb 22%, #10192033 73%),
+    linear-gradient(0deg, #080a0d 0, transparent 43%),
+    #0c1015 url('/art/keyart/mech_hangar_blade.webp') 59% top/cover no-repeat;
+  transition: opacity 280ms ease;
+}
+#boot.is-done { opacity: 0; pointer-events: none; }
+.boot-brand { position: absolute; left: 9vw; top: 38%; transform: translateY(-50%); width: min(34vw, 46vh); }
+.boot-progress { position: absolute; inset: auto 7vw 8vh; }
+.boot-status { display: flex; justify-content: space-between; color: var(--rice); letter-spacing: .19em; }
+#boot-count { font: 600 14px var(--font-tech); color: var(--brass); }
+.boot-meter { margin-top: 14px; height: 2px; background: #e6d5ac36; }
+#boot-fill { display: block; height: 100%; width: 0; background: var(--rice); box-shadow: 0 0 9px #dfb87b99; transition: width 200ms; }
+#boot-recovery { margin-top: 1em; background: #090c11ce; padding: 12px; }
+#boot-retry { padding: 5px 15px; margin-left: 1em; border: 1px solid var(--brass); color: var(--brass); }
+
+#screen-title { padding: 0; background: none; backdrop-filter: none; animation: none; }
+#screen-title::before { content: none; }
+.title-shell { width: 100%; height: 100%; isolation: isolate; }
+.title-stage, .hangar-art, .title-stage::after, #title-embers {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.title-stage { cursor: grab; touch-action: none; pointer-events: auto; overflow: hidden; }
+.hangar-art { object-fit: cover; object-position: 60% top; opacity: 0; transition: opacity .38s ease; }
+.hangar-art.is-current { opacity: 1; }
+.title-stage::after {
+  content: "";
+  background:
+    linear-gradient(0deg, #05070ae8, #04080cb8 13%, transparent 39%),
+    linear-gradient(90deg, #05070b85, #03060940 24%, transparent 49%),
+    linear-gradient(180deg, #05090dc2, transparent 15%);
+}
+#title-embers { transition: opacity .24s; }
+#title-embers i {
+  position: absolute;
+  width: 2px;
+  height: 5px;
+  background: #ffcf74;
+  border-radius: 50%;
+  box-shadow: 0 0 6px 1px #ff4c19;
+  animation: lift-ember 6s linear infinite;
+}
+#title-embers i:nth-child(3n) { filter: blur(1.5px); width: 3px; }
+#title-embers i:nth-child(2n) { height: 2px; }
+@keyframes lift-ember {
+  0% { transform: translate(0, 10vh) rotate(24deg); opacity: 0; }
+  25% { opacity: .86; }
+  55% { transform: translate(4vw, -9vh) rotate(40deg); opacity: .45; }
+  100% { transform: translate(8vw, -24vh) rotate(17deg); opacity: 0; }
+}
+.is-inspecting .hangar-art.is-current, .is-inspecting #title-embers { opacity: 0; }
+.is-inspecting .title-stage::after {
+  background: linear-gradient(90deg, #05080dec, #05080d9e 24%, transparent 49%), linear-gradient(0deg, #040609e6, transparent 30%);
+}
+body.stage-dragging, body.stage-dragging * { cursor: grabbing !important; }
+.title-brand {
+  position: absolute;
+  top: calc(var(--hangar-y) * .48);
+  left: var(--hangar-x);
+  transform: translateY(-50%);
+  width: min(21vw, 34vh);
+  pointer-events: none;
+  filter: drop-shadow(0 4px 10px #0008);
+}
+.title-brand::after {
+  content: "";
+  position: absolute;
+  right: -4%;
+  top: 19%;
+  width: 9%;
+  aspect-ratio: .68;
+  background: var(--lacquer) url('/art/ui/brand/ui_crest_forge.svg') 50% 50%/84% auto no-repeat;
+  border: 1px solid #f278598c;
+  transform: rotate(5deg);
+  box-shadow: inset 0 0 0 2px #921f15;
+}
+:lang(en) .title-brand::after { display: none; }
+.title-topbar, .title-profile, .tp-meta, .tp-coin, .tb-tools, .tb-icon, .sa-title-bar button, .t-act,
+.t-quick, .title-quick, .title-onboard, .hangar-controls, #title-inspect, .tmech-head, .tmech-name-row {
+  display: flex;
+  align-items: center;
+}
+.title-topbar {
+  position: absolute;
+  isolation: isolate;
+  top: clamp(13px, 3.5vh, 44px);
+  right: var(--hangar-right);
+  height: var(--hangar-tool);
+  gap: 1.3vw;
+  text-shadow: 0 2px 5px #000;
+}
+.title-topbar::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: -4vh calc(-1 * var(--hangar-right)) -5vh -5vw;
+  background: linear-gradient(to bottom, #06080dd9, #06080d8f 44%, transparent);
+  mask-image: linear-gradient(to right, transparent, black 16%);
+}
+.title-profile { gap: 10px; }
+.tp-av { width: var(--hangar-tool); aspect-ratio: 1; clip-path: polygon(50% 0, 96% 23%, 96% 77%, 50% 100%, 4% 77%, 4% 23%); }
+.tp-info { display: flex; flex-direction: column; line-height: 1.38; }
+.tp-name { max-width: 13vw; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-weight: 650; }
+.tp-title { font-size: clamp(11px, 1.28vh, 15px); }
+.tp-meta { gap: 1.45vw; margin-inline: .7vw clamp(76px, 6.5vw, 108px); font-size: clamp(12px, 1.55vh, 17px); }
+.tp-coin { color: var(--brass); gap: 6px; }
+.tp-coin b { font-size: 1.2em; color: var(--rice); }
+.tp-lv { padding-left: 1.45vw; border-left: 1px solid #ffffff50; }
+.tb-tools { gap: clamp(6px, .65vw, 12px); }
+.tb-icon { width: var(--hangar-tool); height: var(--hangar-tool); justify-content: center; }
+.tb-icon svg { width: 68%; height: 68%; filter: drop-shadow(0 1px 3px #0008); }
+.tb-icon:hover, .sa-title-bar button:hover, .t-quick:hover, #title-inspect:hover, .title-onboard button:hover { color: var(--brass); }
+#ui-root .sa-title-bar {
+  position: fixed;
+  left: var(--hangar-x);
+  top: var(--hangar-y);
+  width: var(--hangar-nav);
+  height: var(--hangar-lead);
+  pointer-events: none;
+}
+.sa-title-bar button { pointer-events: auto; }
+.sa-title-bar [data-tb="lang"] {
+  position: fixed;
+  top: clamp(13px, 3.5vh, 44px);
+  height: var(--hangar-tool);
+  right: calc(var(--hangar-right) + 2 * var(--hangar-tool) + 2vw);
+  gap: 6px;
+  font-size: clamp(12px, 1.6vh, 17px);
+  text-shadow: 0 1px 4px #000;
+}
+[data-tb="lang"] svg { width: 1.3em; }
+.title-cta {
+  position: absolute;
+  left: var(--hangar-x);
+  top: calc(var(--hangar-y) + var(--hangar-lead) + .9vh);
+  width: var(--hangar-nav);
+}
+.t-act, .sa-title-bar :is([data-tb="campaign"], [data-tb="resume"]) {
+  position: relative;
+  width: 100%;
+  gap: clamp(14px, 1.2vw, 26px);
+  height: var(--hangar-step);
+  font: 700 clamp(17px, 2.46vh, 32px)/1.15 var(--font-myth);
+  letter-spacing: .18em;
+  padding: 0 var(--hangar-pad);
+  color: #efebe3;
+  transition: transform 160ms var(--ease-out), color 160ms;
+}
+.t-act { text-shadow: 0 2px 8px #000b; }
+.t-act::before {
+  content: ""; position: absolute; inset: 3px 0; opacity: 0; pointer-events: none;
+  background: linear-gradient(90deg, #edca882e, transparent); border-left: 2px solid var(--brass);
+  transition: opacity 160ms;
+}
+.t-act:hover, .t-act:focus-visible { color: var(--brass); transform: translateX(6px); }
+.t-act:hover::before, .t-act:focus-visible::before { opacity: 1; }
+.t-act > span:first-child, .t-quick > span:first-child { line-height: 0; }
+.t-act .v-icon, .sa-title-bar button:first-of-type .v-icon {
+  width: clamp(20px, 2.9vh, 33px); height: auto; stroke-width: 1.55;
+}
+.t-act .v-icon { color: #c5c7c7; }
+.sa-title-bar button:first-of-type {
+  height: var(--hangar-lead);
+  color: #1d1711;
+  font-size: clamp(20px, 2.8vh, 36px);
+  background:
+    repeating-linear-gradient(125deg, #fff1 0 1px, transparent 1px 5px),
+    linear-gradient(100deg, #e6c18a 0, #fae4b9 31%, #e6c38a 77%, #bc8851 100%);
+  border-left: 5px solid var(--lacquer);
+  padding-left: calc(var(--hangar-pad) - 5px);
+  box-shadow: inset 0 1px 0 #fff3ce, inset 0 -2px 0 #ffdba3;
+  clip-path: polygon(0 0, 100% 0, 100% 78%, calc(100% - 14px) 100%, 0 100%);
+}
+.sa-title-bar button:first-of-type:hover { color: #1d1711; filter: brightness(1.15); transform: translateX(4px); }
+.sa-title-bar button:first-of-type::after {
+  content: "";
+  margin-left: auto; width: .92em; aspect-ratio: 1;
+  background: currentColor;
+  clip-path: polygon(0 12%, 18% 12%, 54% 50%, 18% 88%, 0 88%, 36% 50%, 0 12%, 42% 12%, 60% 12%, 96% 50%, 60% 88%, 42% 88%, 78% 50%, 42% 12%);
+}
+.sa-title-bar :is([data-tb="bossRush"], [data-tb="daily"]) {
+  position: absolute;
+  top: calc(var(--hangar-lead) + 4 * var(--hangar-step) + 3.3vh);
+  height: var(--hangar-step);
+  border-top: 1px solid var(--engraved);
+  justify-content: center;
+  width: 50%;
+  gap: .65em;
+  color: #e3d6c0;
+  font-size: clamp(14px, 1.87vh, 22px);
+  letter-spacing: .06em;
+  text-shadow: 0 2px 6px #000;
+}
+[data-tb="bossRush"] svg, [data-tb="daily"] svg { width: 1.35em; color: var(--brass); }
+[data-tb="daily"] { right: 0; }
+[data-tb="daily"]::before { content: ""; position: absolute; left: 0; height: 34%; width: 1px; background: var(--engraved); }
+.sa-title-bar [data-tb="resume"] + [data-tb="campaign"] {
+  position: absolute;
+  top: calc(var(--hangar-lead) + 5 * var(--hangar-step) + 3.3vh);
+  font-size: clamp(14px, 1.87vh, 22px);
+  color: var(--brass);
+}
+.sa-demo-pill { position: absolute; bottom: calc(100% + 6px); }
+:lang(en) :is(.t-act, .sa-title-bar button), :lang(ja) :is(.t-act, .sa-title-bar button) { letter-spacing: .025em; }
+:lang(en) .t-act, :lang(en) .sa-title-bar button:first-of-type { font-family: var(--font-tech); }
+
+/* Mech nameplate and its seven faceplates. */
+.title-mech {
+  position: absolute;
+  bottom: calc(var(--hangar-foot) + 4.4vh);
+  right: var(--hangar-right);
+  width: min(36.5vw, 62vh);
+  text-shadow: 0 2px 9px #000;
+}
+.tmech-head { gap: 14px; color: #f9eed4; font-size: clamp(13px, 1.65vh, 21px); letter-spacing: .13em; }
+.tmech-idx { color: #d2ccc1; font: 500 .95em var(--font-tech); letter-spacing: .08em; }
+.tmech-idx b { color: var(--brass); }
+.tmech-role { border-left: 1px solid var(--engraved); padding-left: 14px; line-height: 1; }
+.tmech-name-row { margin: .55vh 0 1.7vh; gap: 12px; }
+.tmech-name { font: 800 clamp(26px, 4.75vh, 58px)/1.32 var(--font-myth); letter-spacing: .12em; color: #fff9ed; }
+.tmech-en { font: 600 clamp(13px, 1.8vh, 24px)/1.3 var(--font-tech); color: var(--brass); letter-spacing: .23em; padding-top: .75em; }
+:lang(en) .tmech-en { display: none; }
+:lang(en) .tmech-name { font: 700 clamp(20px, 2.45vw, 44px)/1.35 var(--font-tech); letter-spacing: 0; }
+#title-inspect {
+  margin-left: auto;
+  gap: .5em;
+  min-height: 32px;
+  padding: 4px .84em;
+  background: #0b0e12a8;
+  border: 1px solid #f8e6ca65;
+  color: var(--rice);
+  font-size: clamp(13px, 1.6vh, 19px);
+  letter-spacing: .06em;
+  white-space: nowrap;
+}
+#title-inspect:hover, #title-inspect[aria-pressed=true] { border-color: var(--brass); color: var(--brass); }
+#title-inspect svg { width: 1.2em; height: 1.2em; }
+.roster-rail { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: clamp(4px, .52vw, 13px); }
+.roster-item {
+  position: relative;
+  aspect-ratio: 1;
+  border: 1px solid #fff4dc63;
+  background: #151920;
+  transition: transform .22s var(--ease-out), border-color .12s;
+}
+.roster-item img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: saturate(.75) brightness(.8);
+  transition: filter .2s;
+}
+.roster-item:hover, .roster-item:focus-visible { transform: translateY(-4px); border-color: #fff; }
+.roster-item:is(:hover, :focus-visible, .is-active) img { filter: saturate(1.14) brightness(1.04); }
+.roster-item.is-active { border-color: #110b09; box-shadow: 0 0 0 2px #f4cf8b, 0 0 18px #fca54450; }
+.roster-item.is-active::after {
+  content: "";
+  position: absolute;
+  bottom: -10px;
+  left: calc(50% - 6px);
+  border: 6px solid transparent;
+  border-top-color: #f4cf8b;
+  border-bottom: 0;
+}
+.is-swap .tmech-name, .is-swap .tmech-en { animation: plate-in .36s var(--ease-out); }
+@keyframes plate-in { from { opacity: 0; transform: translateX(12px); } }
+/* When the pilot requests a live view, leave the stage clear all the way to the feet. */
+.is-inspecting .title-mech { width: min(31vw, 48vh); bottom: calc(var(--hangar-foot) + 2.1vh); }
+.is-inspecting .tmech-head, .is-inspecting .tmech-en { display: none; }
+.is-inspecting .tmech-name { font-size: clamp(19px, 2.6vh, 32px); }
+.is-inspecting .tmech-name-row { margin-bottom: 1vh; }
+.hangar-footer {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--hangar-foot);
+  border-top: 1px solid var(--engraved);
+  padding: 0 var(--hangar-right) 0 calc(var(--hangar-x) + var(--hangar-nav) * .47);
+  background: #090b0fa6;
+}
+.t-quick, .sa-title-bar [data-tb="armory"], .title-onboard {
+  gap: .65em;
+  color: #e6e1d9;
+  font-size: clamp(14px, 1.84vh, 23px);
+  letter-spacing: .08em;
+  white-space: nowrap;
+}
+.t-quick, .sa-title-bar [data-tb="armory"] { min-height: 38px; }
+.title-quick { gap: clamp(20px, 3vw, 74px); }
+.sa-title-bar [data-tb="armory"] { position: fixed; left: var(--hangar-x); bottom: 0; height: var(--hangar-foot); }
+.t-quick svg, [data-tb="armory"] svg { color: var(--brass); width: 1.43em; height: 1.43em; }
+.hangar-controls { color: #cecac2; font-size: clamp(12px, 1.58vh, 20px); gap: 7px; }
+.hangar-controls svg { width: 1.5em; margin-left: 1.3em; }
+.hangar-controls kbd { font: 600 1em/1.4 var(--font-tech); border: 1px solid #cecac27d; border-radius: 3px; padding: 0 5px; }
+.title-onboard { color: var(--brass); }
+.title-onboard button { min-height: 38px; }
+#onboard-skip { margin-left: .5em; padding-left: 1.4em; color: #d0d3d6; position: relative; }
+#onboard-skip::before { content: ""; position: absolute; top: 30%; left: 0; height: 40%; width: 1px; background: var(--engraved); }
+#onboard-skip:hover { color: white; }
+.hangar-footer:has(.title-onboard:not(.hidden)) .hangar-controls { display: none; }
+
+/* Give the optional data-sharing question its own, uncluttered first screen. */
+body:has(.sa-telemetry-modal) .title-shell > :not(.title-stage, .title-brand) { visibility: hidden; }
+body:has(.sa-telemetry-modal) .title-stage { pointer-events: none; }
+#ui-root:has(.sa-telemetry-modal) { pointer-events: auto; align-items: flex-start; padding: 0 var(--hangar-x); }
+body:has(.sa-telemetry-modal) .title-stage::after { background: linear-gradient(90deg, #05080eda, #06090d59 47%, transparent 78%), linear-gradient(0deg, #090c11a8, transparent 46%); }
+.sa-overlay.sa-telemetry-modal {
+  width: min(38vw, 650px);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow: visible;
+  gap: 2vh 14px;
+  background: none;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  margin-top: 13vh;
+}
+.sa-telemetry-modal h2, .sa-telemetry-modal p { grid-column: 1 / -1; }
+.sa-telemetry-modal h2 {
+  font: 700 clamp(24px, 3.5vh, 48px)/1.35 var(--font-myth);
+  letter-spacing: .08em;
+  color: var(--rice);
+  border-top: 1px solid var(--engraved);
+  padding-top: 3vh;
+}
+.sa-telemetry-modal p { line-height: 1.95; color: #dbdadd; font-size: clamp(14px, 1.84vh, 22px); text-shadow: 0 1px 4px #000; }
+.sa-overlay.sa-telemetry-modal button {
+  margin-top: 1vh;
+  font-size: clamp(15px, 2vh, 22px);
+  letter-spacing: .09em;
+  border: 1px solid #e5d4ae99;
+  border-radius: 0;
+  background: #12181ed9;
+  color: var(--rice);
+  text-align: center;
+  min-height: 44px;
+}
+.sa-overlay.sa-telemetry-modal button:is(:hover, :focus-visible) { border-color: #fee0a7; color: #120d07; background: var(--brass); }
+@media (min-aspect-ratio: 2/1) {
+  .hangar-art { object-position: 50% 8%; }
+  .title-stage::after { background: linear-gradient(90deg, #04070ace, transparent 46%), linear-gradient(0deg, #06090f, transparent 44%), linear-gradient(180deg,#05090dc2, transparent 16%); }
+}
+@media (max-width: 1000px), (max-height: 640px) {
+  :root { --hangar-nav: clamp(220px, 30vw, 310px); --hangar-x: 4vw; --hangar-right: 3.5vw; --hangar-step: min(6.65vh, 49px); --hangar-foot: min(9vh, 62px); }
+  .title-brand { width: min(24vw, 34vh); }
+  .title-mech { width: min(48vw, 64vh); }
+  .t-act { font-size: clamp(14px, 2.5vh, 19px); }
+  .t-quick, .sa-title-bar [data-tb="armory"], .title-onboard { font-size: 13px; }
+  .tp-lv { display: none; }
+  .sa-overlay.sa-telemetry-modal { width: 48vw; }
+}
+@media (max-width: 800px) {
+  .title-topbar { gap: 7px; }
+  .tp-meta { margin-right: 64px; }
+  .tp-coin { display: none; }
+  .tp-info { font-size: 12px; }
+  .hangar-controls svg, .hangar-controls span:last-child { display: none; }
+  .title-quick { gap: 12px; }
+  .t-quick, .sa-title-bar [data-tb="armory"] { font-size: 12px; }
+}
+@media (max-aspect-ratio: 1/1) {
+  :root { --hangar-y: 29vh; --hangar-step: min(5.5vh, 48px); --hangar-nav: 43vw; --hangar-foot: 8vh; }
+  .title-brand { width: min(39vw, 27vh); }
+  .title-stage::after { background: linear-gradient(90deg, #030509c7, transparent 70%), linear-gradient(0deg, #030609, transparent 45%); }
+  .hangar-art { object-position: 68% 0; }
+  .title-mech, .is-inspecting .title-mech { width: min(92vw, 60vh); bottom: calc(var(--hangar-foot) + 2.3vh); }
+  .tmech-head { display: none; }
+  .tmech-name-row { margin: 0 0 1vh; }
+  .tmech-name { font-size: 24px; }
+  .title-topbar { top: 2vh; }
+  .sa-title-bar [data-tb="lang"] { top: 2vh; }
+  .tp-info, .tp-av, .hangar-controls { display: none; }
+  .sa-overlay.sa-telemetry-modal { width: 90vw; padding: 18px; background: #060a10de; }
+  .sa-title-bar :is([data-tb="daily"], [data-tb="bossRush"]) { font-size: 12px; gap: 4px; }
+  .sa-title-bar button:first-of-type { font-size: clamp(14px, 3.6vw, 22px); }
+  .sa-title-bar button:first-of-type::after { display: none; }
+  .sa-title-bar :is([data-tb="daily"], [data-tb="bossRush"], [data-tb="resume"] + [data-tb="campaign"]) { top: calc(var(--hangar-lead) + 4 * var(--hangar-step) + 1.9vh); }
+  .sa-title-bar [data-tb="resume"] + [data-tb="campaign"] { top: calc(var(--hangar-lead) + 5 * var(--hangar-step) + 1.7vh); }
+  .title-cta .t-act { font-size: clamp(14px, 3.3vw, 19px); }
+}
+@media (max-width: 600px) {
+  :root { --hangar-x: 4vw; --hangar-pad: 9px; --hangar-nav: 47vw; }
+  .title-quick svg, .sa-title-bar [data-tb="armory"] svg { display: none; }
+  .title-quick { gap: 10px; }
+  .t-quick, .sa-title-bar [data-tb="armory"], .title-onboard { font-size: clamp(10px, 2.8vw, 13px); gap: 4px; letter-spacing: 0; }
+  .hangar-footer { padding-left: 19vw; }
+  .title-onboard svg { display: none; }
+  #onboard-skip { margin-left: 0; padding-left: 8px; }
+  .sa-title-bar :is([data-tb="daily"], [data-tb="bossRush"]) svg { display: none; }
+  :lang(en) .title-quick { gap: 6px; }
+  :lang(en) .title-onboard { position: absolute; bottom: 100%; right: var(--hangar-right); background: #090c11; }
+}
+@media (max-height: 505px) {
+  :root { --hangar-step: 7vh; --hangar-y: 29vh; --hangar-lead: 8.3vh; --hangar-foot: 10vh; --hangar-tool: 27px; }
+  .title-brand { width: 32vh; }
+  .brand-roman { font-size: 9px; }
+  .sa-title-bar button:first-of-type { font-size: 15px; }
+  .sa-title-bar :is([data-tb="daily"], [data-tb="bossRush"]) { font-size: 12px; }
+  .title-mech { width: min(46vw, 77vh); }
+  .tmech-name { font-size: 23px; }
+  .sa-telemetry-modal h2 { font-size: 19px; padding-top: 1vh; }
+  .sa-telemetry-modal p { font-size: 12px; line-height: 1.55; }
+  .sa-overlay.sa-telemetry-modal { margin-top: 25vh; }
+  .sa-overlay.sa-telemetry-modal button { padding: 6px; font-size: 13px; min-height: 32px; }
+  .t-act .v-icon, .sa-title-bar button:first-of-type .v-icon { width: 17px; }
+}

@@ -41,46 +41,46 @@ export interface MechPalette {
 
 export const PALETTES: Record<MechKey, MechPalette> = {
   blade: {
-    primary: 0x4b1f78, secondary: 0xb52b78, dark: 0x1b1028, trim: 0x9aa2bd,
-    glow: 0xff9ade, glowHot: 0xffe6f8, horn: 0xff3d4d,
+    primary: 0xb52429, secondary: 0x6d171d, dark: 0x1b2026, trim: 0xb39768,
+    glow: 0x4af1fc, glowHot: 0xe1fcff, horn: 0xbe2930,
     chipPrimary: 0xaab1c7, chipSecondary: 0xc4cade, chipDark: 0x6c6f86,
-    hazard: [0xff3d4d, 0x1b1028], stencil: 'B-01', seed: 11,
+    hazard: [0xbd332e, 0x202227], stencil: 'B-01', seed: 11,
   },
   cannon: {
-    primary: 0xd8dde4, secondary: 0xf27622, dark: 0x30343b, trim: 0xb9c2cc,
-    glow: 0xff9a22, glowHot: 0xffc81e, horn: 0xf27622,
+    primary: 0xdcccc0, secondary: 0xe26319, dark: 0x272b2f, trim: 0x989d9e,
+    glow: 0xff951d, glowHot: 0xffe991, horn: 0xe96c1f,
     chipPrimary: 0x7c848e, chipSecondary: 0x8b8f96, chipDark: 0x777d86,
     hazard: [0xffc81e, 0x1c1c20], stencil: 'C-07', seed: 23,
   },
   tank: {
-    primary: 0x2f76c9, secondary: 0xdce8f2, dark: 0x172a44, trim: 0xb9c8d8,
-    glow: 0x55e6ff, glowHot: 0xd8fbff, horn: 0xe8b83c,
+    primary: 0x25599b, secondary: 0x173457, dark: 0x172233, trim: 0xc59a5c,
+    glow: 0x57d7ff, glowHot: 0xdbf6ff, horn: 0xc08b44,
     chipPrimary: 0xc7d2de, chipSecondary: 0x8591a2, chipDark: 0x7f8fa5,
     hazard: [0x2f76c9, 0xe8b83c], stencil: 'T-03', seed: 37,
   },
   dash: {
-    primary: 0xd72b9b, secondary: 0x32145f, dark: 0x180d2b, trim: 0x7e8aa8,
-    glow: 0x55f0ff, glowHot: 0xdfffff, horn: 0x4fd8ee,
+    primary: 0xbe205c, secondary: 0x5b1f52, dark: 0x1e1828, trim: 0x91989f,
+    glow: 0x2de5df, glowHot: 0xdefff7, horn: 0x80325b,
     chipPrimary: 0xb9c3da, chipSecondary: 0x98a3bd, chipDark: 0x68789a,
     hazard: [0x32145f, 0x7e8aa8], stencil: 'D-09', seed: 53,
   },
   falcon: {
-    primary: 0x355e57, secondary: 0xd7ded2, dark: 0x131e1e, trim: 0x9daea6,
-    glow: 0xffa630, glowHot: 0xffe3a8, horn: 0xc8402f,
+    primary: 0x246561, secondary: 0xd6d9cd, dark: 0x192728, trim: 0xa9b3ad,
+    glow: 0xff9a26, glowHot: 0xffe5a8, horn: 0xd0682a,
     chipPrimary: 0x93a29b, chipSecondary: 0xb9c2bb, chipDark: 0x6f7d79,
     hazard: [0xffa630, 0x131e1e], stencil: 'F-05', seed: 71,
   },
   anvil: {
-    primary: 0xd9451f, secondary: 0x232026, dark: 0x131115, trim: 0xb8a88e,
-    glow: 0xffdd3c, glowHot: 0xfff7c4, horn: 0xf4ead2,
+    primary: 0xba431a, secondary: 0x3c3431, dark: 0x231f1c, trim: 0xc0834b,
+    glow: 0xff740d, glowHot: 0xffdda3, horn: 0xb88b59,
     chipPrimary: 0xa8a29a, chipSecondary: 0x8e8c90, chipDark: 0x6c6660,
     hazard: [0xffdd3c, 0x131115], stencil: 'A-06', seed: 83,
   },
   wolf: {
-    primary: 0x8c3f24, secondary: 0xddd3bf, dark: 0x191310, trim: 0xa89a82,
-    glow: 0xb8ff3a, glowHot: 0xf0ffc2, horn: 0xf0c24b,
+    primary: 0x5f6747, secondary: 0x343929, dark: 0x1b201d, trim: 0xb89568,
+    glow: 0xff7d0f, glowHot: 0xffe2a3, horn: 0xa9946a,
     chipPrimary: 0xb9a58c, chipSecondary: 0xcbc2ad, chipDark: 0x877a68,
-    hazard: [0xb8ff3a, 0x191310], stencil: 'W-07', seed: 97,
+    hazard: [0xef9532, 0x20221d], stencil: 'W-07', seed: 97,
   },
 };
 
@@ -138,39 +138,39 @@ export function createMechMatSet(id: MechKey, team: TeamId): MechMatSet {
     rMax: 0.38, rMin: 0.18, mMax: 0.9, mMin: 0.78, brush: 'v', scratches: 26, chip: P.trim,
   });
   const en = energyMaps(id, P.glow, P.glowHot);
-  const nrm = new THREE.Vector2(0.55, 0.55);
+  const nrm = new THREE.Vector2(0.62, 0.62);
 
   const armorPrimary = new THREE.MeshStandardMaterial({
     name: `${id}:armor_primary`, map: am1.map, normalMap: am1.normalMap, normalScale: nrm,
     aoMap: am1.orm, aoMapIntensity: 0.9, roughnessMap: am1.orm, metalnessMap: am1.orm,
-    roughness: 0.58, metalness: 0.62, envMapIntensity: 1.0,
+    roughness: 1, metalness: 0.78, envMapIntensity: 0.88,
   });
   const armorSecondary = new THREE.MeshStandardMaterial({
     name: `${id}:armor_secondary`, map: am2.map, normalMap: am2.normalMap, normalScale: nrm,
     aoMap: am2.orm, aoMapIntensity: 0.9, roughnessMap: am2.orm, metalnessMap: am2.orm,
-    roughness: 0.56, metalness: 0.6, envMapIntensity: 1.0,
+    roughness: 1, metalness: 0.83, envMapIntensity: 0.89,
   });
   const armorDark = new THREE.MeshStandardMaterial({
     name: `${id}:armor_dark`, map: am3.map, normalMap: am3.normalMap, normalScale: nrm,
     aoMap: am3.orm, aoMapIntensity: 0.9, roughnessMap: am3.orm, metalnessMap: am3.orm,
-    roughness: 0.68, metalness: 0.82, envMapIntensity: 1.05,
+    roughness: 0.94, metalness: 0.9, envMapIntensity: 0.87,
   });
   const horn = new THREE.MeshStandardMaterial({
     name: `${id}:horn_paint`, map: amH.map, normalMap: amH.normalMap, normalScale: nrm,
     aoMap: amH.orm, aoMapIntensity: 0.85, roughnessMap: amH.orm, metalnessMap: amH.orm,
-    roughness: 0.52, metalness: 0.6, envMapIntensity: 1.0,
+    roughness: 1, metalness: 0.92, envMapIntensity: 0.91,
   });
   const joint = new THREE.MeshStandardMaterial({
     name: `${id}:mechanical_joint`, map: jointM.map, aoMap: jointM.orm, aoMapIntensity: 0.85,
-    roughnessMap: jointM.orm, metalnessMap: jointM.orm, roughness: 0.66, metalness: 0.8, envMapIntensity: 1.15,
+    roughnessMap: jointM.orm, metalnessMap: jointM.orm, roughness: 0.95, metalness: 0.9, envMapIntensity: 0.96,
   });
   const edgeWear = new THREE.MeshStandardMaterial({
     name: `${id}:edge_wear`, map: edgeM.map, aoMap: edgeM.orm, aoMapIntensity: 0.85,
-    roughnessMap: edgeM.orm, metalnessMap: edgeM.orm, roughness: 0.32, metalness: 0.92, envMapIntensity: 1.35,
+    roughnessMap: edgeM.orm, metalnessMap: edgeM.orm, roughness: 1, metalness: 1, envMapIntensity: 1.1,
   });
   const weapon = new THREE.MeshStandardMaterial({
     name: `${id}:weapon_metal`, map: weaponM.map, aoMap: weaponM.orm, aoMapIntensity: 0.9,
-    roughnessMap: weaponM.orm, metalnessMap: weaponM.orm, roughness: 0.38, metalness: 0.9, envMapIntensity: 1.3,
+    roughnessMap: weaponM.orm, metalnessMap: weaponM.orm, roughness: 0.84, metalness: 0.98, envMapIntensity: 1.08,
   });
   const rubber = new THREE.MeshStandardMaterial({
     name: `${id}:rubber_hose`, color: 0x17171c, roughness: 0.86, metalness: 0.08, envMapIntensity: 0.6,
@@ -189,8 +189,10 @@ export function createMechMatSet(id: MechKey, team: TeamId): MechMatSet {
 
   const trim = getSharedTrimMaps();
   if (trim) {
-    const trimScale = new THREE.Vector2(0.72, 0.72);
-    for (const m of [armorPrimary, armorSecondary, armorDark, horn, joint, weapon]) {
+    // Keep paint's baked seams aligned with its colour map. The shared machined
+    // metal trim belongs on the unpainted mechanisms only.
+    const trimScale = new THREE.Vector2(0.48, 0.48);
+    for (const m of [joint, weapon]) {
       m.normalMap = trim.normalMap;
       m.normalScale = trimScale;
       m.aoMap = trim.ormMap;

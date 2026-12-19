@@ -1,3 +1,4 @@
+import { getSurfaceFiltering, loadSurfaceTexture } from '../materials/Surface';
 import * as THREE from 'three';
 import { publicUrl } from '../../assetUrl';
 
@@ -85,7 +86,7 @@ function makeTex(key: string, c: HTMLCanvasElement, srgb: boolean, repeat = true
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.wrapS = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
   t.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
-  t.anisotropy = 4;
+  t.anisotropy = getSurfaceFiltering();
   t.needsUpdate = true;
   texCache.set(key, t);
   return t;
@@ -658,19 +659,9 @@ let sharedTrimCache: SharedTrimMaps | null = null;
 export function getSharedTrimMaps(): SharedTrimMaps | null {
   if (sharedTrimCache) return sharedTrimCache;
   if (typeof window === 'undefined' || typeof Image === 'undefined') return null;
-  const loader = new THREE.TextureLoader();
-  const prep = (url: string): THREE.Texture => {
-    const tex = loader.load(url);
-    tex.colorSpace = THREE.NoColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = 4;
-    tex.needsUpdate = true;
-    return tex;
-  };
   sharedTrimCache = {
-    normalMap: prep(publicUrl('/art/textures/mech_trim_normal_01.png')),
-    ormMap: prep(publicUrl('/art/textures/mech_trim_orm_01.png')),
+    normalMap: loadSurfaceTexture(publicUrl('/art/textures/mech_trim_normal_01.png'), '#8080ff', false),
+    ormMap: loadSurfaceTexture(publicUrl('/art/textures/mech_trim_orm_01.png'), '#ff79d4', false),
   };
   return sharedTrimCache;
 }

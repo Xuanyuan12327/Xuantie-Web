@@ -124,10 +124,10 @@
     "returnHome": "结算并返回主界面"
   },
   "telemetry": {
-    "title": "匿名玩法遥测与崩溃收集（可选）",
-    "desc": "仅在您明确同意后发送匿名汇总指标（Act 1 通关、选卡统计、JS 崩溃堆栈），绝不收集个人身份信息，随时可在设置关闭。",
-    "accept": "同意开启匿名上报",
-    "decline": "拒绝（保持完全离线）"
+    "title": "匿名数据分享",
+    "desc": "是否允许《玄铁》发送匿名通关统计、选卡记录和崩溃日志？关闭后仍可正常游戏，随时可在设置中更改。",
+    "accept": "允许分享",
+    "decline": "不分享"
   },
   "demo": {
     "badge": "免费试玩版 · 开放 Act 1 与 3 台初始机甲",
@@ -167,10 +167,10 @@
   "titleBar": {
     "resume": "继续征程",
     "campaign": "四幕战役",
-    "bossRush": "Boss Rush",
-    "daily": "每日种子",
-    "armory": "军械库·档案",
-    "lang": "语言: 中文",
+    "bossRush": "首领连战",
+    "daily": "每日挑战",
+    "armory": "军械库",
+    "lang": "简中",
     "noResume": "未找到可恢复的征程存档"
   },
   "event": {
@@ -273,7 +273,7 @@
     "quickTitle": "快速出战",
     "quickSub": "单人演武 · 御机试锋",
     "online": "联机对战",
-    "training": "训练实验室",
+    "training": "训练场",
     "quickNavAria": "更多入口",
     "pve": "破阵试炼",
     "records": "战绩档案",
@@ -281,7 +281,11 @@
     "editor": "自定义工坊",
     "defaultPilotTitle": "天枢机师",
     "defaultPilotName": "角斗士",
-    "profileCodex": "档案 {pct}%"
+    "profileCodex": "档案 {pct}%",
+    "coins": "合金币",
+    "inspect": "3D 检视",
+    "art": "返回立绘",
+    "drag": "拖动旋转"
   },
   "onboard": {
     "aria": "新兵引导",
@@ -292,8 +296,8 @@
     "p1": "WASD 移动 · 空格跳跃 · Shift 冲刺 · 鼠标左键攻击",
     "p2": "右键举盾、短按弹反；X 超载爆发；Q / E / R 技能",
     "p3": "引导结束后可在「设置 → 操作键位」中自由改键",
-    "start": "开始引导",
-    "skip": "跳过，直接开打"
+    "start": "开始新手引导",
+    "skip": "跳过"
   },
   "select": {
     "formatBo3": "BO3 · 三局两胜",
@@ -559,15 +563,18 @@
     "sub2": "斩星穹之巅",
     "logTitle": "天枢启阵",
     "logSub": "灵枢序列",
-    "step1": "初始化渲染管线",
-    "step2": "构建演武机库场景",
-    "step3": "初始化御机输入与界面",
-    "step4": "载入碑铭篆刻字体",
-    "step5": "渲染首帧画面",
+    "step1": "初始化画面",
+    "step2": "开启机库",
+    "step3": "连接操控系统",
+    "step4": "载入字体",
+    "step5": "准备就绪",
     "loading": "载入中",
     "standby": "待机",
     "footL": "玄铁 · 东方赛博神话",
     "footR": "三维重工 · 机甲对决",
-    "seal": "玄"
+    "seal": "玄",
+    "slow": "启动时间较长，请检查网络和 WebGL 支持。",
+    "retry": "重新加载",
+    "ready": "机库就绪"
   }
 }

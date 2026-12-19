@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import type { MapId } from '../../config';
-import { canvasTexture, noiseDots, disposeArenaGroup } from './ArenaBuilder';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { platformFrame } from '../../art/vertical/PlatformFrame';
+import { createSurface, tileGeometry, artRandom } from '../../art/materials/Surface';
+import { canvasTexture, disposeArenaGroup } from './ArenaBuilder';
 import type { ArenaBase, ArenaRuntime, Collider3D, ColliderMaterial, ColliderType, JumpPadDef, UpdraftDef } from './ArenaTypes';
 import { initPlatforms, updateMovingPlatforms, isSolid } from '../../physics/Collider3D';
 import { makePlatformEdgeFx, addFloorShadow, type EdgeHandle } from '../../art/vertical/PlatformEdgeFX';
@@ -26,8 +29,6 @@ export const ARENA_SCALE: Record<MapId, number> = {
  * screen stay the mechs and the hazard warnings.
  */
 interface ThemeSpec {
-  topCss: string;
-  plateCss: string;
   sideColor: number;
   bottomColor: number;
   trimColor: number;
@@ -45,75 +46,41 @@ interface ThemeSpec {
 
 const THEMES: Record<MapId, ThemeSpec> = {
   lava: {
-    topCss: '#3b312b', plateCss: '#463a33', sideColor: 0x201815, bottomColor: 0x120d0b,
-    trimColor: 0xae5c2c, edge: 0xd8802f, pad: 0xa85c28, padArrow: 0xf0d090, wind: 0xb8683a,
+    sideColor: 0xe4d7c8, bottomColor: 0x120d0b,
+    trimColor: 0xc98b55, edge: 0xd8802f, pad: 0xa85c28, padArrow: 0xf0d090, wind: 0xb8683a,
     trimRoughness: 0.46, roughness: 0.72, metalness: 0.35, material: 'rock',
     underGlow: 0x8a4a24, underOpacity: 0.09,
   },
   deepsea: {
-    topCss: '#2f3d47', plateCss: '#374751', sideColor: 0x131d24, bottomColor: 0x0c1418,
-    trimColor: 0x4a5c66, edge: 0x3aa6c2, pad: 0x38a0bc, padArrow: 0xcfeef5, wind: 0x4ab0c8,
+    sideColor: 0x85abc0, bottomColor: 0x0c1418,
+    trimColor: 0xbea978, edge: 0x3aa6c2, pad: 0x38a0bc, padArrow: 0xcfeef5, wind: 0x4ab0c8,
     trimRoughness: 0.42, roughness: 0.56, metalness: 0.65, material: 'metal',
     underGlow: 0x2a7f96, underOpacity: 0.07,
   },
   cyber: {
-    topCss: '#2d2648', plateCss: '#382f56', sideColor: 0x1c1636, bottomColor: 0x0f0b20,
-    trimColor: 0x6a4a92, edge: 0xc854b8, pad: 0xa8489c, padArrow: 0xf0e6b0, wind: 0x5aa4c4,
+    sideColor: 0x939bbb, bottomColor: 0x0f0b20,
+    trimColor: 0xaabbcf, edge: 0x67d6ff, pad: 0xa8489c, padArrow: 0xf0e6b0, wind: 0x5aa4c4,
     trimRoughness: 0.4, roughness: 0.46, metalness: 0.7, material: 'energy',
     underGlow: 0x7a3a9a, underOpacity: 0.08,
   },
   dojo: {
-    topCss: '#4a3323', plateCss: '#553a28', sideColor: 0x2a1a10, bottomColor: 0x1a1009,
-    trimColor: 0x6e5632, edge: 0xc8934e, pad: 0xc07a98, padArrow: 0xf4e2d2, wind: 0xd0a4b4,
+    sideColor: 0xe1a480, bottomColor: 0x1a1009,
+    trimColor: 0xbc854a, edge: 0xc8934e, pad: 0xc07a98, padArrow: 0xf4e2d2, wind: 0xd0a4b4,
     trimRoughness: 0.8, roughness: 0.82, metalness: 0.06, material: 'wood',
     underGlow: 0x7a5a30, underOpacity: 0.06,
   },
 };
 
-/** Large low-frequency plate texture: 2x2 big panels, soft seams, few rivets, almost no noise. */
-function makeTopTexture(t: ThemeSpec): THREE.CanvasTexture {
-  return canvasTexture(256, 256, (ctx) => {
-    ctx.fillStyle = t.topCss;
-    ctx.fillRect(0, 0, 256, 256);
-    // four big alternating plates
-    ctx.fillStyle = t.plateCss;
-    ctx.fillRect(8, 8, 116, 116);
-    ctx.fillRect(132, 132, 116, 116);
-    ctx.fillStyle = 'rgba(0,0,0,0.10)';
-    ctx.fillRect(132, 8, 116, 116);
-    ctx.fillRect(8, 132, 116, 116);
-    // low-contrast seams
-    ctx.strokeStyle = 'rgba(0,0,0,0.34)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(2, 2, 252, 252);
-    ctx.beginPath();
-    ctx.moveTo(128, 0); ctx.lineTo(128, 256);
-    ctx.moveTo(0, 128); ctx.lineTo(256, 128);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.045)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(128, 4); ctx.lineTo(128, 124);
-    ctx.moveTo(4, 128); ctx.lineTo(124, 128);
-    ctx.stroke();
-    // corner bolts (few, soft)
-    ctx.fillStyle = 'rgba(255,255,255,0.10)';
-    for (const [rx, ry] of [[20, 20], [236, 20], [20, 236], [236, 236]]) {
-      ctx.beginPath(); ctx.arc(rx, ry, 3.2, 0, 7); ctx.fill();
-    }
-    noiseDots(ctx, 256, 256, 50, 0.045);
-  });
-}
-
 /** Soft upward streak texture for updraft columns (muted alpha; reads as air flow, not a white pillar). */
 function makeWindTexture(): THREE.CanvasTexture {
+  const random = artRandom(3701);
   const tex = canvasTexture(64, 256, (ctx) => {
     ctx.clearRect(0, 0, 64, 256);
     for (let i = 0; i < 14; i++) {
-      const x = (i / 14) * 64 + Math.random() * 3;
-      const w = 1 + Math.random() * 2;
-      const h = 36 + Math.random() * 70;
-      const y = Math.random() * 256;
+      const x = (i / 14) * 64 + random() * 3;
+      const w = 1 + random() * 2;
+      const h = 36 + random() * 70;
+      const y = random() * 256;
       const g = ctx.createLinearGradient(0, y, 0, y + h);
       g.addColorStop(0, 'rgba(255,255,255,0)');
       g.addColorStop(0.5, 'rgba(255,255,255,0.4)');
@@ -147,6 +114,7 @@ interface KitCtx {
   sideMat: THREE.MeshStandardMaterial;
   bottomMat: THREE.MeshStandardMaterial;
   trimMat: THREE.MeshStandardMaterial;
+  frameMat: THREE.MeshStandardMaterial;
   pid: number;
   jid: number;
   uid: number;
@@ -207,25 +175,25 @@ function addPlatform(ctx: KitCtx, spec: PlatformSpec): Collider3D {
   const w = spec.hw * 2, d = spec.hd * 2, h = spec.height;
   const g = new THREE.Group();
   // slab body (single dark side material -> 1 draw call for the whole body)
-  const slab = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), ctx.sideMat);
+  const slab = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 1, Math.min(h * 0.28, 0.096)), ctx.sideMat);
   slab.position.y = -h / 2;
   slab.castShadow = h > 0.3;
   slab.receiveShadow = true;
   g.add(slab);
   // walkable top face with the low-frequency plate texture
-  const top = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.014, d - 0.014), oneWay ? ctx.oneWayMat : ctx.topMat);
+  const top = new THREE.Mesh(tileGeometry(new THREE.PlaneGeometry(w - 0.11, d - 0.11), Math.max(1, Math.round(w / 3)), Math.max(1, Math.round(d / 3))), oneWay ? ctx.oneWayMat : ctx.topMat);
   top.rotation.x = -Math.PI / 2;
   top.position.y = 0.007;
   top.receiveShadow = true;
   g.add(top);
   // underside face, theme-tinted low emissive so slabs read from below without glowing
-  const bottom = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.02, d - 0.02), ctx.bottomMat);
+  const bottom = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.19, d - 0.19), ctx.bottomMat);
   bottom.rotation.x = Math.PI / 2;
   bottom.position.y = -h - 0.003;
   g.add(bottom);
   // trim band around the waist (copper / riveted steel / violet alloy / wood beam)
-  const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.05, 0.06, d + 0.05), ctx.trimMat);
-  trim.position.y = -0.05;
+  const trim = new THREE.Mesh(platformFrame(w, h, d, t.material === 'wood'), ctx.frameMat);
+  trim.receiveShadow = true;
   g.add(trim);
   if (!oneWay) {
     // faint anti-grav under-glow, kept far below mech/hazard brightness
@@ -837,22 +805,25 @@ export function expandArena(base: ArenaBase, k: number, opts: ArenaExpandOptions
   for (const s of base.spawns) { s.x *= kx; s.z *= kx; }
 
   // ---- shared kit materials ----
-  const topTex = makeTopTexture(t);
-  const topMat = new THREE.MeshStandardMaterial({ map: topTex, roughness: t.roughness, metalness: t.metalness });
-  const oneWayMat = new THREE.MeshStandardMaterial({
-    map: topTex, color: 0xb0bcc6, roughness: Math.min(1, t.roughness + 0.12), metalness: Math.max(t.metalness, 0.45),
-    emissive: new THREE.Color(t.edge), emissiveIntensity: 0.06,
-    transparent: true, opacity: 0.84, depthWrite: false,
-  });
-  const sideMat = new THREE.MeshStandardMaterial({ color: t.sideColor, roughness: Math.max(0.35, t.roughness - 0.1), metalness: t.metalness });
+  const deck = base.group.getObjectByName('arena-deck') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | undefined;
+  const topMat = deck?.material.clone() ?? createSurface(mapId);
+  topMat.color.multiplyScalar(1.12);
+  const oneWayMat = topMat.clone();
+  oneWayMat.color.set(0xc2cfda);
+  oneWayMat.emissive.set(t.edge);
+  oneWayMat.emissiveIntensity = 0.04;
+  const sideMat = topMat.clone();
+  sideMat.color.set(t.sideColor);
   const bottomMat = new THREE.MeshStandardMaterial({ color: t.bottomColor, roughness: 0.85, metalness: 0.3, emissive: new THREE.Color(t.underGlow), emissiveIntensity: 0.1 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: t.trimColor, roughness: t.trimRoughness, metalness: mapId === 'dojo' ? 0.08 : 0.62 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: t.trimColor, roughness: t.trimRoughness, metalness: mapId === 'dojo' ? 0.29 : 0.62 });
+  const frameMat = trimMat.clone();
+  frameMat.vertexColors = true;
 
   const ctx: KitCtx = {
     root, vg, t,
     edgeHandles: [], movers: [], platforms: [], pads: [], updrafts: [],
     windTex: makeWindTexture(),
-    topMat, oneWayMat, sideMat, bottomMat, trimMat,
+    topMat, oneWayMat, sideMat, bottomMat, trimMat, frameMat,
     pid: 1, jid: 1, uid: 1,
   };
 

@@ -29,7 +29,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // 而战斗/VS 的状态切换依赖 rAF 双帧、着色器预热与逐帧计时（dt 上限 0.05s），固定 sleep 和
 // 十几秒级超时在慢机上会产生假失败。条件等待一律放宽上限（条件满足即刻返回，不影响本地耗时）。
 const STEP_TIMEOUT = Number(process.env.E2E_STEP_TIMEOUT || 60000);
-const E2E_QUALITY = process.env.E2E_QUALITY || 'low';
+const E2E_QUALITY = process.env.E2E_QUALITY || (process.argv.includes('--high') ? 'high' : 'low');
+const ART_REVIEW = process.env.E2E_ART_REVIEW === '1';
 
 function findChrome() {
   const env = process.env.CHROME_PATH;
@@ -312,9 +313,7 @@ async function main() {
     await s.goto(`${BASE}?fp=0`);
     await s.waitFor(`typeof __vanta !== 'undefined' && !!__vanta.getState()`, STEP_TIMEOUT, 'boot');
     await s.waitState('title');
-    // 显式预载像素字体：font-display:swap 下 HUD 标签首次出现时可能先用回退字体，
-    // 字宽变化会带动相邻元素位移，造成布局基线跨运行抖动。
-    await s.eval(`document.fonts.load(${JSON.stringify('10px FusionPixel')}, 'P1 0123456789').then(() => document.fonts.ready).catch(() => {})`);
+    await s.eval('document.fonts.ready.then(() => true)');
     await sleep(1200);
 
     // A. Audio is armed only after a real user gesture.
@@ -336,10 +335,44 @@ async function main() {
     const audioPost = await s.eval('__vanta.getAudio().stats()');
     check('audio: unlocks after first gesture', audioPost.unlocked === true && audioPost.state !== 'none', audioPost);
     await s.shot('title');
+    if (ART_REVIEW) {
+      for (const [w, h] of [[601, 623], [390, 844], [844, 390], [1920, 1080]]) {
+        await s.setViewport(w, h);
+        await sleep(400);
+        await s.shot(`title_${w}x${h}`);
+      }
+      await s.setViewport(1280, 720);
+      await sleep(450);
+    }
+    await s.realClick('#title-inspect');
+    await s.waitFor(`document.querySelector('#title-inspect').getAttribute('aria-pressed') === 'true'`);
+    await sleep(1150);
+    await s.shot('inspect');
+    if (process.argv.includes('--roster')) {
+      for (const id of ['blade', 'cannon', 'tank', 'dash', 'falcon', 'anvil', 'wolf']) {
+        await s.realClick(`#title-roster [data-mech="${id}"]`);
+        await sleep(1050);
+        await s.shot('rig_' + id);
+      }
+      check('hangar: no errors while switching 3D rigs', s.errors.length === 0, s.errors);
+      return;
+    }
+    await s.press('Escape', 'Escape', 27, 60);
+    await sleep(500);
+    check('hangar: Escape leaves 3D inspection', await s.eval(`document.querySelector('#title-inspect').getAttribute('aria-pressed') === 'false'`));
     await s.realClick('#screen-title [data-action="single"]');
     await s.waitState('select');
-    await sleep(500);
+    await sleep(1050);
     await s.shot('select');
+    if (ART_REVIEW) {
+      for (const [w, h] of [[601, 623], [390, 844], [844, 390]]) {
+        await s.setViewport(w, h);
+        await sleep(560);
+        await s.shot(`select_${w}x${h}`);
+      }
+      await s.setViewport(1280, 720);
+      await sleep(650);
+    }
     check('no legacy "local" mode button on title', await s.eval(`!document.querySelector('#screen-title [data-action="local"]')`));
 
     // C. Select both mechs, difficulty, map.
@@ -360,6 +393,7 @@ async function main() {
     // 冷启动（CI 软渲染 / 着色器并行编译 + HUD 预热）下进入 VS 可能耗时十几秒，
     // prewarmBattleScene 自身就有 8s 编译兜底，这里按 STEP_TIMEOUT 放宽等待。
     await s.waitState('vs');
+    await s.shot('versus');
     await s.press('Enter', 'Enter', 13, 60);
     await sleep(300);
     await s.eval('(() => { const b = __vanta.getBattle(); if (b) b.frozen = false; return 1; })()');
@@ -382,6 +416,14 @@ async function main() {
     await sleep(400);
     check('battle: keyboard input moves fighter', Math.hypot(afterInput.x - before.x, afterInput.z - before.z) > 0.2, { before, afterInput, simDt: +(afterInput.t - before.t).toFixed(3) });
     await s.shot('battle_lava');
+    check('arena: panorama and material maps loaded', await s.eval(`(() => {
+      const scene = __vanta.getScene();
+      const sky = scene.getObjectByName('skydome_lava')?.children[0]?.material;
+      const deck = scene.getObjectByName('arena-deck')?.material;
+      return !!scene.environment && sky?.uniforms.uSky.value?.image?.width > 1024
+        && deck?.map?.image?.width === 1024 && deck.normalMap?.image?.width === 512
+        && deck.roughnessMap?.image?.width === 512;
+    })()`));
 
     // E. HUD layout audit across resolutions.
     // 像素字体等可能在 HUD 首次显示时才触发加载，先等字体就绪再量布局，避免标签字宽竞态导致基线抖动。
@@ -459,6 +501,7 @@ async function main() {
       return { open: !!m && !m.classList.contains('hidden'), inside: !!a && !!m && m.contains(a), tag: a ? a.tagName : null };
     })()`);
     check('focus trap: focus moves into modal', trap.open && trap.inside, trap);
+    await s.shot('settings');
     await s.press('Escape', 'Escape', 27, 60);
     await sleep(450);
     const afterEsc = await s.eval(`(() => {

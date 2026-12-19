@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { artRandom, getSurfaceFiltering } from '../../art/materials/Surface';
 export function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void, repeat = false): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -7,15 +8,16 @@ export function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingC
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) { t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping; }
-  t.anisotropy = 4;
+  t.anisotropy = getSurfaceFiltering();
   return t;
 }
 
 export function noiseDots(ctx: CanvasRenderingContext2D, w: number, h: number, n: number, alpha: number, light = false): void {
+  const random = artRandom(w * 17 + h * 11 + n + Number(light));
   for (let i = 0; i < n; i++) {
     const v = light ? 255 : 0;
-    ctx.fillStyle = `rgba(${v},${v},${v},${Math.random() * alpha})`;
-    ctx.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1 + Math.random() * 2);
+    ctx.fillStyle = `rgba(${v},${v},${v},${random() * alpha})`;
+    ctx.fillRect(random() * w, random() * h, 1 + random() * 2, 1 + random() * 2);
   }
 }
 

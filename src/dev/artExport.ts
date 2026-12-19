@@ -13,7 +13,9 @@ import { MECHS, type MapId, type MechId } from '../config';
 import { MechRig, type RigAnim } from '../models';
 import { preloadMechAssets } from '../art/mechs/GlbMech';
 import { createArena } from '../maps/createArena';
-import { createBiomeEnvTexture } from '../art/lighting/BiomeEnv';
+import { createBiomeEnvTarget } from '../art/lighting/BiomeEnv';
+import { createBiomeSkyDome } from '../art/env/SkyDome';
+import { setSurfaceFiltering, surfacesReady } from '../art/materials/Surface';
 import { applyBiomeLighting, fitShadowToBounds } from '../art/lighting/BiomeLighting';
 
 /** Optional hero-pose overrides (radians) applied to named rig nodes after the idle pose settles. */
@@ -64,6 +66,7 @@ const ARENA_SHOTS: Record<MapId, { pos: [number, number, number]; look: [number,
 async function renderArena(id: MapId): Promise<string> {
   const W = 1280, H = 640;
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  setSurfaceFiltering(renderer);
   renderer.setSize(W, H, false);
   renderer.setPixelRatio(1);
   renderer.shadowMap.enabled = true;
@@ -72,11 +75,14 @@ async function renderArena(id: MapId): Promise<string> {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
-  const envTex = createBiomeEnvTexture(renderer, id);
-  const rig = applyBiomeLighting(scene, id, 'high', envTex, 0.85);
+  const dome = createBiomeSkyDome(id);
+  scene.add(dome.group);
+  const env = createBiomeEnvTarget(renderer, id, await dome.ready);
+  const rig = applyBiomeLighting(scene, id, 'high', env.texture, 0.85);
   renderer.toneMappingExposure = rig.profile.exposure * 1.06;
 
   const arena = createArena(id);
+  await surfacesReady();
   scene.add(arena.group);
   fitShadowToBounds(rig.key, arena.bounds, rig.profile.shadow.topY, rig.profile.shadow.pad);
 
@@ -118,7 +124,9 @@ async function renderArena(id: MapId): Promise<string> {
 
   const dataUrl = out.toDataURL('image/png');
   composer.dispose();
-  envTex.dispose();
+  arena.dispose();
+  dome.dispose();
+  env.dispose();
   renderer.dispose();
   return dataUrl.slice(dataUrl.indexOf(',') + 1);
 }

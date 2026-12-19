@@ -124,10 +124,10 @@
     "returnHome": "Finish & Return to Title"
   },
   "telemetry": {
-    "title": "Optional Anonymous Telemetry & Crash Reports",
-    "desc": "Only if you opt in, aggregated balance metrics and crash stacks are sent anonymously. Zero PII collected; toggle off anytime in Settings.",
-    "accept": "Opt In",
-    "decline": "Decline (Stay Offline)"
+    "title": "Anonymous data sharing",
+    "desc": "Allow Xuantie to send anonymous stage completion, card choice and crash data? You can play with sharing off and change this in Settings.",
+    "accept": "Allow sharing",
+    "decline": "Keep off"
   },
   "demo": {
     "badge": "Free Demo · Act 1 & 3 Starter Mechs",
@@ -168,9 +168,9 @@
     "resume": "Resume Run",
     "campaign": "Campaign",
     "bossRush": "Boss Rush",
-    "daily": "Daily Seed",
+    "daily": "Daily Run",
     "armory": "Armory",
-    "lang": "Lang: EN",
+    "lang": "EN",
     "noResume": "No saved campaign run found"
   },
   "event": {
@@ -273,15 +273,19 @@
     "quickTitle": "Quick Battle",
     "quickSub": "Solo Skirmish · Test Steel",
     "online": "Online Duel",
-    "training": "Training Lab",
+    "training": "Training",
     "quickNavAria": "More Modes",
-    "pve": "4-Act Trial",
+    "pve": "Trials",
     "records": "Match Records",
     "career": "Season Career",
-    "editor": "Rule Workshop",
+    "editor": "Workshop",
     "defaultPilotTitle": "Tianshu Pilot",
     "defaultPilotName": "Gladiator",
-    "profileCodex": "Codex {pct}%"
+    "profileCodex": "Codex {pct}%",
+    "coins": "Alloy",
+    "inspect": "View 3D",
+    "art": "Key art",
+    "drag": "Drag to rotate"
   },
   "onboard": {
     "aria": "Rookie Guide",
@@ -292,8 +296,8 @@
     "p1": "WASD Move · Space Jump · Shift Dash · LMB Attack",
     "p2": "RMB Guard & Tap Parry · X Overdrive · Q / E / R Skills",
     "p3": "Rebind any key anytime in Settings → Controls",
-    "start": "Start Guide",
-    "skip": "Skip & Play"
+    "start": "Start tutorial",
+    "skip": "Skip"
   },
   "select": {
     "formatBo3": "BO3 · Best of 3",
@@ -559,15 +563,18 @@
     "sub2": "Shatter the Vault",
     "logTitle": "Boot Sequence",
     "logSub": "CORE MATRIX",
-    "step1": "Initializing render pipeline",
-    "step2": "Constructing hangar stage",
-    "step3": "Initializing input & HUD",
-    "step4": "Loading bundled fonts",
-    "step5": "Drawing first frame",
+    "step1": "Preparing graphics",
+    "step2": "Opening hangar",
+    "step3": "Connecting controls",
+    "step4": "Loading fonts",
+    "step5": "Preparing display",
     "loading": "LOADING",
     "standby": "STANDBY",
     "footL": "XUANTIE · CYBER-MYTHIC ACTION",
     "footR": "TIANSHU WORKS · 3D ARENA",
-    "seal": "XU"
+    "seal": "XU",
+    "slow": "Startup is taking longer than expected. Check your connection and WebGL support.",
+    "retry": "Retry",
+    "ready": "Hangar ready"
   }
 }

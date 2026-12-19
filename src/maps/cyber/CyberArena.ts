@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { createSurface, tileGeometry, artRandom } from '../../art/materials/Surface';
 import { type MapDef } from '../../config';
-import { canvasTexture, noiseDots, disposeArenaGroup, addBox, addCyl, emissiveMat } from '../shared/ArenaBuilder';
+import { canvasTexture, disposeArenaGroup, addBox, addCyl, emissiveMat } from '../shared/ArenaBuilder';
 import { hazardCycle, type ArenaBase, type Obstacle, type HazardDef } from '../shared/ArenaTypes';
 import { tacticalRingTexture } from '../shared/HazardArt';
 import { ArenaEnvironmentImpl } from '../../art/vegetation/VegetationRegistry';
@@ -17,63 +18,16 @@ export function buildCyber(def: MapDef): ArenaBase {
   const hazards: HazardDef[] = [];
   let id = 0;
 
-  // ---- dark wet metal floor with a restrained grid (desaturated) ----
-  const gridTex = canvasTexture(1024, 640, (ctx) => {
-    ctx.fillStyle = '#241e3e'; ctx.fillRect(0, 0, 1024, 640);
-    // metal tiles
-    for (let i = 0; i < 16; i++) {
-      for (let j = 0; j < 10; j++) {
-        const x = i * 64, y = j * 64;
-        ctx.fillStyle = `rgba(${46 + (i * 7 + j * 4) % 20},${38 + (j * 5) % 16},${80 + (i * 9 + j) % 30},0.62)`;
-        ctx.fillRect(x + 2, y + 2, 60, 60);
-        if ((i + j * 3) % 5 === 0) {
-          ctx.fillStyle = 'rgba(168,112,224,0.1)';
-          ctx.fillRect(x + 2, y + 2, 60, 60);
-        }
-      }
-    }
-    // panel seams
-    ctx.strokeStyle = 'rgba(8,6,18,0.72)'; ctx.lineWidth = 3;
-    for (let x = 0; x <= 1024; x += 64) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 640); ctx.stroke(); }
-    for (let y = 0; y <= 640; y += 64) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(1024, y); ctx.stroke(); }
-    // circuit grid (thin, low alpha — fewer lines than before)
-    ctx.strokeStyle = 'rgba(150,122,242,0.42)'; ctx.lineWidth = 2;
-    for (let x = 0; x <= 1024; x += 256) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 640); ctx.stroke(); }
-    for (let y = 0; y <= 640; y += 320) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(1024, y); ctx.stroke(); }
-    ctx.strokeStyle = 'rgba(88,196,224,0.4)'; ctx.lineWidth = 3;
-    for (let x = 0; x <= 1024; x += 512) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 640); ctx.stroke(); }
-    for (let y = 0; y <= 640; y += 320) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(1024, y); ctx.stroke(); }
-    // painted amber-white hazard chevrons near the spawn edges (warning language stays warm)
-    ctx.fillStyle = 'rgba(232,210,144,0.26)';
-    for (const cx of [70, 954]) {
-      for (let k = 0; k < 3; k++) {
-        ctx.beginPath();
-        ctx.moveTo(cx - 20, 250 + k * 46); ctx.lineTo(cx + 10, 273 + k * 46); ctx.lineTo(cx - 20, 296 + k * 46);
-        ctx.lineTo(cx - 33, 296 + k * 46); ctx.lineTo(cx - 3, 273 + k * 46); ctx.lineTo(cx - 33, 250 + k * 46);
-        ctx.closePath(); ctx.fill();
-      }
-    }
-    // boundary warning band along the rim
-    ctx.strokeStyle = 'rgba(206,186,124,0.28)'; ctx.lineWidth = 6;
-    ctx.strokeRect(8, 8, 1008, 624);
-    noiseDots(ctx, 1024, 640, 700, 0.12, true);
-  });
-  const gridEm = canvasTexture(512, 320, (ctx) => {
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 512, 320);
-    ctx.strokeStyle = 'rgba(150,104,236,0.66)'; ctx.lineWidth = 1.5;
-    for (let x = 0; x <= 512; x += 64) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 320); ctx.stroke(); }
-    for (let y = 0; y <= 320; y += 64) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke(); }
-    ctx.strokeStyle = 'rgba(86,208,238,0.72)'; ctx.lineWidth = 2.5;
-    for (let x = 0; x <= 512; x += 256) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 320); ctx.stroke(); }
-    for (let y = 0; y <= 320; y += 160) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke(); }
-  });
-  const floorMat = new THREE.MeshStandardMaterial({ map: gridTex, emissiveMap: gridEm, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.24, metalness: 0.38, roughness: 0.48, color: 0xd8d4ea });
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(26, 0.6, 16), floorMat);
+  const random = artRandom(530288);
+  const floorMat = createSurface('cyber');
+  const floor = new THREE.Mesh(tileGeometry(new THREE.BoxGeometry(26, 0.6, 16), 7, 4), floorMat);
+  floor.name = 'arena-deck';
   floor.position.y = -0.3; floor.receiveShadow = true; group.add(floor);
 
   // ---- rooftop parapet + restrained neon + AC units + antennas + holo barriers ----
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0x1e1840, metalness: 0.72, roughness: 0.38 });
-  const wallDark = new THREE.MeshStandardMaterial({ color: 0x140f2c, metalness: 0.7, roughness: 0.42 });
+  const wallMat = floorMat.clone();
+  wallMat.color.set(0x9199ce);
+  const wallDark = new THREE.MeshStandardMaterial({ color: 0x1f2535, metalness: 0.7, roughness: 0.42 });
   const pinkMat = emissiveMat(0xd250be, 0.62, 0.46);
   const cyanMat = emissiveMat(0x3cb6d2, 0.56, 0.46);
   const walls: [number, number, number, number][] = [
@@ -200,50 +154,6 @@ export function buildCyber(def: MapDef): ArenaBase {
     addBox(tw, 0.5, 2.4, 0.5, wallDark, 0, 11.2, 0);
     tw.position.set(sx, 0, sz); group.add(tw);
   }
-
-  // ---- distant skyline with window lights (darker, less saturated) ----
-  const skyTex = canvasTexture(128, 256, (ctx) => {
-    ctx.fillStyle = '#0a0718'; ctx.fillRect(0, 0, 128, 256);
-    for (let y = 8; y < 250; y += 14) {
-      for (let x = 8; x < 122; x += 12) {
-        if (Math.random() < 0.2) {
-          const c = Math.random() < 0.4 ? 'rgba(110,190,215,0.6)' : Math.random() < 0.6 ? 'rgba(200,110,180,0.55)' : 'rgba(220,200,160,0.55)';
-          ctx.fillStyle = c;
-          ctx.fillRect(x, y, 6, 8);
-        } else {
-          ctx.fillStyle = 'rgba(24,18,48,0.6)';
-          ctx.fillRect(x, y, 6, 8);
-        }
-      }
-    }
-  }, true);
-  const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, color: 0x9a92c0 });
-  const skyline = new THREE.Group();
-  const mkTower = (x: number, z: number, w: number, d: number, h: number, neon: boolean): void => {
-    const t = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), skyMat);
-    t.position.set(x, h / 2 - 4, z);
-    skyline.add(t);
-    if (neon) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.16, h * 0.8, 0.16), Math.random() < 0.5 ? pinkMat : cyanMat);
-      strip.position.set(x + (Math.random() < 0.5 ? -w / 2 : w / 2), h / 2 - 4, z + d / 2);
-      skyline.add(strip);
-      const mast = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.2, 0.14), wallMat);
-      mast.position.set(x, h - 4 + 1.6, z);
-      skyline.add(mast);
-      const bl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 5), blinkMat);
-      bl.position.set(x, h - 4 + 3.3, z);
-      skyline.add(bl);
-    }
-  };
-  for (let i = 0; i < 12; i++) {
-    const bx = -32 + i * 5.8 + (i % 2) * 1.2;
-    const bh = 12 + ((i * 53) % 19);
-    mkTower(bx, -26 - (i % 3) * 4, 3.6 + (i % 3) * 0.8, 2.6, bh, i % 3 === 0);
-  }
-  for (const [sx, sz, sh] of [[-26, -8, 15], [-27, 5, 11], [26, -9, 17], [27, 4, 13], [-24, 16, 9], [24, 16, 10]] as [number, number, number][]) {
-    mkTower(sx, sz, 4.2, 3.6, sh, true);
-  }
-  group.add(skyline);
 
   // holo screens with abstract data graphics (dimmed, additive lowered)
   const holoScreenTex = canvasTexture(512, 256, (ctx) => {
@@ -393,15 +303,15 @@ export function buildCyber(def: MapDef): ArenaBase {
     const crack = (x: number, y: number, len: number, ang: number, depth: number): void => {
       let px = x, py = y;
       for (let i = 0; i < len; i++) {
-        const step = 6 + Math.random() * 9;
-        ang += (Math.random() - 0.5) * 0.9;
+        const step = 6 + random() * 9;
+        ang += (random() - 0.5) * 0.9;
         const nx = px + Math.cos(ang) * step, ny = py + Math.sin(ang) * step;
         ctx.strokeStyle = 'rgba(2,3,8,0.9)'; ctx.lineWidth = Math.max(1, 4.2 - depth * 1.2);
         ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(nx, ny); ctx.stroke();
         ctx.strokeStyle = 'rgba(150,215,235,0.22)'; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(px + 1, py + 1); ctx.lineTo(nx + 1, ny + 1); ctx.stroke();
         px = nx; py = ny;
-        if (depth < 2 && Math.random() < 0.3) crack(px, py, Math.max(2, len * 0.45), ang + (Math.random() < 0.5 ? 0.8 : -0.8), depth + 1);
+        if (depth < 2 && random() < 0.3) crack(px, py, Math.max(2, len * 0.45), ang + (random() < 0.5 ? 0.8 : -0.8), depth + 1);
       }
     };
     crack(14, 120, 6, -0.9, 0);
@@ -486,12 +396,12 @@ export function buildCyber(def: MapDef): ArenaBase {
     mapId: 'cyber', def, group, bounds, obstacles, hazards, spawns, environment: env,
     update(time, dt) {
       env.update(time, dt);
-      gridEm.offset.x = (time * 0.014) % 1;
-      floorMat.emissiveIntensity = 0.23 + 0.04 * Math.sin(time * 2.0);
+
+
       pinkMat.emissiveIntensity = 0.56 + 0.12 * Math.sin(time * 2.8);
       cyanMat.emissiveIntensity = 0.5 + 0.12 * Math.sin(time * 2.8 + 1.5);
       blinkMat.emissiveIntensity = 0.2 + 1.0 * (Math.sin(time * 3.6) > 0 ? 1 : 0);
-      skyTex.offset.x = (time * 0.004) % 1;
+
       for (const f of fans) f.rotation.z += dt * 5.5;
       for (let i = 0; i < barriers.length; i++) {
         const glitch = Math.sin(time * 31 + i * 2.1) > 0.96 ? 0.55 : 0;

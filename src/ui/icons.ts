@@ -6,6 +6,7 @@
  */
 
 export type IconName =
+  | 'duel' | 'trial' | 'inspect' | 'rotate' | 'campaign' | 'globe' | 'armory' | 'calendar' | 'alloy'
   // 赤刃 BLADE
   | 'blade-basic' | 'blade-q' | 'blade-e' | 'blade-r'
   // 雷炮 CANNON
@@ -31,6 +32,15 @@ export type IconName =
   | 'star' | 'spark' | 'flame' | 'medal' | 'lock-closed' | 'bolt';
 
 const ICONS: Record<IconName, string> = {
+  'campaign': '<path d="m2 11 5-6 5 6 4-5 6 8M2 19h20M6 19l6-8 6 8M12 9V2l6 1-6 3"/><path d="M4 11v4m16-2v2"/>',
+  'duel': '<path d="m3 3 4 1 12 13-2 2L4 7zm18 0-4 1-4 4m-5 5-4 4 3 3 4-5M21 3l-1 4-4 4M4 14l6 6m4 0 6-6M3 21l3-3m12 0 3 3"/>',
+  'trial': '<path d="m3 8 4 5 5-10 5 10 4-5-2 11H5zM5 16h14"/><path d="m12 10 2 4h-4z" fill="currentColor" stroke="none"/>',
+  'inspect': '<path d="m12 2 9 5v10l-9 5-9-5V7Zm0 10 9-5m-9 5L3 7m9 5v10M7.5 4.5l9 5"/>',
+  'rotate': '<path d="M8 9H3V4m0 5a10 10 0 1 1 1 8"/><rect x="9" y="7" width="6" height="10" rx="3"/><path d="M12 7v4"/>',
+  'globe': '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-5 4-5 14 0 18 5-4 5-14 0-18Z"/>',
+  'armory': '<path d="m3 7 9-4 9 4v10l-9 4-9-4Zm0 0 9 4 9-4M12 11v10M8 5l9 4v4"/>',
+  'calendar': '<path d="M3 6h18v15H3ZM7 3v5m10-5v5M3 11h18m-13 5h2m4 0h2"/>',
+  'alloy': '<path d="m12 2 9 5v10l-9 5-9-5V7z"/><path fill="currentColor" stroke="none" d="m12 6 5 3v6l-5 3-5-3V9z"/>',
   // ============ 赤刃 BLADE：紫粉 · 近战爆发 ============
   // 三连斩：三道爪痕式斩击
   'blade-basic':

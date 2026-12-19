@@ -18,11 +18,17 @@ export function mountTelemetryConsentModal(opts: TelemetryConsentModalOptions): 
       const doc = container.ownerDocument;
       container.replaceChildren();
       container.className = 'sa-overlay sa-telemetry-modal';
+      container.setAttribute?.('role', 'dialog');
+      container.setAttribute?.('aria-modal', 'true');
+      container.setAttribute?.('aria-labelledby', 'telemetry-title');
+      container.setAttribute?.('aria-describedby', 'telemetry-description');
 
       const title = doc.createElement('h2');
+      title.id = 'telemetry-title';
       title.textContent = t('telemetry.title');
 
       const desc = doc.createElement('p');
+      desc.id = 'telemetry-description';
       desc.textContent = t('telemetry.desc');
 
       const acceptBtn = doc.createElement('button');
@@ -43,7 +49,7 @@ export function mountTelemetryConsentModal(opts: TelemetryConsentModalOptions): 
         opts.onDecision(false);
       });
 
-      container.append(title, desc, acceptBtn, declineBtn);
+      container.append(title, desc, declineBtn, acceptBtn);
     },
     opts.doc,
   );

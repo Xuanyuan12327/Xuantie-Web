@@ -30,6 +30,12 @@ const ART_DIR = path.join(PUBLIC_DIR, 'art');
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
 const FONT_EXT = new Set(['.woff2', '.woff', '.ttf', '.otf']);
 const LIMITS = { maxImageSide: 1024, maxImageBytes: 256 * 1024 };
+// Full-screen art and sky panoramas are streamed separately from UI icons and tiles.
+// Restrict the large-image budget to WebP masters in these two directories.
+const SCENE_LIMITS = { maxImageSide: 2048, maxImageBytes: 480 * 1024 };
+export function imageBudget(url) {
+  return /^\/art\/(?:keyart|panoramas)\/[a-z_0-9]+\.webp$/.test(url) ? SCENE_LIMITS : LIMITS;
+}
 
 function walk(dir, exts) {
   const out = [];
@@ -235,10 +241,11 @@ export function auditAssets() {
       imageCount++;
       const dim = imageSize(buf, ext);
       if (dim) { width = dim.w; height = dim.h; }
-      if (dim && (dim.w > LIMITS.maxImageSide || dim.h > LIMITS.maxImageSide)) {
-        add('oversize', `超大图片: ${f} 尺寸 ${dim.w}x${dim.h} 超过 ${LIMITS.maxImageSide}px 上限`);
-      } else if (buf.length > LIMITS.maxImageBytes) {
-        add('oversize', `超大图片: ${f} 体积 ${(buf.length / 1024).toFixed(0)}KB 超过 ${LIMITS.maxImageBytes / 1024}KB 上限`);
+      const budget = imageBudget(f);
+      if (dim && (dim.w > budget.maxImageSide || dim.h > budget.maxImageSide)) {
+        add('oversize', `超大图片: ${f} 尺寸 ${dim.w}x${dim.h} 超过 ${budget.maxImageSide}px 上限`);
+      } else if (buf.length > budget.maxImageBytes) {
+        add('oversize', `超大图片: ${f} 体积 ${(buf.length / 1024).toFixed(0)}KB 超过 ${budget.maxImageBytes / 1024}KB 上限`);
       }
     } else if (type === 'font') {
       fontCount++;
@@ -284,7 +291,7 @@ export function auditAssets() {
     generator: 'scripts/asset-audit.mjs',
     appVersion,
     totals: { files: artFiles.length, bytes: totalBytes, images: imageCount, fonts: fontCount, errors: errors.length, warnings: warnings.length },
-    limits: { ...LIMITS },
+    limits: { ...LIMITS, sceneWebp: SCENE_LIMITS },
     assets,
   };
   return { files: artFiles.length, issues, errors, warnings, manifest };

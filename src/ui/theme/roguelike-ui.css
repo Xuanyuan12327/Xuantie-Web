@@ -23,41 +23,6 @@ body.sa-modal-open .sa-title-bar {
   display: none !important;
 }
 
-.sa-title-bar {
-  position: fixed;
-  /* Sits just below the title topbar (56px tall): the bar must never cover the existing
-     top-right utilities (profile chip, settings / help buttons) that live inside .title-topbar. */
-  top: 64px;
-  right: 18px;
-  z-index: 690;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  padding: 8px 12px;
-  border-radius: 3px;
-  background: linear-gradient(180deg, rgba(13, 17, 29, 0.92), rgba(7, 10, 18, 0.94));
-  border: 1px solid rgba(218, 178, 102, 0.42);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.56);
-  backdrop-filter: blur(8px);
-}
-
-.sa-title-bar button {
-  padding: 6px 12px;
-  border-radius: 2px;
-  border: 1px solid rgba(61, 232, 255, 0.32);
-  background: linear-gradient(180deg, rgba(20, 29, 48, 0.94), rgba(10, 15, 26, 0.96));
-  color: #f3efe6;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.sa-title-bar button:hover {
-  border-color: #eab554;
-  background: rgba(36, 48, 78, 0.98);
-}
-
 .sa-demo-pill {
   padding: 4px 8px;
   border-radius: 2px;
@@ -163,11 +128,6 @@ body.sa-modal-open .sa-title-bar {
   color: #9ceeff;
 }
 
-.sa-title-bar button[data-tb="resume"] {
-  border-color: #eab554;
-  color: #ffe3a3;
-  background: linear-gradient(180deg, rgba(64, 48, 18, 0.94), rgba(32, 24, 9, 0.96));
-}
 
 .sa-card-grid,
 .sa-heat-list,

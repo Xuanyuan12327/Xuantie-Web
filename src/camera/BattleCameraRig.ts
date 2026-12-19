@@ -54,10 +54,10 @@ const NARROW_SPAN = 0.7;
 const BASE_FOV = 46;
 const NARROW_FOV_ADD = 10;
 const NARROW_DIST_ADD = 0.18;
-const NEUTRAL_RATIO = 0.25;
+const NEUTRAL_RATIO = 0.30;
 const NARROW_MIN_RATIO = 0.205;
 
-const NEUTRAL_LOOK_Y = 0.85;
+const NEUTRAL_LOOK_Y = 1.38;
 const LOOK_TARGET_RATE = 4.2;
 const CENTER_RATE = 5;
 const RECENTER_RATE = 12;
@@ -73,7 +73,7 @@ const LANDING_MIN_Y = 0.5;
 const FRAME_MARGIN = 0.9;
 const FIT_SPAN = 1.25;
 const FIT_PAD = 1;
-const FIT_DEPTH_K = 1.15;
+const FIT_DEPTH_K = 1.03;
 
 const CLOSE_SEP = 4.5;
 const CLOSE_PUSH_DEPTH = 0.88;
@@ -87,8 +87,8 @@ const GAP_PULL_RATE = 0.04;
 const GAP_PULL_MAX = 0.18;
 
 /** Neutral rig geometry (camera at `(center.x, lookY + d*yF, center.z + d*zF)` looking at `center.z - lookBack`). */
-const NEUTRAL_YF = 0.68;
-const NEUTRAL_ZF = 0.86;
+const NEUTRAL_YF = 0.24;
+const NEUTRAL_ZF = 1.015;
 const LOOK_BACK = 0.35;
 
 function smooth01(t: number): number {
@@ -231,6 +231,7 @@ export class BattleCameraRig {
   private narrowK = 0;
   private targetDistance = 7.35;
   private occK = 0;
+  private depthK = 0;
 
   private time = 0;
   private rollEnabled = true;
@@ -324,6 +325,7 @@ export class BattleCameraRig {
     this.targetDistance = d0;
     this.lookY = NEUTRAL_LOOK_Y;
     this.occK = 0;
+    this.depthK = 0;
     this.trauma = 0;
     this.punch = emptyEnv();
     this.slam = emptyEnv();
@@ -676,9 +678,15 @@ export class BattleCameraRig {
     }
     this.occK += (occ - this.occK) * Math.min(1, step * 3.5);
 
-    // bigger height gap → steeper pitch; slam → momentary downward push; occlusion → lower pitch & pull in
-    const yF = THREE.MathUtils.lerp(0.68, 0.3, this.occK) + Math.min(0.16, gap * 0.034) - slamK * 0.11;
-    const zF = THREE.MathUtils.lerp(0.86, 1.06, this.occK) - Math.min(0.09, gap * 0.018);
+    // A low horizon gives side-on duels scale. Smoothly crane up when the fighters
+    // overlap along the viewing axis, or when a jump needs room for its landing.
+    const depth = Math.abs(a.z - focusB.z);
+    const stacked = smooth01((depth - 0.6) / 4) * (1 - smooth01((Math.abs(a.x - focusB.x) - 1.3) / 5));
+    const lift = Math.max(stacked, 0.7 * smooth01((depth - 2) / 8), airK * 0.65);
+    this.depthK = damp(this.depthK, lift, 4.7, step);
+    const pitchK = this.depthK * (1 - 0.75 * this.occK);
+    const yF = NEUTRAL_YF + 0.48 * pitchK + Math.min(0.13, gap * 0.029) - slamK * 0.08;
+    const zF = NEUTRAL_ZF - 0.18 * pitchK - Math.min(0.06, gap * 0.012);
     const distEff = this.dist * (1 - punchK - this.fallK * 0.04 - slamK * 0.045 - this.occK * 0.05 - this.windupK * 0.055 + recoilK * 0.05);
 
     const h = this.lookY + distEff * yF;

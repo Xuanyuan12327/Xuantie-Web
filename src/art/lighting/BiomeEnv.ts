@@ -15,17 +15,17 @@ interface EnvSpec {
 }
 
 /**
- * Per-biome reflection environments (low-cost PMREM probes built from a gradient dome +
- * emissive light panels). Lava = warm top highlights + red floor bounce; deepsea = teal
+ * PMREM probes combine the arena panorama with local light panels. The small gradient
+ * provides a fallback if the image is unavailable. Deepsea = teal
  * caustic strips; cyber = magenta/cyan neon bars; dojo = soft cream key + warm wood bounce.
  */
 const ENV_SPECS: Record<MapId, EnvSpec> = {
   lava: {
-    dome: [[0, '#ffe0b4'], [0.3, '#c85520'], [0.58, '#4a150b'], [0.82, '#7a200e'], [1, '#ff5a1c']],
+    dome: [[0, '#bdd2ed'], [0.3, '#7189a0'], [0.58, '#4a2e24'], [0.82, '#652113'], [1, '#fa631c']],
     panels: [
       { color: 0xfff0d2, gain: 1.9, pos: [1, 9, 1], size: [7, 0.4, 4] },
-      { color: 0xffc890, gain: 1.3, pos: [-4, 8, -5], size: [4, 0.4, 3] },
-      { color: 0xff7a2a, gain: 2.6, pos: [8, 2.5, 3], size: [0.5, 5, 3.4] },
+      { color: 0xb5ddff, gain: 2.3, pos: [-4, 8, -5], size: [4, 0.4, 3] },
+      { color: 0x8bdcff, gain: 2.8, pos: [8, 2.5, 3], size: [0.5, 5, 3.4] },
       { color: 0xff7a2a, gain: 2.6, pos: [-8, 2.5, -2], size: [0.5, 5, 3.4] },
       { color: 0xffd66a, gain: 3.2, pos: [4, 1.5, -7], size: [2, 2.5, 0.4] },
       { color: 0xffd66a, gain: 3.2, pos: [-5, 1.5, 7], size: [2, 2.5, 0.4] },
@@ -98,11 +98,17 @@ function makeDomeTexture(stops: [number, string][]): THREE.CanvasTexture {
   return t;
 }
 
-export function createBiomeEnvTexture(renderer: THREE.WebGLRenderer, mapId: MapId): THREE.Texture {
+export function createBiomeEnvTarget(renderer: THREE.WebGLRenderer, mapId: MapId, panorama: THREE.Texture | null): THREE.WebGLRenderTarget {
   const spec = ENV_SPECS[mapId] ?? ENV_SPECS.lava;
   const scene = new THREE.Scene();
-  const domeTex = makeDomeTexture(spec.dome);
+  const domeTex = panorama ?? makeDomeTexture(spec.dome);
   const domeGeo = new THREE.SphereGeometry(40, 24, 16);
+  if (panorama) {
+    const uv = domeGeo.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, (1 - uv.getX(i)) * 2, (uv.getY(i) - 0.5) * 1.35 + 0.365);
+    }
+  }
   const domeMat = new THREE.MeshBasicMaterial({ map: domeTex, side: THREE.BackSide, depthWrite: false });
   scene.add(new THREE.Mesh(domeGeo, domeMat));
   const boxGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -121,7 +127,7 @@ export function createBiomeEnvTexture(renderer: THREE.WebGLRenderer, mapId: MapI
   boxGeo.dispose();
   domeGeo.dispose();
   domeMat.dispose();
-  domeTex.dispose();
+  if (!panorama) domeTex.dispose();
   for (const m of mats) m.dispose();
-  return rt.texture;
+  return rt;
 }

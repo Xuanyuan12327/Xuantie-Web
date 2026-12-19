@@ -21,6 +21,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { refineJoint } from './RigRefinement';
 import { MECH_ORDER, type MechId } from '../../config';
 import { publicUrl } from '../../assetUrl';
 import * as G from './ArmorGeo';
@@ -161,8 +162,7 @@ export function loadMechAsset(id: MechId, onLoaded?: (id: MechId) => void): Prom
 }
 
 /**
- * First-screen lazy preload (S11): awaits ONLY `priorityId` (default `'blade'`, ~1.0MB)
- * instead of blocking startup on all 7 GLBs (6.9MB).
+ * Preload the priority GLB only. The interactive hangar streams the rest in the background.
  */
 export function preloadMechAssets(priorityId: MechId = 'blade'): Promise<void> {
   if (assets.has(priorityId)) return Promise.resolve();
@@ -302,7 +302,7 @@ function tierOf(geo: THREE.BufferGeometry, slot: MatSlot): 0 | 1 | 2 {
 // template extraction
 // ----------------------------------------------------------------------------
 
-function buildTemplate(root: THREE.Object3D): MechTemplate {
+function buildTemplate(root: THREE.Object3D, id: MechId): MechTemplate {
   root.updateMatrixWorld(true);
   const groups = new Map<string, GroupTemplate>();
   const mounts: MountTemplate[] = [];
@@ -329,9 +329,22 @@ function buildTemplate(root: THREE.Object3D): MechTemplate {
   for (const gn of groupNodes) {
     const inv = new THREE.Matrix4().copy(gn.matrixWorld).invert();
     const buckets = new Map<string, { geos: THREE.BufferGeometry[]; hadUv: boolean; hadColor: boolean }>();
+    const batch = (slot: MatSlot, tier: number, norm: ReturnType<typeof normalizeGeo>): void => {
+      const key = `${slot}:${tier}`;
+      let entry = buckets.get(key);
+      if (!entry) {
+        entry = { geos: [], hadUv: true, hadColor: true };
+        buckets.set(key, entry);
+      }
+      entry.geos.push(norm.geo);
+      entry.hadUv &&= norm.hadUv;
+      entry.hadColor &&= norm.hadColor;
+    };
     gn.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || !mesh.geometry) return;
+      // The curved kabuto crest replaces the old head and shoulder spikes.
+      if (id === 'blade' && /crescent_horn|shoulder_horn/.test(o.name)) return;
       // skip meshes owned by a nested group node (D_barrel inside D_gun)
       let p = o.parent;
       while (p && p !== gn) {
@@ -341,16 +354,12 @@ function buildTemplate(root: THREE.Object3D): MechTemplate {
       const m = new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld);
       const norm = normalizeGeo(mesh.geometry as THREE.BufferGeometry, m);
       const slot = slotOf(mesh.material as THREE.Material | THREE.Material[]);
-      const tier = tierOf(norm.geo, slot);
-      const key = `${slot}:${tier}`;
-      let entry = buckets.get(key);
-      if (!entry) {
-        entry = { geos: [], hadUv: true, hadColor: true };
-        buckets.set(key, entry);
-      }
-      entry.geos.push(norm.geo);
-      entry.hadUv = entry.hadUv && norm.hadUv;
-      entry.hadColor = entry.hadColor && norm.hadColor;
+      const structural = /hand|finger|wrist|grip|pommel|palm|knuckle|neck|visor|eye|joint|elbow|hilt|ankle|blade|handle/.test(o.name);
+      batch(slot, structural || ENERGY_SLOTS.has(slot) ? 0 : tierOf(norm.geo, slot), norm);
+    });
+    refineJoint(id, gn.name, (geo, slot, tier) => {
+      batch(slot, tier, normalizeGeo(geo, new THREE.Matrix4()));
+      geo.dispose();
     });
 
     const parts: PartGeo[] = [];
@@ -386,7 +395,7 @@ function getTemplate(id: MechId): MechTemplate | null {
   let tpl: MechTemplate | null = null;
   if (asset) {
     try {
-      tpl = buildTemplate(asset);
+      tpl = buildTemplate(asset, id);
     } catch (err) {
       console.warn(`[glb-mech] 模板构建失败 mech_${id}`, err);
       tpl = null;
@@ -441,7 +450,7 @@ function addParts(kit: MechKit, parent: THREE.Object3D, parts: PartGeo[], outlin
     const mat = kit.mats[p.slot] as THREE.Material;
     const mesh = new THREE.Mesh(p.geo, mat);
     mesh.castShadow = true;
-    mesh.receiveShadow = false;
+    mesh.receiveShadow = !ENERGY_SLOTS.has(p.slot);
     parent.add(mesh);
     if (p.tier === 1) kit.tier1.push(mesh);
     else if (p.tier === 2) kit.tier2.push(mesh);

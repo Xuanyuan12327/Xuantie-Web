@@ -5,417 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="dark" />
   <title data-i18n="app.title">玄铁 — 赛博神话机甲对决</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b1020'/%3E%3Cpath d='M7 23 L16 7 L25 23 Z' fill='%23ff9a3c'/%3E%3C/svg%3E" />
-  <style>
-    /* ==========================================================================
-       启动加载层（src/boot.ts 驱动）：内联样式保证主脚本执行前即可绘制，避免黑屏等待。
-       视觉语言：机库开机自检 HMI —— 巨型品牌字标 + 启动序列日志 + 核心同步环 + 分段进度轨。
-       仅使用内联 CSS / SVG，不依赖任何外部资源，首帧即可完整呈现。
-       ========================================================================== */
-    #boot {
-      --boot-amber: #eab554;
-      --boot-amber-2: #ffe3a3;
-      --boot-cyan: #3de8ff;
-      --boot-cyan-2: #a8f7ff;
-      --boot-red: #d9302c;
-      --boot-myth: "ZCOOL XiaoWei", "Noto Serif SC", "Songti SC", "STSong", serif;
-      --boot-tech: "Orbitron", "Rajdhani", "Bahnschrift", "DIN Alternate", sans-serif;
-      --boot-mono: "Rajdhani", "Bahnschrift", ui-monospace, monospace;
-      position: fixed; inset: 0; z-index: 9999; overflow: hidden;
-      display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto;
-      padding: clamp(16px, 3vh, 30px) clamp(20px, 4vw, 64px) clamp(14px, 2.4vh, 24px);
-      background: #04060b; color: #f3efe6;
-      font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-      text-rendering: optimizeLegibility;
-      transition: opacity .42s ease, visibility 0s linear 0s;
-    }
-    #boot.is-done { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .42s ease, visibility 0s linear .42s; }
-
-    /* ---------- 背景氛围层 ---------- */
-    .boot-bg { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
-    .boot-bg::before {
-      content: ""; position: absolute; inset: 0;
-      background:
-        radial-gradient(54% 68% at 78% 44%, rgba(61, 232, 255, .18) 0%, rgba(8, 16, 34, 0) 60%),
-        radial-gradient(52% 64% at 12% 96%, rgba(234, 181, 84, .22) 0%, rgba(8, 10, 18, 0) 62%),
-        radial-gradient(36% 42% at 22% 18%, rgba(217, 48, 44, .12) 0%, transparent 66%),
-        radial-gradient(46% 46% at 54% 0%, rgba(61, 232, 255, .1) 0%, transparent 70%);
-    }
-    .boot-bg::after {
-      content: ""; position: absolute; inset: 0;
-      background:
-        repeating-linear-gradient(180deg, rgba(255, 255, 255, .028) 0 1px, transparent 1px 3px),
-        radial-gradient(118% 104% at 50% 50%, transparent 50%, rgba(2, 4, 9, .78) 100%);
-    }
-    .boot-grid {
-      position: absolute; left: -12%; right: -12%; bottom: -14%; height: 50%;
-      background-image:
-        linear-gradient(rgba(234, 181, 84, .18) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(61, 232, 255, .18) 1px, transparent 1px);
-      background-size: 72px 46px;
-      transform: perspective(540px) rotateX(63deg);
-      transform-origin: 50% 100%;
-      -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, .9) 0%, rgba(0, 0, 0, .38) 52%, transparent 86%);
-      mask-image: linear-gradient(to top, rgba(0, 0, 0, .9) 0%, rgba(0, 0, 0, .38) 52%, transparent 86%);
-      opacity: .76;
-      animation: bootGridDrift 3.6s linear infinite;
-    }
-    .boot-scan {
-      position: absolute; left: 0; right: 0; top: -36%; height: 34%;
-      background: linear-gradient(180deg, transparent 0%, rgba(85, 221, 255, .05) 44%, rgba(169, 239, 255, .095) 50%, rgba(85, 221, 255, .05) 56%, transparent 100%);
-      animation: bootScanSweep 6.8s linear infinite;
-    }
-    .boot-watermark {
-      position: absolute; right: clamp(-24px, .6vw, 26px); top: 50%; z-index: 0;
-      transform: translateY(-50%);
-      writing-mode: vertical-rl;
-      font-family: var(--boot-myth);
-      font-size: clamp(170px, 23vw, 360px); font-weight: 900; line-height: .82; letter-spacing: .06em;
-      color: transparent; -webkit-text-stroke: 1px rgba(234, 181, 84, .18);
-      user-select: none; pointer-events: none;
-    }
-    .boot-frame { position: absolute; inset: clamp(10px, 1.5vw, 20px); z-index: 4; pointer-events: none; }
-    .boot-frame i { position: absolute; width: 22px; height: 22px; border: 0 solid rgba(234, 181, 84, .52); }
-    .boot-frame i:nth-child(1) { top: 0; left: 0; border-top-width: 1px; border-left-width: 1px; }
-    .boot-frame i:nth-child(2) { top: 0; right: 0; border-top-width: 1px; border-right-width: 1px; }
-    .boot-frame i:nth-child(3) { bottom: 0; left: 0; border-bottom-width: 1px; border-left-width: 1px; }
-    .boot-frame i:nth-child(4) { bottom: 0; right: 0; border-bottom-width: 1px; border-right-width: 1px; }
-    .boot-ready-line {
-      position: absolute; left: 8%; right: 8%; top: 50%; z-index: 5; height: 2px; pointer-events: none;
-      background: linear-gradient(90deg, transparent, rgba(85, 221, 255, .9) 22%, #ffffff 50%, rgba(255, 180, 77, .9) 78%, transparent);
-      box-shadow: 0 0 22px rgba(85, 221, 255, .7);
-      transform: scaleX(0); opacity: 0;
-    }
-    #boot.is-ready .boot-ready-line { animation: bootReadyFlash .62s cubic-bezier(.16, 1, .3, 1) both; }
-
-    /* ---------- 顶栏 ---------- */
-    .boot-top {
-      position: relative; z-index: 2;
-      display: flex; align-items: center; justify-content: space-between; gap: 14px;
-      padding-bottom: clamp(10px, 1.6vh, 15px);
-      border-bottom: 1px solid rgba(218, 178, 102, .24);
-      animation: bootFade .42s ease backwards;
-    }
-    .boot-top-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .boot-mark { display: inline-flex; color: var(--boot-amber); filter: drop-shadow(0 0 10px rgba(234, 181, 84, .55)); }
-    .boot-mark svg { display: block; width: 22px; height: 22px; }
-    .boot-top-name {
-      font-family: var(--boot-tech);
-      font-size: 14px; font-weight: 800; letter-spacing: .18em; color: #f6f0e4; white-space: nowrap;
-    }
-    .boot-top-name em {
-      margin-left: 6px; font-family: var(--boot-myth); font-style: normal;
-      font-size: 13px; font-weight: 700; letter-spacing: .2em; color: var(--boot-amber-2);
-    }
-    .boot-top-sep { width: 1px; height: 14px; background: rgba(218, 178, 102, .32); flex: none; }
-    .boot-top-meta {
-      font-family: var(--boot-mono); font-size: 12px; font-weight: 600; letter-spacing: .16em;
-      color: #9ea6ba; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
-    .boot-top-meta.dim { color: #6f778c; }
-    .boot-top-right { display: flex; align-items: center; gap: 14px; flex: none; }
-    .boot-chip {
-      display: inline-flex; align-items: center; gap: 8px; padding-left: 14px;
-      border-left: 1px solid rgba(218, 178, 102, .24);
-      font-size: 12px; letter-spacing: .1em; color: #d8d2c6; white-space: nowrap;
-    }
-    .boot-chip b { font-family: var(--boot-tech); font-size: 11px; font-weight: 700; letter-spacing: .14em; color: var(--boot-cyan); }
-
-    /* ---------- 主舞台 ---------- */
-    .boot-stage {
-      position: relative; z-index: 2; min-height: 0;
-      display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr);
-      align-items: center; gap: clamp(16px, 3.4vw, 56px);
-      padding: clamp(8px, 1.6vh, 20px) 0;
-    }
-    .boot-left { min-width: 0; }
-
-    .boot-kicker {
-      display: flex; align-items: center; gap: 10px;
-      font-family: var(--boot-tech); font-size: 12px; font-weight: 700; letter-spacing: .26em;
-      color: var(--boot-cyan); white-space: nowrap;
-      text-shadow: 0 0 14px rgba(61, 232, 255, .42);
-      animation: bootRise .55s cubic-bezier(.16, 1, .3, 1) backwards; animation-delay: .04s;
-    }
-    .boot-kicker::before { content: ""; width: 28px; height: 2px; background: linear-gradient(90deg, var(--boot-red), var(--boot-amber)); box-shadow: 0 0 12px rgba(234, 181, 84, .65); flex: none; }
-    .boot-kicker::after { content: ""; width: 6px; height: 12px; background: var(--boot-amber); animation: bootBlink .9s steps(1) infinite; }
-
-    .boot-logo {
-      position: relative;
-      display: inline-block;
-      margin-top: clamp(8px, 1.5vh, 16px);
-      padding: 6px 0 14px;
-      font-family: var(--boot-myth);
-      font-size: clamp(64px, 8.6vw, 152px); font-weight: 900; line-height: .94; letter-spacing: .1em;
-      white-space: nowrap;
-      background-image:
-        linear-gradient(104deg, transparent 0%, transparent 40%, rgba(255, 250, 232, .88) 50%, transparent 60%, transparent 100%),
-        linear-gradient(180deg, #fffdf7 0%, #f3dfb4 34%, #b5955c 64%, #5d6574 84%, #caa462 100%);
-      background-size: 260% 100%, 100% 100%;
-      background-position: 120% 0, 0 0;
-      -webkit-background-clip: text; background-clip: text; color: transparent;
-      filter:
-        drop-shadow(0 5px 0 rgba(6, 10, 18, .94))
-        drop-shadow(0 0 26px rgba(61, 232, 255, .24))
-        drop-shadow(0 0 10px rgba(234, 181, 84, .18));
-      animation: bootLogoIn .7s cubic-bezier(.16, 1, .3, 1) backwards, bootSheen 5.2s ease-in-out 1.1s infinite;
-    }
-    .boot-logo::before {
-      content: "";
-      position: absolute;
-      left: -8px; top: 0;
-      width: 14px; height: 14px;
-      border-top: 1.5px solid rgba(61, 232, 255, .58);
-      border-left: 1.5px solid rgba(61, 232, 255, .58);
-      pointer-events: none;
-    }
-    .boot-logo::after {
-      content: "";
-      position: absolute;
-      left: 0; bottom: 2px;
-      width: 100%; height: 2px;
-      background: linear-gradient(90deg, #3de8ff 0%, rgba(61, 232, 255, .78) 26%, #eab554 64%, transparent 100%);
-      box-shadow: 0 0 10px rgba(61, 232, 255, .36);
-      pointer-events: none;
-    }
-    .boot-sub {
-      margin-top: clamp(8px, 1.4vh, 14px);
-      display: flex; align-items: center; gap: 10px;
-      font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
-      font-size: clamp(15px, 1.35vw, 20px); font-weight: 600; letter-spacing: .14em; color: #c6d3e9;
-      white-space: nowrap;
-      animation: bootRise .55s cubic-bezier(.16, 1, .3, 1) backwards; animation-delay: .1s;
-    }
-    .boot-sub i { width: 6px; height: 6px; background: var(--boot-amber); transform: rotate(45deg); flex: none; }
-    .boot-sub::after {
-      content: ""; flex: 1; max-width: 170px; height: 6px; margin-left: 6px;
-      background: repeating-linear-gradient(135deg, rgba(255, 180, 77, .6) 0 4px, transparent 4px 9px);
-      -webkit-mask-image: linear-gradient(90deg, #000 0%, transparent 100%);
-      mask-image: linear-gradient(90deg, #000 0%, transparent 100%);
-    }
-
-    /* 启动序列日志 */
-    .boot-log {
-      margin-top: clamp(14px, 2.8vh, 30px); width: min(600px, 100%);
-      border-top: 1px solid rgba(148, 178, 228, .2);
-      animation: bootRise .55s cubic-bezier(.16, 1, .3, 1) backwards; animation-delay: .16s;
-    }
-    .boot-log-head {
-      display: flex; align-items: baseline; gap: 10px;
-      padding: 9px 0 7px; font-size: 11px; letter-spacing: .18em; color: #9babca;
-    }
-    .boot-log-head em {
-      font-family: var(--boot-tech); font-style: normal; font-weight: 700;
-      font-size: 11px; letter-spacing: .2em; color: var(--boot-cyan);
-    }
-    .boot-log-head b {
-      margin-left: auto; font-family: var(--boot-mono);
-      font-size: 11px; font-weight: 600; letter-spacing: .12em; color: #8c95ab; font-variant-numeric: tabular-nums;
-    }
-    .boot-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-    .boot-step {
-      position: relative; display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 8px;
-      height: clamp(26px, 3.5vh, 33px); padding: 0 8px 0 12px;
-      border-bottom: 1px solid rgba(218, 178, 102, .1);
-      font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-      font-size: 13px; letter-spacing: .06em; color: #70788d;
-      transition: color .22s linear, background .22s linear;
-    }
-    .bs-idx { font-family: var(--boot-tech); font-size: 10.5px; font-weight: 700; letter-spacing: .04em; opacity: .65; }
-    .bs-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .bs-name em {
-      margin-left: 10px; font-family: var(--boot-mono); font-style: normal; font-weight: 600;
-      font-size: 11px; letter-spacing: .14em; opacity: .68;
-    }
-    .bs-state {
-      display: inline-flex; align-items: center; gap: 6px;
-      font-family: var(--boot-mono); font-weight: 700;
-      font-size: 11.5px; letter-spacing: .12em; white-space: nowrap;
-    }
-    .bs-state::before { content: ""; width: 5px; height: 5px; background: currentColor; opacity: .55; flex: none; }
-    .boot-step[data-state="active"] {
-      color: #ffffff; font-weight: 700;
-      background: linear-gradient(90deg, rgba(255, 180, 77, .16) 0%, rgba(255, 180, 77, .03) 62%, transparent 100%);
-    }
-    .boot-step[data-state="active"]::before {
-      content: ""; position: absolute; left: 0; top: 22%; bottom: 22%; width: 2px;
-      background: var(--boot-amber); box-shadow: 0 0 10px rgba(255, 180, 77, .85);
-    }
-    .boot-step[data-state="active"] .bs-idx { color: var(--boot-amber); opacity: 1; }
-    .boot-step[data-state="active"] .bs-state { color: var(--boot-amber); }
-    .boot-step[data-state="active"] .bs-state::before { transform: rotate(45deg); animation: bootBlink .8s steps(1) infinite; }
-    .boot-step[data-state="done"] { color: #91a5c6; }
-    .boot-step[data-state="done"] .bs-state { color: var(--boot-cyan); }
-    .boot-step[data-state="done"] .bs-idx { color: rgba(85, 221, 255, .75); opacity: 1; }
-
-    /* 右侧核心同步环 */
-    .boot-right {
-      position: relative; min-width: 0;
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: clamp(4px, 1vh, 12px);
-      animation: bootFade .7s ease .12s backwards;
-    }
-    .boot-core {
-      position: relative; width: min(34vw, 490px, 52vh); aspect-ratio: 1; flex: none;
-    }
-    .boot-core svg { display: block; width: 100%; height: 100%; overflow: visible; }
-    .bc-rot { transform-box: view-box; transform-origin: 200px 200px; }
-    .bc-rot-a { animation: bootSpin 34s linear infinite; }
-    .bc-rot-b { animation: bootSpin 22s linear infinite reverse; }
-    .bc-rot-c { animation: bootSpin 16s linear infinite; }
-    .bc-rot-d { animation: bootSpin 46s linear infinite reverse; }
-    .bc-glow { animation: bootGlowPulse 3.6s ease-in-out infinite; }
-    .bc-hex { filter: drop-shadow(0 0 14px rgba(234, 181, 84, .48)); }
-    .bc-diamond { animation: bootCorePulse 2.2s ease-in-out infinite; }
-    .bc-seal {
-      font-family: var(--boot-myth);
-      font-size: 24px;
-      font-weight: 900;
-      fill: #ffe8b8;
-      text-anchor: middle;
-      dominant-baseline: central;
-    }
-    .bc-corner { position: absolute; width: 16px; height: 16px; border: 0 solid rgba(234, 181, 84, .48); pointer-events: none; }
-    .bc-corner.c1 { top: 0; left: 0; border-top-width: 1px; border-left-width: 1px; }
-    .bc-corner.c2 { top: 0; right: 0; border-top-width: 1px; border-right-width: 1px; }
-    .bc-corner.c3 { bottom: 0; left: 0; border-bottom-width: 1px; border-left-width: 1px; }
-    .bc-corner.c4 { bottom: 0; right: 0; border-bottom-width: 1px; border-right-width: 1px; }
-    .bc-tag {
-      position: absolute; font-family: var(--boot-mono); font-weight: 700;
-      font-size: 11px; letter-spacing: .14em; color: rgba(186, 178, 162, .82); white-space: nowrap;
-    }
-    .bc-tag b { font-weight: 700; color: var(--boot-cyan); }
-    .bc-tl { top: 3%; left: 0; }
-    .bc-tr { top: 3%; right: 0; }
-    .bc-bl { bottom: 3%; left: 0; }
-    .bc-br { bottom: 3%; right: 0; }
-
-    /* ---------- 底部状态 + 分段进度轨 ---------- */
-    .boot-bottom { position: relative; z-index: 2; }
-    .boot-status { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; }
-    .boot-status-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-    .boot-label {
-      display: flex; align-items: center; gap: 10px;
-      font-family: var(--boot-myth);
-      font-size: clamp(16px, 1.5vw, 21px); font-weight: 700; letter-spacing: .14em; color: #fff7e6; white-space: nowrap;
-    }
-    .boot-label::before {
-      content: ""; width: 8px; height: 8px; flex: none;
-      background: var(--boot-amber); transform: rotate(45deg);
-      box-shadow: 0 0 12px rgba(234, 181, 84, .85);
-      animation: bootBlink .85s steps(1) infinite;
-    }
-    .boot-label-en {
-      padding-left: 18px;
-      font-family: var(--boot-tech); font-size: 11px; font-weight: 700; letter-spacing: .22em;
-      color: var(--boot-cyan); opacity: .9; white-space: nowrap;
-    }
-    .boot-pct-wrap {
-      display: flex; align-items: baseline; flex: none; line-height: .82;
-      font-family: var(--boot-tech); font-weight: 900;
-      color: var(--boot-amber-2); text-shadow: 0 0 28px rgba(234, 181, 84, .45);
-    }
-    .boot-pct { font-size: clamp(42px, 5.2vw, 68px); letter-spacing: -.01em; font-variant-numeric: tabular-nums; min-width: 3ch; text-align: right; }
-    .boot-pct-sign { margin-left: 4px; font-size: clamp(17px, 2vw, 24px); color: var(--boot-amber); }
-    .boot-meter {
-      position: relative; height: 12px; margin-top: clamp(10px, 1.6vh, 15px); overflow: hidden;
-      background: rgba(6, 9, 18, .94);
-      border: 1px solid rgba(218, 178, 102, .38);
-      box-shadow: inset 0 1px 4px rgba(0, 0, 0, .75);
-    }
-    .boot-meter i {
-      position: relative; display: block; width: 0%; height: 100%;
-      background: linear-gradient(90deg, #1ea7c4 0%, #3de8ff 36%, #eab554 78%, #ffe3a3 100%);
-      box-shadow: 0 0 20px rgba(234, 181, 84, .52);
-      transition: width .34s cubic-bezier(.16, 1, .3, 1), background .3s linear, box-shadow .3s linear;
-    }
-    .boot-meter i::before {
-      content: ""; position: absolute; inset: 0;
-      background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .22) 0 6px, transparent 6px 12px);
-      background-size: 24px 100%;
-      animation: bootBarStripes .8s linear infinite;
-    }
-    .boot-meter i::after {
-      content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 7px;
-      background: #fff9ea; box-shadow: 0 0 16px 3px rgba(255, 227, 163, .95);
-    }
-    .boot-meter::after {
-      content: ""; position: absolute; inset: 0; pointer-events: none;
-      background: repeating-linear-gradient(90deg, transparent 0 2.15%, rgba(4, 6, 11, .92) 2.15% 2.5%);
-    }
-    .boot-meter-meta {
-      display: flex; justify-content: space-between; gap: 12px; margin-top: 8px;
-      font-family: var(--boot-mono); font-size: 11px; font-weight: 600; letter-spacing: .16em; color: #7c8499;
-    }
-    #boot.is-ready .boot-label::before { background: var(--boot-cyan); box-shadow: 0 0 12px rgba(61, 232, 255, .9); animation: none; }
-    #boot.is-ready .boot-label-en { color: var(--boot-cyan-2); }
-    #boot.is-ready .boot-pct-wrap { color: var(--boot-cyan-2); text-shadow: 0 0 28px rgba(61, 232, 255, .48); }
-    #boot.is-ready .boot-pct-sign { color: var(--boot-cyan); }
-    #boot.is-ready .boot-meter i {
-      background: linear-gradient(90deg, #1b9bc0 0%, #3de8ff 56%, #d8fbff 100%);
-      box-shadow: 0 0 22px rgba(61, 232, 255, .55);
-    }
-    #boot.is-ready .boot-meter i::after { background: #f2fdff; box-shadow: 0 0 14px 3px rgba(140, 235, 255, .95); }
-
-    .boot-foot {
-      position: relative; z-index: 2;
-      display: flex; align-items: center; justify-content: space-between; gap: 12px;
-      padding-top: clamp(8px, 1.4vh, 13px);
-      font-family: var(--boot-mono); font-weight: 600;
-      font-size: 11.5px; letter-spacing: .16em; color: #747c92; white-space: nowrap;
-    }
-
-    /* ---------- 动效 ---------- */
-    @keyframes bootRise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-    @keyframes bootFade { from { opacity: 0; } to { opacity: 1; } }
-    @keyframes bootLogoIn { from { opacity: 0; transform: translateY(18px) scale(.97); } to { opacity: 1; transform: none; } }
-    @keyframes bootSheen {
-      0%, 58% { background-position: 120% 0, 0 0; }
-      88%, 100% { background-position: -60% 0, 0 0; }
-    }
-    @keyframes bootSpin { to { transform: rotate(360deg); } }
-    @keyframes bootGlowPulse { 0%, 100% { opacity: .78; } 50% { opacity: 1; } }
-    @keyframes bootCorePulse {
-      0%, 100% { filter: drop-shadow(0 0 6px rgba(255, 180, 77, .5)); }
-      50% { filter: drop-shadow(0 0 16px rgba(255, 190, 100, .95)); }
-    }
-    @keyframes bootBlink { 0% { opacity: 1; } 50% { opacity: .18; } }
-    @keyframes bootBarStripes { to { background-position: 24px 0; } }
-    @keyframes bootGridDrift { to { background-position: 0 44px, 0 0; } }
-    @keyframes bootScanSweep { from { transform: translateY(0); } to { transform: translateY(420%); } }
-    @keyframes bootReadyFlash {
-      0% { transform: scaleX(0); opacity: 0; }
-      18% { opacity: .95; }
-      62% { transform: scaleX(1); opacity: .9; }
-      100% { transform: scaleX(1); opacity: 0; }
-    }
-
-    /* ---------- 响应式 ---------- */
-    @media (max-width: 920px) {
-      .boot-stage { grid-template-columns: minmax(0, 1fr); }
-      .boot-right, .boot-watermark { display: none; }
-      .boot-logo { font-size: clamp(52px, 15vw, 104px); }
-    }
-    @media (max-height: 660px) {
-      .boot-step { height: 25px; }
-      .boot-log { margin-top: 12px; }
-      .boot-foot { padding-top: 6px; }
-    }
-    @media (max-width: 640px) {
-      .boot-top-meta, .boot-top-right .boot-top-meta { display: none; }
-      .boot-chip { border-left: 0; padding-left: 0; }
-      .boot-sub { font-size: 14px; letter-spacing: .08em; }
-      .boot-sub::after { display: none; }
-      .boot-label-en { display: none; }
-      .bs-name em { display: none; }
-      .boot-foot span:last-child { display: none; }
-      .boot-pct { font-size: 44px; }
-      .boot-meter-meta { display: none; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      #boot, #boot *, #boot *::before, #boot *::after { animation: none !important; transition: none !important; }
-    }
-  </style>
+  <link rel="icon" type="image/svg+xml" href="/art/ui/brand/ui_crest_forge.svg" />
+  <link rel="preload" href="/art/keyart/mech_hangar_blade.webp" as="image" fetchpriority="high" />
+  <link rel="preload" href="/art/ui/brand/ui_wordmark_ink.webp" as="image" />
+  <link rel="preload" href="/art/fonts/NotoSansSC-Medium.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/art/fonts/NotoSerifSC-Bold.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
   <div id="app">
@@ -608,101 +203,68 @@
     <!-- ================= TITLE ================= -->
     <section id="screen-title" class="screen active">
       <div class="title-shell">
+        <div class="title-stage" aria-hidden="true">
+          <img id="title-art" class="hangar-art is-current" src="/art/keyart/mech_hangar_blade.webp" fetchpriority="high" draggable="false" alt="" />
+          <div id="title-embers"></div>
+        </div>
         <header class="title-topbar">
-          <div class="tb-brand">
-            <span class="tb-mark" data-ico="core" aria-hidden="true"></span>
-            <span class="tb-name"><span data-i18n="title.brand">玄铁</span><em data-i18n="title.subBrand">天枢重工</em></span>
-          </div>
-          <div class="tb-season hidden" aria-label="当前模式" data-i18n-aria="title.modeAria" aria-hidden="true">
-            <span class="tb-season-code">BUY-TO-PLAY</span>
-            <span class="tb-season-name" data-i18n="title.seasonName">四幕动作肉鸽</span>
-          </div>
           <div class="title-profile" id="title-profile"></div>
           <div class="tb-tools">
             <button type="button" class="tb-icon" data-action="settings" aria-label="设置" title="设置" data-i18n-aria="title.settingsAria" data-i18n-title="title.settingsAria" data-ico="settings"></button>
             <button type="button" class="tb-icon" data-action="help" aria-label="操作说明" title="操作说明" data-i18n-aria="title.helpAria" data-i18n-title="title.helpAria" data-ico="help"></button>
           </div>
         </header>
-
-        <div class="title-main">
-          <div class="title-left">
-            <div class="title-brand">
-              <div class="title-kicker" data-i18n="title.kicker">天枢机库 · 壹号演武场</div>
-              <h1 class="title-logo" data-i18n="title.brand">玄铁</h1>
-              <p class="title-sub"><span data-i18n="title.sublineLeft">御太虚重甲</span><i>·</i><span data-i18n="title.sublineRight">斩星穹之巅</span></p>
-            </div>
-
-            <section class="title-mech" id="title-mech" data-mech="blade" aria-label="当前机甲" data-i18n-aria="title.curMechAria">
-              <div class="tmech-head">
-                <span class="tmech-role" id="title-mech-role"></span>
-                <span class="tmech-idx"><b id="title-mech-idx">01</b> / <span id="title-mech-total">07</span></span>
-              </div>
-              <div class="tmech-name-row" aria-live="polite">
-                <h2 class="tmech-name" id="title-mech-name"></h2>
-                <span class="tmech-en" id="title-mech-en">BLADE</span>
-              </div>
-              <p class="tmech-desc" id="title-mech-desc"></p>
-              <div class="roster-rail" id="title-roster" role="group" aria-label="切换机甲" data-i18n-aria="title.switchMechAria"></div>
-            </section>
-
-            <div class="title-cta">
-              <button type="button" class="t-act t-primary" data-action="single">
-                <span class="t-act-ico" data-ico="single" aria-hidden="true"></span>
-                <span class="t-act-text">
-                  <span class="t-act-label" data-i18n="title.quickTitle">快速出战</span>
-                  <span class="t-act-sub" data-i18n="title.quickSub">单人演武 · 御机试锋</span>
-                </span>
-              </button>
-              <div class="title-cta-row">
-                <button type="button" class="t-act t-secondary" data-action="online">
-                  <span class="t-act-ico" data-ico="online" aria-hidden="true"></span>
-                  <span class="t-act-label" data-i18n="title.online">联机对战</span>
-                </button>
-                <button type="button" class="t-act t-secondary" data-action="training">
-                  <span class="t-act-ico" data-ico="training" aria-hidden="true"></span>
-                  <span class="t-act-label" data-i18n="title.training">训练实验室</span>
-                </button>
-              </div>
-            </div>
-
-            <nav class="title-quick" aria-label="更多入口" data-i18n-aria="title.quickNavAria">
-              <button type="button" class="t-quick" data-action="pve">
-                <span class="tq-ico" data-ico="pve" aria-hidden="true"></span>
-                <span class="tq-label" data-i18n="title.pve">破阵试炼</span>
-              </button>
-              <button type="button" class="t-quick" data-action="records">
-                <span class="tq-ico" data-ico="records" aria-hidden="true"></span>
-                <span class="tq-label" data-i18n="title.records">战绩档案</span>
-              </button>
-              <button type="button" class="t-quick hidden" data-action="career" aria-hidden="true">
-                <span class="tq-ico" data-ico="career" aria-hidden="true"></span>
-                <span class="tq-label" data-i18n="title.career">任务赛季</span>
-              </button>
-              <button type="button" class="t-quick" data-action="editor">
-                <span class="tq-ico" data-ico="editor" aria-hidden="true"></span>
-                <span class="tq-label" data-i18n="title.editor">自定义工坊</span>
-              </button>
-            </nav>
-          </div>
-          <div class="title-stage" aria-hidden="true"></div>
+        <div class="title-brand">
+          <h1 class="ink-logo" data-i18n="title.brand">玄铁</h1>
+          <div class="brand-roman" aria-hidden="true">XUANTIE</div>
         </div>
-      </div>
-      <div class="title-onboard hidden" id="title-onboard" role="dialog" aria-modal="true" aria-label="新兵引导" data-i18n-aria="onboard.aria">
-        <div class="to-card">
-          <button class="icon-btn to-close" id="onboard-close" aria-label="关闭引导" data-i18n-aria="onboard.closeAria" data-ico="close"></button>
-          <div class="to-kicker" data-i18n="onboard.kicker">新手指南 · 演武初阵</div>
-          <div class="to-title" data-i18n="onboard.title">首次登临玄铁演武场？</div>
-          <div class="to-desc" data-i18n="onboard.desc">用一局新兵人机快速熟悉移动、冲刺、弹反与终结技。全程有步骤提示，可随时跳过。</div>
-          <ul class="to-points">
-            <li data-i18n="onboard.p1">WASD 移动 · 空格跳跃 · Shift 冲刺 · 鼠标左键攻击</li>
-            <li data-i18n="onboard.p2">右键举盾、短按弹反；X 超载爆发；Q / E / R 技能</li>
-            <li data-i18n="onboard.p3">引导结束后可在「设置 → 操作键位」中自由改键</li>
-          </ul>
-          <div class="to-btns">
-            <button class="primary-btn" id="onboard-start" data-i18n="onboard.start">开始引导</button>
-            <button class="ghost-btn" id="onboard-skip" data-i18n="onboard.skip">跳过，直接开打</button>
+        <nav class="title-left title-cta" aria-label="更多入口" data-i18n-aria="title.quickNavAria">
+          <button type="button" class="t-act" data-action="single">
+            <span data-ico="duel" aria-hidden="true"></span><span data-i18n="title.quickTitle">快速出战</span>
+          </button>
+          <button type="button" class="t-act" data-action="online">
+            <span data-ico="online" aria-hidden="true"></span><span data-i18n="title.online">联机对战</span>
+          </button>
+          <button type="button" class="t-act" data-action="training">
+            <span data-ico="training" aria-hidden="true"></span><span data-i18n="title.training">训练实验室</span>
+          </button>
+          <button type="button" class="t-act" data-action="pve">
+            <span data-ico="trial" aria-hidden="true"></span><span data-i18n="title.pve">破阵试炼</span>
+          </button>
+        </nav>
+        <section class="title-mech" id="title-mech" data-mech="blade" aria-label="当前机甲" data-i18n-aria="title.curMechAria">
+          <div class="tmech-head">
+            <span class="tmech-idx"><b id="title-mech-idx">01</b> / <span id="title-mech-total">07</span></span>
+            <span class="tmech-role" id="title-mech-role"></span>
           </div>
-        </div>
+          <div class="tmech-name-row" aria-live="polite">
+            <h2 class="tmech-name" id="title-mech-name"></h2>
+            <span class="tmech-en" id="title-mech-en">BLADE</span>
+            <button type="button" id="title-inspect" aria-pressed="false">
+              <span data-ico="inspect"></span><span data-i18n="title.inspect">检视机体</span>
+            </button>
+          </div>
+          <div class="roster-rail" id="title-roster" role="group" aria-label="切换机甲" data-i18n-aria="title.switchMechAria"></div>
+        </section>
+        <footer class="hangar-footer">
+          <nav class="title-quick" aria-label="更多入口" data-i18n-aria="title.quickNavAria">
+            <button type="button" class="t-quick" data-action="records">
+              <span data-ico="records"></span><span data-i18n="title.records">战绩档案</span>
+            </button>
+            <button type="button" class="t-quick" data-action="editor">
+              <span data-ico="workshop"></span><span data-i18n="title.editor">自定义工坊</span>
+            </button>
+          </nav>
+          <div class="hangar-controls">
+            <kbd>←</kbd><kbd>→</kbd><span data-i18n="title.switchMechAria">切换机甲</span>
+            <span data-ico="rotate"></span><span data-i18n="title.drag">拖动旋转</span>
+          </div>
+          <aside class="title-onboard hidden" id="title-onboard" aria-label="新兵引导" data-i18n-aria="onboard.aria">
+            <span data-ico="medal"></span>
+            <button type="button" id="onboard-start" data-i18n="onboard.start" data-i18n-title="onboard.desc">开始引导</button>
+            <button type="button" id="onboard-skip" data-i18n="onboard.skip">跳过</button>
+          </aside>
+        </footer>
       </div>
     </section>
 
@@ -1227,155 +789,33 @@
 
     <div id="toast"></div>
 
-    <!-- ================= BOOT / LOADING ================= -->
-    <div id="boot" role="status" aria-live="polite">
-      <div class="boot-bg" aria-hidden="true">
-        <div class="boot-grid"></div>
-        <div class="boot-scan"></div>
+  </div>
+  <div id="ui-root" aria-live="polite"></div>
+  <div id="boot" role="status" aria-live="polite">
+    <div class="boot-brand">
+      <div class="ink-logo" data-i18n="boot.logo">玄铁</div>
+      <div class="brand-roman" aria-hidden="true">XUANTIE</div>
+    </div>
+    <div class="boot-progress">
+      <div class="boot-status">
+        <span id="boot-label" data-i18n="boot.step1">初始化渲染管线</span>
+        <span id="boot-count">0 / 5</span>
       </div>
-      <div class="boot-watermark" aria-hidden="true" data-i18n="boot.logo">玄铁</div>
-      <div class="boot-frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-      <div class="boot-ready-line" aria-hidden="true"></div>
-
-      <header class="boot-top">
-        <div class="boot-top-brand">
-          <span class="boot-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none"><path d="M12 2.5l8.2 4.75v9.5L12 21.5l-8.2-4.75v-9.5z" stroke="currentColor" stroke-width="1.6"/><path d="M12 8l4 4-4 4-4-4z" fill="currentColor"/></svg>
-          </span>
-          <span class="boot-top-name"><span data-i18n="boot.topName">玄铁</span><em data-i18n="boot.topSub">天枢灵枢</em></span>
-          <span class="boot-top-sep" aria-hidden="true"></span>
-          <span class="boot-top-meta" data-i18n="boot.topMeta">天枢启阵 · 灵枢自检</span>
-        </div>
-        <div class="boot-top-right">
-          <span class="boot-chip"><b data-i18n="boot.seasonChip">第一赛季</b><span data-i18n="boot.seasonSub">熔火觉醒</span></span>
-          <span class="boot-top-meta dim" data-i18n="boot.engine">三维神机引擎</span>
-        </div>
-      </header>
-
-      <main class="boot-stage">
-        <section class="boot-left">
-          <div class="boot-kicker" data-i18n="boot.kicker">东方神话 · 赛博重工</div>
-          <h1 class="boot-logo" data-i18n="boot.logo">玄铁</h1>
-          <p class="boot-sub"><span data-i18n="boot.sub1">御太虚重甲</span><i aria-hidden="true"></i><span data-i18n="boot.sub2">斩星穹之巅</span></p>
-
-          <div class="boot-log">
-            <div class="boot-log-head">
-              <span data-i18n="boot.logTitle">天枢启阵</span>
-              <em data-i18n="boot.logSub">灵枢序列</em>
-              <b id="boot-log-count">00 / 05</b>
-            </div>
-            <ol class="boot-steps" id="boot-steps">
-              <li class="boot-step" data-step="renderer" data-state="active">
-                <span class="bs-idx">01</span>
-                <span class="bs-name"><span data-i18n="boot.step1">初始化渲染管线</span></span>
-                <span class="bs-state" data-i18n="boot.loading">载入中</span>
-              </li>
-              <li class="boot-step" data-step="menu" data-state="pending">
-                <span class="bs-idx">02</span>
-                <span class="bs-name"><span data-i18n="boot.step2">构建演武机库场景</span></span>
-                <span class="bs-state" data-i18n="boot.standby">待机</span>
-              </li>
-              <li class="boot-step" data-step="systems" data-state="pending">
-                <span class="bs-idx">03</span>
-                <span class="bs-name"><span data-i18n="boot.step3">初始化御机输入与界面</span></span>
-                <span class="bs-state" data-i18n="boot.standby">待机</span>
-              </li>
-              <li class="boot-step" data-step="font" data-state="pending">
-                <span class="bs-idx">04</span>
-                <span class="bs-name"><span data-i18n="boot.step4">载入碑铭篆刻字体</span></span>
-                <span class="bs-state" data-i18n="boot.standby">待机</span>
-              </li>
-              <li class="boot-step" data-step="frame" data-state="pending">
-                <span class="bs-idx">05</span>
-                <span class="bs-name"><span data-i18n="boot.step5">渲染首帧画面</span></span>
-                <span class="bs-state" data-i18n="boot.standby">待机</span>
-              </li>
-            </ol>
-          </div>
-        </section>
-
-        <section class="boot-right" aria-hidden="true">
-          <div class="boot-core">
-            <svg viewBox="0 0 400 400" fill="none">
-              <defs>
-                <radialGradient id="bcGlow" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stop-color="#eab554" stop-opacity=".38"/>
-                  <stop offset="44%" stop-color="#3de8ff" stop-opacity=".14"/>
-                  <stop offset="100%" stop-color="#04060b" stop-opacity="0"/>
-                </radialGradient>
-                <linearGradient id="bcHex" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stop-color="#ffe8b8"/>
-                  <stop offset="50%" stop-color="#eab554"/>
-                  <stop offset="100%" stop-color="#b66210"/>
-                </linearGradient>
-                <linearGradient id="bcSeal" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stop-color="#ef473a"/>
-                  <stop offset="100%" stop-color="#9e1714"/>
-                </linearGradient>
-              </defs>
-              <circle cx="200" cy="200" r="192" fill="url(#bcGlow)" class="bc-glow"/>
-              <!-- 外层：太虚青精密星轨刻度环 -->
-              <g class="bc-rot bc-rot-a">
-                <circle cx="200" cy="200" r="186" stroke="rgba(61,232,255,.45)" stroke-width="1.2" stroke-dasharray="3 9"/>
-                <circle cx="200" cy="200" r="178" stroke="rgba(61,232,255,.2)" stroke-width="6" stroke-dasharray="1.5 17.13"/>
-              </g>
-              <!-- 中层：鎏金八卦八段断续符环 -->
-              <g class="bc-rot bc-rot-b">
-                <circle cx="200" cy="200" r="162" stroke="rgba(234,181,84,.68)" stroke-width="2.2" stroke-dasharray="92 35"/>
-                <circle cx="200" cy="200" r="150" stroke="rgba(234,181,84,.28)" stroke-width="1.2" stroke-dasharray="42 18 10 18"/>
-              </g>
-              <!-- 八角玄铁阵框 -->
-              <g class="bc-rot bc-rot-c">
-                <polygon points="200,72 290.5,109.5 328,200 290.5,290.5 200,328 109.5,290.5 72,200 109.5,109.5" stroke="rgba(61,232,255,.5)" stroke-width="1.4" stroke-dasharray="32 14"/>
-                <polygon points="200,86 280.6,119.4 314,200 280.6,280.6 200,314 119.4,280.6 86,200 119.4,119.4" stroke="rgba(234,181,84,.38)" stroke-width="1"/>
-              </g>
-              <!-- 内层：青金能量刻度与四象准线 -->
-              <g class="bc-rot bc-rot-d">
-                <circle cx="200" cy="200" r="102" stroke="rgba(168,247,255,.36)" stroke-width="1.2" stroke-dasharray="2 6"/>
-              </g>
-              <path d="M200 6v48M200 346v48M6 200h48M346 200h48" stroke="rgba(234,181,84,.35)" stroke-width="1.2"/>
-              <g class="bc-hex">
-                <polygon points="200,112 276.2,156 276.2,244 200,288 123.8,244 123.8,156" fill="rgba(7,10,19,.84)" stroke="url(#bcHex)" stroke-width="2.4"/>
-                <polygon points="200,128 262.4,164 262.4,236 200,272 137.6,236 137.6,164" stroke="rgba(61,232,255,.48)" stroke-width="1" stroke-dasharray="10 6"/>
-                <polygon points="200,158 242,200 200,242 158,200" fill="url(#bcSeal)" stroke="#ffe3a3" stroke-width="1.6" class="bc-diamond"/>
-                <text x="200" y="201" class="bc-seal" data-i18n="boot.seal">玄</text>
-              </g>
-            </svg>
-            <i class="bc-corner c1"></i><i class="bc-corner c2"></i><i class="bc-corner c3"></i><i class="bc-corner c4"></i>
-            <span class="bc-tag bc-tl">TIANSHU · ORBIT</span>
-            <span class="bc-tag bc-tr">SYNC <b id="boot-core-pct">000%</b></span>
-            <span class="bc-tag bc-bl">XUANTIE · SEAL</span>
-            <span class="bc-tag bc-br">READY</span>
-          </div>
-        </section>
-      </main>
-
-      <footer class="boot-bottom">
-        <div class="boot-status">
-          <div class="boot-status-text">
-            <span class="boot-label" id="boot-label" data-i18n="boot.step1">初始化渲染管线</span>
-            <span class="boot-label-en" id="boot-label-en">TIANSHU · PIPELINE CHECK</span>
-          </div>
-          <div class="boot-pct-wrap">
-            <span class="boot-pct" id="boot-pct" aria-hidden="true">0</span>
-            <span class="boot-pct-sign" aria-hidden="true">%</span>
-          </div>
-        </div>
-        <div class="boot-meter" aria-hidden="true"><i id="boot-fill"></i></div>
-        <div class="boot-meter-meta">
-          <span>TIANSHU · BOOT</span>
-          <span>XUANTIE · CORE</span>
-          <span>100% · READY</span>
-        </div>
-      </footer>
-
-      <div class="boot-foot">
-        <span data-i18n="boot.footL">玄铁 · 东方赛博神话</span>
-        <span data-i18n="boot.footR">三维重工 · 机甲对决</span>
+      <div class="boot-meter"><i id="boot-fill"></i></div>
+      <div id="boot-recovery" hidden>
+        <span data-i18n="boot.slow">启动时间较长，请检查网络和 WebGL 支持。</span>
+        <button type="button" id="boot-retry" data-i18n="boot.retry">重新加载</button>
       </div>
     </div>
   </div>
-  <div id="ui-root" aria-live="polite"></div>
+  <script>
+    // Keep recovery available even if the main module fails to download or WebGL initialization fails.
+    const recovery = document.getElementById('boot-recovery');
+    const offerRetry = () => { if (recovery.isConnected) recovery.hidden = false; };
+    document.getElementById('boot-retry').addEventListener('click', () => location.reload());
+    document.getElementById('game-canvas').addEventListener('webglcontextcreationerror', offerRetry, {once: true});
+    setTimeout(offerRetry, 15000);
+  </script>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

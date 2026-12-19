@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { createSurface, tileGeometry, artRandom, loadSurfaceTexture } from '../../art/materials/Surface';
+import { publicUrl } from '../../assetUrl';
 import type { MapDef } from '../../config';
-import { canvasTexture, noiseDots, disposeArenaGroup, addBox, addCyl, emissiveMat } from '../shared/ArenaBuilder';
+import { canvasTexture, disposeArenaGroup, addBox, addCyl, emissiveMat } from '../shared/ArenaBuilder';
 import { hazardCycle, type ArenaBase, type Obstacle, type HazardDef } from '../shared/ArenaTypes';
 import { softColumnTexture, tacticalRingTexture } from '../shared/HazardArt';
 import { ArenaEnvironmentImpl } from '../../art/vegetation/VegetationRegistry';
@@ -12,80 +14,10 @@ export function buildLava(def: MapDef): ArenaBase {
   const hazards: HazardDef[] = [];
   let id = 0;
 
-  // ---- floor: large low-frequency basalt flags + forged central inlay (diamond, not ring-shaped) ----
-  const floorTex = canvasTexture(1024, 1024, (ctx) => {
-    ctx.fillStyle = '#2f2723'; ctx.fillRect(0, 0, 1024, 1024);
-    const R = 118;
-    const hs = Math.sqrt(3) * R;
-    const shades = ['#473c36', '#53463f', '#3f3530', '#4c4039', '#443932'];
-    let row = 0;
-    for (let y = -R; y < 1024 + R; y += hs * 0.5) {
-      const off = row % 2 ? R * 1.5 : 0;
-      for (let x = -R * 2; x < 1024 + R * 2; x += R * 3) {
-        const cx = x + off, cy = y;
-        ctx.beginPath();
-        for (let i = 0; i < 6; i++) {
-          const a = (Math.PI / 3) * i + Math.PI / 6;
-          const px = cx + Math.cos(a) * (R - 5), py = cy + Math.sin(a) * (R - 5);
-          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.fillStyle = shades[Math.floor(Math.random() * shades.length)];
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(10,6,5,0.55)'; ctx.lineWidth = 5; ctx.stroke();
-        ctx.strokeStyle = 'rgba(255,214,176,0.08)'; ctx.lineWidth = 2; ctx.stroke();
-        // sparse pores only (no busy speckle)
-        ctx.fillStyle = 'rgba(12,7,5,0.34)';
-        for (let k = 0; k < 2; k++) {
-          ctx.beginPath();
-          ctx.arc(cx + (Math.random() - 0.5) * R * 0.8, cy + (Math.random() - 0.5) * R * 0.8, 2 + Math.random() * 4, 0, 7);
-          ctx.fill();
-        }
-      }
-      row++;
-    }
-    // rare faint cooling hairlines in the outer basin
-    for (let i = 0; i < 8; i++) {
-      const a0 = Math.random() * Math.PI * 2;
-      const rr = 300 + Math.random() * 160;
-      let lx = 512 + Math.cos(a0) * rr, ly = 512 + Math.sin(a0) * rr;
-      ctx.strokeStyle = 'rgba(255,124,48,0.32)'; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.moveTo(lx, ly);
-      for (let k = 0; k < 3; k++) { lx += (Math.random() - 0.5) * 34; ly += (Math.random() - 0.5) * 34; ctx.lineTo(lx, ly); }
-      ctx.stroke();
-    }
-    // central forged inlay: big steel diamond + cross bars + rivets (deliberately not a circular emblem)
-    ctx.save();
-    ctx.translate(512, 512);
-    ctx.rotate(Math.PI / 4);
-    ctx.fillStyle = '#4d3f37'; ctx.fillRect(-150, -150, 300, 300);
-    ctx.strokeStyle = 'rgba(10,6,5,0.6)'; ctx.lineWidth = 6; ctx.strokeRect(-150, -150, 300, 300);
-    ctx.fillStyle = '#3c312b'; ctx.fillRect(-122, -122, 244, 244);
-    ctx.strokeStyle = 'rgba(226,152,92,0.20)'; ctx.lineWidth = 3; ctx.strokeRect(-122, -122, 244, 244);
-    // corner gusset plates
-    ctx.fillStyle = '#493b32';
-    for (const [gx, gy] of [[-150, -150], [100, -150], [-150, 100], [100, 100]]) ctx.fillRect(gx, gy, 50, 50);
-    // copper cross inlay (deliberately dim & slim so it never rivals hazard telegraphs)
-    ctx.fillStyle = '#4a3529';
-    ctx.fillRect(-14, -122, 28, 244); ctx.fillRect(-122, -14, 244, 28);
-    ctx.fillStyle = 'rgba(196,122,66,0.30)';
-    ctx.fillRect(-2, -122, 4, 244); ctx.fillRect(-122, -2, 244, 4);
-    // rivets along the diamond frame
-    ctx.fillStyle = 'rgba(255,226,190,0.26)';
-    for (let i = -2; i <= 2; i++) {
-      for (const [rx, ry] of [[i * 52, -142], [i * 52, 142], [-142, i * 52], [142, i * 52]]) {
-        ctx.beginPath(); ctx.arc(rx, ry, 5, 0, 7); ctx.fill();
-      }
-    }
-    ctx.restore();
-    // soft wear vignette towards the rim
-    const cg = ctx.createRadialGradient(512, 512, 150, 512, 512, 512);
-    cg.addColorStop(0, 'rgba(0,0,0,0)'); cg.addColorStop(0.7, 'rgba(0,0,0,0.1)'); cg.addColorStop(1, 'rgba(0,0,0,0.36)');
-    ctx.fillStyle = cg; ctx.fillRect(0, 0, 1024, 1024);
-    noiseDots(ctx, 1024, 1024, 420, 0.06);
-  });
-  const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.8, metalness: 0.2, color: 0xffffff });
-  const floor = new THREE.Mesh(new THREE.CylinderGeometry(12, 12.4, 0.7, 64), floorMat);
+  const random = artRandom(532090);
+  const floorMat = createSurface('lava');
+  const floor = new THREE.Mesh(tileGeometry(new THREE.CylinderGeometry(12, 12.4, 0.7, 64), 6, 6), floorMat);
+  floor.name = 'arena-deck';
   floor.position.y = -0.35;
   floor.receiveShadow = true;
   group.add(floor);
@@ -108,37 +40,26 @@ export function buildLava(def: MapDef): ArenaBase {
   studs.instanceMatrix.needsUpdate = true;
   group.add(studs);
 
-  // ---- lava ocean with crust plates (emissive pulled down so the orange never clips) ----
-  const lavaTex = canvasTexture(512, 512, (ctx) => {
-    ctx.fillStyle = '#150503'; ctx.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 260; i++) {
-      const x = Math.random() * 512, y = Math.random() * 512, r = 8 + Math.random() * 30;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      const hot = Math.random();
-      g.addColorStop(0, hot > 0.84 ? 'rgba(235,150,70,0.5)' : 'rgba(185,66,20,0.42)');
-      g.addColorStop(0.5, 'rgba(110,28,10,0.26)');
-      g.addColorStop(1, 'rgba(30,7,4,0)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
-    }
-    // dark crust plates with faint glowing rims
-    for (let i = 0; i < 24; i++) {
-      const cx = Math.random() * 512, cy = Math.random() * 512, R = 30 + Math.random() * 44;
-      ctx.beginPath();
-      const n = 5 + Math.floor(Math.random() * 3);
-      for (let k = 0; k < n; k++) {
-        const a = (k / n) * Math.PI * 2;
-        const rr = R * (0.7 + Math.random() * 0.5);
-        const px = cx + Math.cos(a) * rr, py = cy + Math.sin(a) * rr;
-        if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(26,8,5,0.94)'; ctx.fill();
-      ctx.strokeStyle = 'rgba(220,110,44,0.34)'; ctx.lineWidth = 2; ctx.stroke();
-    }
-  }, true);
-  lavaTex.repeat.set(4, 4);
-  const lavaMat = new THREE.MeshStandardMaterial({ map: lavaTex, emissiveMap: lavaTex, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.4, roughness: 0.65, metalness: 0.1 });
-  const lava = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), lavaMat);
+  // Mirror the molten texture at the boundaries. A radial alpha ramp blends the
+  // moving apron into the distant foundry instead of a hard horizontal edge.
+  const lavaTex = loadSurfaceTexture(publicUrl('/art/textures/env_magma.webp'), '#b93e10');
+  lavaTex.wrapS = lavaTex.wrapT = THREE.MirroredRepeatWrapping;
+  lavaTex.repeat.set(4.3, 4.3);
+  const rimFade = canvasTexture(128, 128, ctx => {
+    const g = ctx.createRadialGradient(64, 64, 26, 64, 64, 64);
+    g.addColorStop(0, '#fff');
+    g.addColorStop(0.56, '#888');
+    g.addColorStop(1, '#000');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+  });
+  rimFade.colorSpace = THREE.NoColorSpace;
+  const lavaMat = new THREE.MeshStandardMaterial({
+    map: lavaTex, emissiveMap: lavaTex, emissive: new THREE.Color(0xffce9e), emissiveIntensity: 0.82,
+    roughness: 0.76, metalness: 0.02, alphaMap: rimFade, transparent: true, depthWrite: false,
+  });
+  const lava = new THREE.Mesh(new THREE.PlaneGeometry(66, 66), lavaMat);
+  lava.renderOrder = -20;
   lava.rotation.x = -Math.PI / 2;
   lava.position.y = -1.15;
   group.add(lava);
@@ -154,9 +75,9 @@ export function buildLava(def: MapDef): ArenaBase {
     g.addColorStop(0, '#e8b878'); g.addColorStop(0.25, '#d87a30'); g.addColorStop(0.65, '#b8431a'); g.addColorStop(1, '#5a180a');
     ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 256);
     ctx.fillStyle = 'rgba(255,220,170,0.5)';
-    for (let i = 0; i < 10; i++) ctx.fillRect(8 + Math.random() * 104, Math.random() * 256, 4 + Math.random() * 8, 18 + Math.random() * 46);
+    for (let i = 0; i < 10; i++) ctx.fillRect(8 + random() * 104, random() * 256, 4 + random() * 8, 18 + random() * 46);
     ctx.fillStyle = 'rgba(60,12,4,0.5)';
-    for (let i = 0; i < 14; i++) ctx.fillRect(Math.random() * 128, Math.random() * 256, 3, 12 + Math.random() * 26);
+    for (let i = 0; i < 14; i++) ctx.fillRect(random() * 128, random() * 256, 3, 12 + random() * 26);
     // fade sides + tail to transparent so the stream reads as molten flow, not a solid card
     ctx.globalCompositeOperation = 'destination-in';
     const hg = ctx.createLinearGradient(0, 0, 128, 0);
@@ -195,19 +116,19 @@ export function buildLava(def: MapDef): ArenaBase {
     falls.push({ m: cur, a });
   }
 
-  // ---- outer decor: basalt column clusters + jagged peaks pushed far out & darkened (fog does the rest) ----
-  const basaltMat = new THREE.MeshStandardMaterial({ color: 0x1c1614, roughness: 0.94, metalness: 0.06, flatShading: true });
-  const basaltMat2 = new THREE.MeshStandardMaterial({ color: 0x14100f, roughness: 0.95, metalness: 0.05, flatShading: true });
+  const basaltMat = createSurface('basalt');
+  const basaltMat2 = basaltMat.clone();
+  basaltMat2.color.set(0xaf9f98);
   const emberRingMat = new THREE.MeshBasicMaterial({ color: 0xb85a24, transparent: true, opacity: 0.13, side: THREE.DoubleSide });
   const emberRingGeo = new THREE.RingGeometry(1.1, 1.45, 16);
   const mkBaseCluster = (cx: number, cz: number, n: number, scale: number): void => {
     const g = new THREE.Group();
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * Math.PI * 2, rr = Math.random() * 1.5 * scale;
-      const h = (2.2 + Math.random() * 3.2) * scale;
-      const rad = (0.42 + Math.random() * 0.34) * scale;
+      const a = random() * Math.PI * 2, rr = random() * 1.5 * scale;
+      const h = (2.2 + random() * 3.2) * scale;
+      const rad = (0.42 + random() * 0.34) * scale;
       const col = addCyl(g, rad, rad * 1.08, h, 6, i % 2 ? basaltMat : basaltMat2, Math.cos(a) * rr, h / 2 - 0.9, Math.sin(a) * rr);
-      col.rotation.y = Math.random() * 3;
+      col.rotation.y = random() * 3;
     }
     const ring = new THREE.Mesh(emberRingGeo, emberRingMat);
     ring.rotation.x = -Math.PI / 2; ring.position.y = -1.05; ring.scale.setScalar(scale); g.add(ring);
@@ -216,27 +137,8 @@ export function buildLava(def: MapDef): ArenaBase {
   };
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2 + 0.9;
-    mkBaseCluster(Math.cos(a) * 19.5, Math.sin(a) * 19.5, 5, 1.2 + (i % 2) * 0.4);
+    mkBaseCluster(Math.cos(a) * 19.5, Math.sin(a) * 19.5, 5, 0.78 + (i % 2) * 0.35);
   }
-  // jagged rock peaks far out (pushed further + darkened so distance + fog sink them)
-  const peakMat = new THREE.MeshStandardMaterial({ color: 0x0f0c0b, roughness: 0.96, metalness: 0.03, flatShading: true });
-  const fissureMat = emissiveMat(0xb85a20, 0.7, 0.5);
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2 + 0.2;
-    const rr = 27 + (i % 3) * 5.5;
-    const h = 8 + ((i * 37) % 8);
-    const p = new THREE.Mesh(new THREE.ConeGeometry(2.4 + (i % 3) * 1.0, h, 5), peakMat);
-    p.position.set(Math.cos(a) * rr, h / 2 - 1.4, Math.sin(a) * rr);
-    p.rotation.y = i * 0.7;
-    group.add(p);
-    // faint fissure strips on a few peaks only
-    if (i % 3 === 0) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.16, h * 0.4, 0.16), fissureMat);
-      strip.position.set(Math.cos(a) * (rr - 1.6), h * 0.2 - 1.0, Math.sin(a) * (rr - 1.6));
-      group.add(strip);
-    }
-  }
-
   // ---- hazards ----
   const crackTex = canvasTexture(256, 96, (ctx) => {
     ctx.clearRect(0, 0, 256, 96);
@@ -249,8 +151,8 @@ export function buildLava(def: MapDef): ArenaBase {
     ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 96);
     ctx.strokeStyle = 'rgba(24,5,2,0.92)'; ctx.lineWidth = 3.5;
     for (let i = 0; i < 8; i++) {
-      const x = 18 + i * 30 + Math.random() * 8;
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x - 9 + Math.random() * 18, 48); ctx.lineTo(x - 7 + Math.random() * 14, 96); ctx.stroke();
+      const x = 18 + i * 30 + random() * 8;
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x - 9 + random() * 18, 48); ctx.lineTo(x - 7 + random() * 14, 96); ctx.stroke();
     }
     ctx.fillStyle = 'rgba(16,4,2,0.6)';
     ctx.fillRect(0, 0, 256, 16); ctx.fillRect(0, 80, 256, 16);
@@ -316,9 +218,9 @@ export function buildLava(def: MapDef): ArenaBase {
     ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
     ctx.globalCompositeOperation = 'source-atop';
     for (let i = 0; i < 22; i++) {
-      ctx.fillStyle = `rgba(30,8,4,${0.25 + Math.random() * 0.3})`;
+      ctx.fillStyle = `rgba(30,8,4,${0.25 + random() * 0.3})`;
       ctx.beginPath();
-      ctx.ellipse(Math.random() * 128, Math.random() * 128, 4 + Math.random() * 10, 2 + Math.random() * 4, Math.random() * 3, 0, Math.PI * 2);
+      ctx.ellipse(random() * 128, random() * 128, 4 + random() * 10, 2 + random() * 4, random() * 3, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
@@ -379,8 +281,8 @@ export function buildLava(def: MapDef): ArenaBase {
   mkVent(2.6, 4.5, 2.6);
 
   // breakable basalt column clusters ("岩柱") — non-mirror cover in the flanks
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0x241d1a, roughness: 0.92, metalness: 0.08, flatShading: true });
-  const rockMat2 = new THREE.MeshStandardMaterial({ color: 0x191413, roughness: 0.94, metalness: 0.06, flatShading: true });
+  const rockMat = basaltMat;
+  const rockMat2 = basaltMat2;
   const rockGlow = emissiveMat(0xb85e28, 0.55, 0.5);
   const mkRock = (x: number, z: number): void => {
     const g = new THREE.Group();
@@ -423,9 +325,9 @@ export function buildLava(def: MapDef): ArenaBase {
     mapId: 'lava', def, group, bounds, obstacles, hazards, spawns, environment: env,
     update(time, dt) {
       env.update(time, dt);
-      lavaTex.offset.x = (time * 0.006) % 1;
-      lavaTex.offset.y = (time * 0.01) % 1;
-      lavaMat.emissiveIntensity = 0.38 + 0.04 * Math.sin(time * 1.2);
+      lavaTex.offset.x = (time * 0.003) % 2;
+      lavaTex.offset.y = (time * 0.006) % 2;
+      lavaMat.emissiveIntensity = 0.82 + 0.08 * Math.sin(time * 1.2);
       lavaLight.intensity = 17 + 3 * Math.sin(time * 1.3);
       studMat.emissiveIntensity = 0.42 + 0.1 * Math.sin(time * 1.9);
       rockGlow.emissiveIntensity = 0.48 + 0.1 * Math.sin(time * 2.0);

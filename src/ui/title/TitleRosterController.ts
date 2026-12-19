@@ -10,7 +10,8 @@
  * 注意：动态按钮使用 `data-mech` 而非 `data-action`，避免与 UI 门面静态绑定的 `[data-action]` 冲突。
  */
 import { MECH_ORDER, type MechId } from '../../config';
-import { onLocaleChange } from '../../i18n';
+import { onLocaleChange, t } from '../../i18n';
+import { publicUrl } from '../../assetUrl';
 import { locMech } from '../../i18n/contentLocales';
 import { TITLE_MECHS, titleMechAt } from './titleContent';
 
@@ -46,6 +47,50 @@ export class TitleRosterController {
   private readonly onSelect: TitleRosterOptions['onSelect'];
   private readonly reducedMq: MediaQueryList | null;
   private swapTimer: number | null = null;
+  private readonly screen = typeof document === 'undefined' ? null : document.getElementById('screen-title');
+  private readonly inspectBtn = this.screen?.querySelector<HTMLButtonElement>('#title-inspect');
+  private art = this.screen?.querySelector<HTMLImageElement>('#title-art');
+  private artRequest = 0;
+  private _inspecting = false;
+
+  get inspecting(): boolean { return this._inspecting; }
+
+  setInspect(on: boolean): void {
+    this._inspecting = on;
+    this.screen?.classList.toggle('is-inspecting', on);
+    this.inspectBtn?.setAttribute('aria-pressed', String(on));
+    const label = this.inspectBtn?.querySelector('[data-i18n]');
+    if (label) label.textContent = t(on ? 'title.art' : 'title.inspect');
+  }
+
+  /** Swap only after decoding. Late network completions must never replace a newer choice. */
+  private async showArt(id: MechId): Promise<void> {
+    if (!this.art) return;
+    const request = ++this.artRequest;
+    const next = new Image();
+    next.decoding = 'async';
+    next.draggable = false;
+    next.alt = '';
+    next.className = 'hangar-art';
+    next.src = publicUrl(`/art/keyart/mech_hangar_${id}.webp`);
+    if (next.src === this.art.src && this.art.naturalWidth) return;
+    try {
+      await next.decode();
+    } catch {
+      if (request === this.artRequest) this.setInspect(true);
+      return;
+    }
+    if (request !== this.artRequest) return;
+    const previous = this.art;
+    previous.removeAttribute('id');
+    next.id = 'title-art';
+    previous.after(next);
+    this.art = next;
+    requestAnimationFrame(() => {
+      next.classList.add('is-current');
+      window.setTimeout(() => previous.remove(), this.reducedMq?.matches ? 0 : 440);
+    });
+  }
 
   constructor(opts: TitleRosterOptions) {
     this.stage = opts.stage;
@@ -57,9 +102,24 @@ export class TitleRosterController {
       ? window.matchMedia('(prefers-reduced-motion: reduce)')
       : null;
     this.buildRoster();
+    this.inspectBtn?.addEventListener('click', () => this.setInspect(!this.inspecting));
+    const embers = this.screen?.querySelector('#title-embers');
+    if (embers && !this.reducedMq?.matches) {
+      // Stagger motion on the compositor, no per-frame JavaScript for the menu.
+      for (let i = 0; i < 26; i++) {
+        const spark = document.createElement('i');
+        spark.style.cssText = `left:${(i * 37) % 101}%;bottom:${i * 29 % 48}%;animation-delay:-${i * 1.23}s;animation-duration:${4 + i % 6}s`;
+        embers.append(spark);
+      }
+    }
+    if (this.art) {
+      this.art.addEventListener('error', () => this.setInspect(true), { once: true });
+      if (this.art.complete && !this.art.naturalWidth) this.setInspect(true);
+    }
     this.apply(false);
     onLocaleChange(() => {
       this.refreshLabels();
+      this.setInspect(this.inspecting);
       this.apply(false);
     });
   }
@@ -83,6 +143,7 @@ export class TitleRosterController {
     this.index = next;
     const source = opts?.source ?? 'click';
     this.apply(true);
+    void this.showArt(this.selectedId);
     this.stage.setRosterSelection(this.index);
     if (!opts?.silent) this.onSelect?.(this.index, this.selectedId, source);
   }
@@ -109,26 +170,13 @@ export class TitleRosterController {
       btn.style.setProperty('--mc-soft', hexToRgba(m.colorHex, 0.16));
       btn.style.setProperty('--mc-glow', hexToRgba(m.accentHex, 0.5));
 
-      const swatch = document.createElement('span');
-      swatch.className = 'ri-swatch';
-      swatch.setAttribute('aria-hidden', 'true');
+      const swatch = document.createElement('img');
+      swatch.alt = '';
+      swatch.draggable = false;
+      swatch.src = publicUrl(`/art/ui/mechs/ui_helm_${m.id}.webp`);
+      btn.title = lm.name;
 
-      const text = document.createElement('span');
-      text.className = 'ri-text';
-      const nm = document.createElement('span');
-      nm.className = 'ri-name';
-      nm.textContent = lm.name;
-      const en = document.createElement('span');
-      en.className = 'ri-en';
-      en.textContent = m.en;
-      text.append(nm, en);
-
-      const idx = document.createElement('span');
-      idx.className = 'ri-idx';
-      idx.setAttribute('aria-hidden', 'true');
-      idx.textContent = pad2(m.index + 1);
-
-      btn.append(swatch, text, idx);
+      btn.append(swatch);
       btn.addEventListener('click', () => this.select(m.index, { source: 'click' }));
       btn.addEventListener('keydown', (ev) => this.onKey(ev, m.index));
       this.rosterEl.append(btn);
@@ -157,8 +205,7 @@ export class TitleRosterController {
       if (!m || !b) continue;
       const lm = locMech(m.id, m);
       b.setAttribute('aria-label', `${lm.name} ${m.en} · ${lm.role}`);
-      const nm = b.querySelector('.ri-name');
-      if (nm && nm.textContent !== lm.name) nm.textContent = lm.name;
+      b.title = lm.name;
     }
   }
 
@@ -183,7 +230,7 @@ export class TitleRosterController {
     this.setText('title-mech-total', pad2(TITLE_MECHS.length));
     this.setText('title-mech-name', lm.name);
     this.setText('title-mech-en', m.en);
-    this.setText('title-mech-desc', lm.desc);
+    el.setAttribute('title', lm.desc);
     const reduced = !!this.reducedMq?.matches;
     if (animate && !reduced) {
       el.classList.remove('is-swap');
