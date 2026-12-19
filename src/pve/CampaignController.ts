@@ -8,6 +8,8 @@ import type { Battle, Fighter } from '../battle';
 import type { RuleCardDef } from '../combat/rules/BuildRuleEngine';
 import { meta } from '../meta/Store';
 import { audio } from '../audio';
+import { t } from '../i18n';
+import { locBossCallout, locBossName, locRelic } from '../i18n/contentLocales';
 import { trackAnalytic } from '../sim/Analytics';
 import type { MountedScreenHandle } from '../ui/core/MountRoot';
 import { mountHeatPactModal } from '../ui/pve/HeatPactModal';
@@ -328,7 +330,8 @@ export class CampaignController {
     const rel = pool[Math.abs(offset) % pool.length];
     p0.relics.push(rel.id);
     meta.recordCodexEntry('relic', rel.id);
-    this.host.toast(`${rel.name} · ${rel.desc}`);
+    const rl = locRelic(rel.id, rel.name, rel.desc);
+    this.host.toast(`${rl.name} · ${rl.desc}`);
     return rel;
   }
 
@@ -339,7 +342,7 @@ export class CampaignController {
     seed = ((Date.now() ^ 0x5f3759df) >>> 0) || 1,
   ): void {
     if (!this.demoGate.canPickMech(mech)) {
-      this.host.toast('试玩版仅开放 赤刃 / 雷炮 / 铁壁');
+      this.host.toast(t('demo.mechLimit'));
       return;
     }
     clearActiveRunSnapshot();
@@ -398,7 +401,7 @@ export class CampaignController {
         const next = computeHeatRisk(this.selectedHeatIds);
         if (!this.demoGate.canSelectRisk(next.riskLevel)) {
           this.selectedHeatIds.pop();
-          this.host.toast('试玩版最高开放天劫 1 阶');
+          this.host.toast(t('demo.riskLimit'));
         }
         this.heat = computeHeatRisk(this.selectedHeatIds);
         this.activeOverlay?.rerender();
@@ -465,10 +468,10 @@ export class CampaignController {
       const upgradeable = this.economy.players[0].cards.find((c) => c.tier < 3);
       if (upgradeable) {
         upgradeable.tier = (upgradeable.tier + 1) as 1 | 2 | 3;
-        this.host.toast(`熔炉重锻 · 卡牌升阶至 Mk.${upgradeable.tier}`);
+        this.host.toast(t('campaign.forgeUpgrade', { tier: upgradeable.tier }));
       } else {
         awardShards(this.economy, 0, 95, 0);
-        this.host.toast('熔炉重锻 · +95 星骸碎片');
+        this.host.toast(t('campaign.forgeShards'));
       }
       this.openCardReward();
       return;
@@ -589,6 +592,7 @@ export class CampaignController {
       audio.playVoiceCue('boss_entrance');
 
       this.lastBossHudState = {
+        bossId: this.activeBossHandle.brain.def.id,
         name: this.activeBossHandle.brain.def.name,
         hp: this.activeBossHandle.boss.hp,
         maxHp: this.activeBossHandle.boss.maxHp,
@@ -677,14 +681,16 @@ export class CampaignController {
       }
 
       if (out.phaseChangedTo && out.phaseChangedTo >= 2) {
-        const callout = PHASE_CALLOUTS[this.activeBossHandle.brain.def.id] ?? `Phase ${out.phaseChangedTo}`;
-        this.host.toast(`${this.activeBossHandle.brain.def.name} · ${callout}`);
+        const def = this.activeBossHandle.brain.def;
+        const callout = locBossCallout(def.id, PHASE_CALLOUTS[def.id] ?? `Phase ${out.phaseChangedTo}`);
+        this.host.toast(`${locBossName(def.id, def.name)} · ${callout}`);
         this.host.onBossPhaseCutscene?.(this.activeBossHandle.boss, out.phaseChangedTo, callout);
         audio.setBgmIntensity('boss_p2');
         audio.playVoiceCue('overdrive_burst');
       }
 
       this.lastBossHudState = {
+        bossId: this.activeBossHandle.brain.def.id,
         name: this.activeBossHandle.brain.def.name,
         hp: this.activeBossHandle.boss.hp,
         maxHp: this.activeBossHandle.boss.maxHp,
@@ -707,7 +713,7 @@ export class CampaignController {
       clearActiveRunSnapshot();
       this.bossHudHandle?.unmount();
       this.bossHudHandle = null;
-      this.host.toast('机体失能 · 本局试炼结束');
+      this.host.toast(t('campaign.defeatRun'));
       this.abortToIdle();
       this.host.onReturnToTitle();
       return;
@@ -722,7 +728,7 @@ export class CampaignController {
         coord.register(m.idx, i === 0 ? ['suppressing_focus'] : ['blink_support', 'death_detonate']);
       });
       this.affixCoord = coord;
-      this.host.toast('敌方增援抵达!');
+      this.host.toast(t('campaign.wave2'));
       audio.play('teleport');
       return;
     }
@@ -754,7 +760,7 @@ export class CampaignController {
         battle.stateHash(),
       );
       if (this.demoGate.isDemo && this.bossRush.bossesDefeated >= 2) {
-        this.host.toast('Demo Boss Rush 通关!');
+        this.host.toast(t('campaign.bossRushDemo'));
         this.openEnding('normal');
         return;
       }
@@ -762,7 +768,7 @@ export class CampaignController {
         const sub = buildLeaderboardSubmission('boss_rush_v1', res);
         void this.steam.uploadLeaderboard(sub);
         void this.steam.unlockAchievement('ACH_BOSS_RUSH_CLEAR');
-        this.host.toast(`Boss Rush 通关 · 评级 ${res.grade}!`);
+        this.host.toast(t('campaign.bossRushClear', { grade: res.grade }));
         this.openEnding('normal');
       } else {
         this.launchNextBossRushEncounter();
@@ -792,7 +798,7 @@ export class CampaignController {
         !this.demoGate.canEnterAct(this.graph.currentAct + 1);
 
       if (this.demoGate.isDemo && this.graph.currentAct === 1) {
-        this.host.toast('Demo 第 1 幕通关 · 存档可无损继承至 1.0!');
+        this.host.toast(t('campaign.demoAct1Clear'));
         this.openIntermission(true);
         return;
       }
@@ -818,7 +824,7 @@ export class CampaignController {
         const p0 = this.economy.players[0];
         if (!opt) { this.openRunMap(); return; }
         if (opt.shardsDelta < 0 && p0.shards + opt.shardsDelta < 0) {
-          this.host.toast('星骸碎片不足');
+          this.host.toast(t('campaign.noShards'));
           return;
         }
         p0.shards = Math.max(0, p0.shards + opt.shardsDelta);
@@ -990,7 +996,7 @@ export class CampaignController {
         relicIds: [...this.economy.players[0].relics],
       },
       onExportShare: () => {
-        this.host.toast('已导出本局战绩分享卡摘要');
+        this.host.toast(t('ending.shareCopied'));
       },
       onReturnHome: () => {
         this.abortToIdle();

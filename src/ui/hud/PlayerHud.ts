@@ -4,6 +4,8 @@
  */
 import { MECHS, type MechDef, type MechId } from '../../config';
 import { publicUrl } from '../../assetUrl';
+import { t } from '../../i18n';
+import { locMechName } from '../../i18n/contentLocales';
 import { keyLabel, type KeyMap } from '../../input';
 import { $, setStyle, setText, toggleCls } from '../core/dom';
 import { adPipsView, comboView, odView, panelView, pipStates, pipsView, timerView } from './HudViewModel';
@@ -105,8 +107,8 @@ export class PlayerHud {
     setStyle(this.hud, '--p2c-2', c2b);
     this.applyPanel(this.p1, a, 'P1', c1, c1b);
     this.applyPanel(this.p2, b, p2Tag, c2, c2b);
-    setText(this.p1.name, a.name);
-    setText(this.p2.name, b.name);
+    setText(this.p1.name, locMechName(p1, a.name));
+    setText(this.p2.name, locMechName(p2, b.name));
     if (this.p2.tag) setText(this.p2.tag, p2Tag);
     this.roundKey = '';
     this.adMax = -1;
@@ -223,7 +225,7 @@ export class PlayerHud {
   private renderPips(el: HTMLElement, need: number, won: number, mp: boolean): void {
     let html = '';
     for (const st of pipStates(need, won)) html += `<i class="rp-pip ${st}"></i>`;
-    if (mp) html += '<span class="rp-tag">赛点</span>';
+    if (mp) html += `<span class="rp-tag">${t('hud.matchPoint')}</span>`;
     el.innerHTML = html;
     toggleCls(el, 'mp', mp);
   }

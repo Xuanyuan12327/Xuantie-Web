@@ -1,6 +1,32 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { getAvailableLocales, getLocale, setLocale, t } from '../src/i18n';
+import { applyDomI18n } from '../src/i18n/domI18n';
+import {
+  locArmoryItem,
+  locBossCallout,
+  locBossName,
+  locBossTitle,
+  locCardName,
+  locCoreName,
+  locDialogueLines,
+  locEvent,
+  locHonor,
+  locMapName,
+  locMech,
+  locMechArchive,
+  locMilestoneReq,
+  locRelic,
+  locTalent,
+} from '../src/i18n/contentLocales';
+import { MAPS, MAP_ORDER, MECHS, MECH_ORDER } from '../src/config';
+import { ALL_BOSS_DEFS } from '../src/pve/boss/BossDefs';
+import { EVENT_CATALOG, RELIC_CATALOG, RULE_CARDS, RULE_CORES } from '../src/pve/BuildCatalog';
+import { BOSS_DIALOGUES, SEVEN_MECH_ARCHIVES } from '../src/narrative/StoryContent';
+import { ARMORY_ITEMS, HONOR_MILESTONES, MECH_UNLOCK_MILESTONES, MERCY_TALENTS } from '../src/meta/ArmoryMeta';
+import { MECH_SKIN_PRESETS } from '../src/art/mechs/SkinPresets';
 import { mountDynamicScreen } from '../src/ui/core/MountRoot';
+
+const CJK_RE = /[\u4e00-\u9fff]/;
 
 function makeMiniDom(): { doc: Document; rootChildren: unknown[] } {
   const elements = new Map<string, unknown>();
@@ -93,5 +119,137 @@ describe('S12 i18n & dynamic #ui-root mounting', () => {
 
     handle.unmount();
     expect(root.children).toHaveLength(0);
+  });
+
+  it('hydrates static DOM [data-i18n*] attributes and html[lang] via applyDomI18n', () => {
+    const attrs = new Map<string, Record<string, string>>();
+    const makeNode = (id: string, initAttrs: Record<string, string>) => {
+      attrs.set(id, { ...initAttrs });
+      return {
+        dataset: {
+          i18n: initAttrs['data-i18n'],
+          i18nAria: initAttrs['data-i18n-aria'],
+          i18nPlaceholder: initAttrs['data-i18n-placeholder'],
+          i18nTitle: initAttrs['data-i18n-title'],
+          i18nAlt: initAttrs['data-i18n-alt'],
+        },
+        textContent: '',
+        getAttribute(k: string) { return attrs.get(id)?.[k] ?? null; },
+        setAttribute(k: string, v: string) { attrs.get(id)![k] = v; },
+      };
+    };
+    const labelNode = makeNode('lbl', { 'data-i18n': 'title.seasonName' });
+    const btnNode = makeNode('btn', {
+      'data-i18n-aria': 'title.settingsAria',
+      'data-i18n-title': 'title.settingsAria',
+    });
+    const inputNode = makeNode('inp', { 'data-i18n-placeholder': 'editor.ruleNamePh' });
+    const imgNode = makeNode('img', { 'data-i18n-alt': 'share.imgAlt' });
+    const fakeDoc = {
+      documentElement: { lang: 'zh-CN' },
+      title: '',
+      querySelectorAll(sel: string) {
+        if (sel === '[data-i18n]') return [labelNode];
+        if (sel === '[data-i18n-aria]') return [btnNode];
+        if (sel === '[data-i18n-title]') return [btnNode];
+        if (sel === '[data-i18n-placeholder]') return [inputNode];
+        if (sel === '[data-i18n-alt]') return [imgNode];
+        return [];
+      },
+    } as unknown as Document;
+
+    setLocale('en');
+    applyDomI18n(fakeDoc);
+    expect(fakeDoc.documentElement.lang).toBe('en');
+    expect(fakeDoc.title).toBe(t('app.title'));
+    expect(labelNode.textContent).toBe('4-Act Action Roguelike');
+    expect(attrs.get('btn')?.['aria-label']).toBe('Settings');
+    expect(attrs.get('btn')?.title).toBe('Settings');
+    expect(attrs.get('inp')?.placeholder).toBe('Up to 16 chars');
+    expect(attrs.get('img')?.alt).toBe('Match share card preview');
+
+    setLocale('ja');
+    applyDomI18n(fakeDoc);
+    expect(fakeDoc.documentElement.lang).toBe('ja');
+    expect(labelNode.textContent).toBe('4幕アクションローグ');
+  });
+
+  it('provides 100% EN/JA coverage with zero CJK leakage in EN for all content catalogs', () => {
+    for (const id of MECH_ORDER) {
+      const m = MECHS[id];
+      const en = locMech(id, m, 'en');
+      const ja = locMech(id, m, 'ja');
+      expect(en.name).not.toBe(m.name);
+      expect(CJK_RE.test(`${en.name}${en.role}${en.desc}${en.quote}`)).toBe(false);
+      expect(ja.name.length).toBeGreaterThan(0);
+
+      const archEn = locMechArchive(id, SEVEN_MECH_ARCHIVES[id], 'en');
+      expect(CJK_RE.test(`${archEn.codeName}${archEn.origin}${archEn.combatPhilosophy}${archEn.loreNote}`)).toBe(false);
+    }
+
+    for (const mid of MAP_ORDER) {
+      const en = locMapName(mid, MAPS[mid].name, 'en');
+      expect(CJK_RE.test(en)).toBe(false);
+      expect(locMapName(mid, MAPS[mid].name, 'ja').length).toBeGreaterThan(0);
+    }
+
+    for (const b of Object.values(ALL_BOSS_DEFS)) {
+      const enName = locBossName(b.id, b.name, 'en');
+      const enTitle = locBossTitle(b.id, b.title, 'en');
+      const enCallout = locBossCallout(b.id, b.name, 'en');
+      expect(CJK_RE.test(`${enName}${enTitle}${enCallout}`)).toBe(false);
+      expect(locBossName(b.id, b.name, 'ja').length).toBeGreaterThan(0);
+    }
+
+    for (const core of RULE_CORES) {
+      const en = locCoreName(core.id, core.name, 'en');
+      expect(CJK_RE.test(en)).toBe(false);
+      expect(locCoreName(core.id, core.name, 'ja').length).toBeGreaterThan(0);
+    }
+
+    for (const card of RULE_CARDS) {
+      const en = locCardName(card.id, card.name, 'en');
+      const ja = locCardName(card.id, card.name, 'ja');
+      expect(en).not.toBe(card.name);
+      expect(CJK_RE.test(en)).toBe(false);
+      expect(ja.length).toBeGreaterThan(0);
+    }
+
+    for (const relic of RELIC_CATALOG) {
+      const en = locRelic(relic.id, relic.name, relic.desc, 'en');
+      expect(CJK_RE.test(`${en.name}${en.desc}`)).toBe(false);
+      expect(locRelic(relic.id, relic.name, relic.desc, 'ja').name.length).toBeGreaterThan(0);
+    }
+
+    for (const ev of EVENT_CATALOG) {
+      const en = locEvent(ev, 'en');
+      expect(CJK_RE.test(`${en.title}${en.desc}${en.optLabels.join('')}`)).toBe(false);
+      expect(locEvent(ev, 'ja').title.length).toBeGreaterThan(0);
+    }
+
+    for (const [bossId, lines] of Object.entries(BOSS_DIALOGUES)) {
+      const enLines = locDialogueLines(bossId, lines, 'en');
+      expect(enLines.length).toBe(lines.length);
+      for (const l of enLines) expect(CJK_RE.test(`${l.speaker}${l.text}`)).toBe(false);
+    }
+
+    for (const tl of MERCY_TALENTS) {
+      const en = locTalent(tl.id, tl.name, tl.desc, 'en');
+      expect(CJK_RE.test(`${en.name}${en.desc}`)).toBe(false);
+    }
+
+    for (const item of ARMORY_ITEMS) {
+      expect(CJK_RE.test(locArmoryItem(item.id, item.name, 'en'))).toBe(false);
+    }
+    for (const skin of MECH_SKIN_PRESETS) {
+      expect(CJK_RE.test(locArmoryItem(skin.id, skin.name, 'en'))).toBe(false);
+    }
+    for (const ms of MECH_UNLOCK_MILESTONES) {
+      expect(CJK_RE.test(locMilestoneReq(ms.mech, ms.reqLabel, 'en'))).toBe(false);
+    }
+    for (const h of HONOR_MILESTONES) {
+      const en = locHonor(h.id, h.skinName, h.reqLabel, 'en');
+      expect(CJK_RE.test(`${en.name}${en.req}`)).toBe(false);
+    }
   });
 });

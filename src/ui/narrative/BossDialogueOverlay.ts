@@ -4,7 +4,8 @@
  */
 import type { BossId } from '../../pve/boss/BossDefs';
 import type { DialogueLine } from '../../narrative/StoryContent';
-import { t } from '../../i18n';
+import { getLocale, t } from '../../i18n';
+import { locDialogueLines } from '../../i18n/contentLocales';
 import { mountDynamicScreen, type MountedScreenHandle } from '../core/MountRoot';
 import { bossPortraitUrl } from '../pve/UiBadges';
 
@@ -37,7 +38,8 @@ export function mountBossDialogueOverlay(opts: BossDialogueOverlayOptions): Moun
       const doc = container.ownerDocument;
       container.replaceChildren();
       container.className = 'sa-dialogue-bubble';
-      const cur = opts.lines[index];
+      const lines = locDialogueLines(opts.bossId, opts.lines, getLocale());
+      const cur = lines[index];
       if (!cur) {
         finish(false);
         return;
@@ -61,10 +63,10 @@ export function mountBossDialogueOverlay(opts: BossDialogueOverlayOptions): Moun
       const nextBtn = doc.createElement('button');
       nextBtn.type = 'button';
       nextBtn.dataset.action = 'dialogue-next';
-      nextBtn.textContent = index + 1 < opts.lines.length ? t('dialogue.next') : t('dialogue.startFight');
+      nextBtn.textContent = index + 1 < lines.length ? t('dialogue.next') : t('dialogue.startFight');
       nextBtn.addEventListener('click', () => {
         index++;
-        if (index >= opts.lines.length) finish(false);
+        if (index >= lines.length) finish(false);
         else handle.rerender();
       });
 

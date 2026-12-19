@@ -3,6 +3,7 @@
  * 技能图标全部来自 icons.ts 的内联 SVG（currentColor），不再引用 ui_icon_*.png。
  */
 import { MECHS, type MechId } from '../../config';
+import { t } from '../../i18n';
 import type { InputDeviceMode, KeyMap } from '../../input';
 import { glyphForAction } from '../components/KeyCap';
 import { $, setStyle, toggleCls } from '../core/dom';
@@ -47,13 +48,13 @@ export class SkillDeck {
     this.basic.setIcon(icon(mechSkillIcon(mech, 'basic')));
     this.basic.setName(def.basic.name);
     this.dash.setIcon(icon('dash'));
-    this.dash.setName('冲刺');
+    this.dash.setName(t('hud.dash'));
     for (let i = 0; i < 3; i++) {
       this.skills[i].setIcon(icon(mechSkillIcon(mech, SKILL_SLOTS[i])));
       this.skills[i].setName(def.skills[i]?.name ?? '');
     }
     this.od.setIcon(icon('overdrive'));
-    this.od.setName('超载');
+    this.od.setName(t('hud.overdrive'));
     this.prevReady = { skills: [false, false, false], dash: false, od: false, init: false };
     this.refreshKeys(km);
   }

@@ -25,12 +25,18 @@ jobs:
         run: npm run typecheck
       - name: Lint
         run: npm run lint
+      - name: i18n check
+        run: npm run i18n:check
+      - name: Desktop verify
+        run: npm run desktop:verify
       - name: Unit tests
         run: npm test
       - name: Asset audit
         run: npm run audit:assets
       - name: Build
         run: npm run build
+      - name: Bundle wiring & budget audit
+        run: npm run audit:bundle
       - name: Verify build manifest
         run: test -s dist/asset-manifest.json && test -s dist/index.html
       - name: Upload audit artifacts

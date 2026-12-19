@@ -325,20 +325,88 @@ async function main() {
     await s.shot('02_title_bar');
 
     // ================================================================
-    // 3) 运行时三语切换（动态 UI 立即重绘）
+    // 3) 运行时三语切换（动态 UI + 静态 DOM 全量重绘与 zero-CJK 校验）
     // ================================================================
     const label = () => s.eval(`document.querySelector('[data-tb="campaign"]').textContent`);
     await s.realClick('[data-tb="lang"]');
-    await sleep(200);
+    await sleep(250);
     const lEn = await label();
-    const htmlLangEn = await s.eval('document.documentElement.lang');
-    await s.realClick('[data-tb="lang"]');
+    const enTitleStats = await s.eval(`(() => {
+      const cjk = /[\\u4e00-\\u9fff]/;
+      const bar = document.querySelector('#ui-root [data-screen-id="title-bar"]')?.innerText || '';
+      const brand = document.querySelector('.title-brand')?.innerText || '';
+      const mech = document.querySelector('#title-mech')?.innerText || '';
+      const cta = document.querySelector('.title-cta')?.innerText || '';
+      const quick = document.querySelector('.title-quick')?.innerText || '';
+      const profile = document.querySelector('#title-profile')?.innerText || '';
+      const docTitle = document.title;
+      return {
+        lang: document.documentElement.lang,
+        docTitle,
+        barCjk: cjk.test(bar),
+        titleCjk: cjk.test(brand + mech + cta + quick + profile + docTitle),
+        profileCjk: cjk.test(profile),
+        brandSample: brand.slice(0, 60),
+        mechName: document.querySelector('#title-mech-name')?.textContent || '',
+      };
+    })()`);
+    check(
+      'i18n EN title: html[lang]=en, zero CJK across title bar/brand/mech/CTA/nav/profile',
+      enTitleStats.lang === 'en' && !enTitleStats.barCjk && !enTitleStats.titleCjk && !enTitleStats.profileCjk && enTitleStats.mechName === 'Crimson Blade',
+      enTitleStats,
+    );
+    await s.shot('02b_title_en');
+
+    // EN Armory + HeatPact + RunMap zero-CJK checks
+    await s.realClick('[data-tb="armory"]');
+    await s.waitFor(`!!document.querySelector(${JSON.stringify(SCREEN('armory-modal'))})`, STEP_TIMEOUT, 'EN armory modal');
+    await sleep(250);
+    const enArmory = await s.eval(`(() => {
+      const m = document.querySelector(${JSON.stringify(SCREEN('armory-modal'))});
+      const txt = m ? (m.innerText || m.textContent || '') : '';
+      return { cjk: /[\\u4e00-\\u9fff]/.test(txt), hasTitle: txt.includes('Armory') };
+    })()`);
+    check('i18n EN armory: zero CJK in ArmoryModal', !enArmory.cjk && enArmory.hasTitle, enArmory);
+    await s.shot('03b_armory_en');
+    await s.realClick('[data-action="close-armory"]');
     await sleep(200);
+
+    await s.realClick('[data-tb="campaign"]');
+    await s.waitFor(`!!document.querySelector(${JSON.stringify(SCREEN('heat-pact-modal'))})`, STEP_TIMEOUT, 'EN heat pact');
+    await sleep(200);
+    const enHeat = await s.eval(`(() => {
+      const m = document.querySelector(${JSON.stringify(SCREEN('heat-pact-modal'))});
+      const txt = m ? (m.innerText || m.textContent || '') : '';
+      return { cjk: /[\\u4e00-\\u9fff]/.test(txt), len: txt.length };
+    })()`);
+    check('i18n EN heat pact: zero CJK', !enHeat.cjk && enHeat.len > 20, enHeat);
+    await s.realClick(`${SCREEN('heat-pact-modal')} [data-action="confirm-heat"]`);
+    await s.waitFor(`!!document.querySelector(${JSON.stringify(SCREEN('run-map-screen'))})`, STEP_TIMEOUT, 'EN run map');
+    await sleep(200);
+    const enMap = await s.eval(`(() => {
+      const m = document.querySelector(${JSON.stringify(SCREEN('run-map-screen'))});
+      const txt = m ? (m.innerText || m.textContent || '') : '';
+      return { cjk: /[\\u4e00-\\u9fff]/.test(txt), hasAct: /Act\\s+1/i.test(txt) };
+    })()`);
+    check('i18n EN run map: zero CJK', !enMap.cjk && enMap.hasAct, enMap);
+    await s.press('Escape', 'Escape', 27, 60);
+    await sleep(250);
+
+    // Switch to JA & back to ZH
+    await s.realClick('[data-tb="lang"]');
+    await sleep(250);
     const lJa = await label();
+    const htmlLangJa = await s.eval('document.documentElement.lang');
+    const jaMech = await s.eval(`document.querySelector('#title-mech-role')?.textContent || ''`);
     await s.realClick('[data-tb="lang"]');
-    await sleep(200);
+    await sleep(250);
     const lZh = await label();
-    check('i18n: title bar cycles 中文 → EN → 日本語 → 中文', lEn === 'Campaign' && lJa === '4幕キャンペーン' && lZh === '四幕战役' && htmlLangEn === 'en', { lEn, lJa, lZh, htmlLangEn });
+    const htmlLangZh = await s.eval('document.documentElement.lang');
+    check(
+      'i18n: title bar cycles 中文 → EN → 日本語 → 中文 with full DOM sync',
+      lEn === 'Campaign' && lJa === '4幕キャンペーン' && htmlLangJa === 'ja' && jaMech === '近接バースト' && lZh === '四幕战役' && htmlLangZh === 'zh-CN',
+      { lEn, lJa, htmlLangJa, jaMech, lZh, htmlLangZh },
+    );
 
     // ================================================================
     // 4) 军械库·档案弹窗（3 容错天赋 / 10 军械条目 / 7 涂装 / 图鉴）

@@ -4,6 +4,7 @@
  */
 import type { RuleCardDef } from '../../combat/rules/BuildRuleEngine';
 import { getLocale, t } from '../../i18n';
+import { locCardName, locCoreName, locRelic } from '../../i18n/contentLocales';
 import {
   describeRuleCard,
   findCatalogCard,
@@ -65,7 +66,7 @@ export function mountBuildInspectModal(opts: BuildInspectModalOptions): MountedS
       const coreBody = doc.createElement('div');
       coreBody.className = 'sa-build-item-body';
       const coreName = doc.createElement('strong');
-      coreName.textContent = opts.core.name;
+      coreName.textContent = locCoreName(opts.core.id, opts.core.name, loc);
       const coreDesc = doc.createElement('span');
       coreDesc.textContent = describeRuleCard(opts.core, 1, loc);
       coreBody.append(coreName, coreDesc);
@@ -93,7 +94,7 @@ export function mountBuildInspectModal(opts: BuildInspectModalOptions): MountedS
           const top = doc.createElement('div');
           top.className = 'sa-build-item-top';
           const name = doc.createElement('strong');
-          name.textContent = `${def?.name ?? owned.id} · Mk.${owned.tier}`;
+          name.textContent = `${locCardName(owned.id, def?.name ?? owned.id, loc)} · Mk.${owned.tier}`;
           const tag = doc.createElement('span');
           tag.className = 'sa-card-tag';
           tag.textContent = getArchetypeLabel(def?.archetype ?? 'core_archetype', loc);
@@ -124,10 +125,11 @@ export function mountBuildInspectModal(opts: BuildInspectModalOptions): MountedS
           item.appendChild(createRelicBadge(doc, rId, r?.rarity ?? 'common'));
           const body = doc.createElement('div');
           body.className = 'sa-build-item-body';
+          const rLoc = locRelic(rId, r?.name ?? rId, r?.desc ?? '', loc);
           const name = doc.createElement('strong');
-          name.textContent = r?.name ?? rId;
+          name.textContent = rLoc.name;
           const desc = doc.createElement('span');
-          desc.textContent = r?.desc ?? '';
+          desc.textContent = rLoc.desc;
           body.append(name, desc);
           item.appendChild(body);
           grid.appendChild(item);

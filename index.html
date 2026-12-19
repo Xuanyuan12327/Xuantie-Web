@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="dark" />
-  <title>玄铁 — 赛博神话机甲对决</title>
+  <title data-i18n="app.title">玄铁 — 赛博神话机甲对决</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b1020'/%3E%3Cpath d='M7 23 L16 7 L25 23 Z' fill='%23ff9a3c'/%3E%3C/svg%3E" />
   <style>
     /* ==========================================================================
@@ -431,19 +431,19 @@
         <div class="fighter-panel left" id="hud-p1">
           <div class="fp-head">
             <span class="fp-tag">P1</span>
-            <span class="fp-name" id="p1-name">赤刃</span>
+            <span class="fp-name" id="p1-name"></span>
             <span class="fp-hp-text" id="p1-hp-text">120 / 120</span>
           </div>
           <div class="fp-status">
-            <span class="fp-flag guard">防御中</span>
-            <span class="fp-flag parry">弹反</span>
-            <span class="fp-flag broken">破防</span>
-            <span class="fp-flag low">低血量</span>
+            <span class="fp-flag guard" data-i18n="hud.guard">防御中</span>
+            <span class="fp-flag parry" data-i18n="hud.parry">弹反</span>
+            <span class="fp-flag broken" data-i18n="hud.broken">破防</span>
+            <span class="fp-flag low" data-i18n="hud.lowHp">低血量</span>
           </div>
           <div class="bar hp"><div class="bar-ghost" id="p1-ghost"></div><div class="bar-fill" id="p1-hp"></div><div class="bar-ticks"></div></div>
           <div class="fp-meters">
             <div class="meter"><span class="meter-lab">EN</span><div class="bar en"><div class="bar-fill" id="p1-en"></div></div></div>
-            <div class="meter"><span class="meter-lab">PROP</span><div class="bar prop"><div class="bar-fill" id="p1-prop"></div></div><span class="ad-pips" id="p1-ad" aria-label="空中冲刺次数"></span></div>
+            <div class="meter"><span class="meter-lab">PROP</span><div class="bar prop"><div class="bar-fill" id="p1-prop"></div></div><span class="ad-pips" id="p1-ad" aria-label="空中冲刺次数" data-i18n-aria="hud.airDashAria"></span></div>
           </div>
           <div class="od-wrap" id="p1-od-wrap">
             <div class="bar od"><div class="bar-fill" id="p1-od"></div><div class="od-ticks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
@@ -454,31 +454,31 @@
         <!-- 中：计时器 + 回合点 + 战斗上下文 -->
         <div class="hud-center">
           <div class="timer-row">
-            <div class="rp-side p1" id="rp-p1" aria-label="我方回合点"></div>
+            <div class="rp-side p1" id="rp-p1" aria-label="我方回合点" data-i18n-aria="hud.p1RoundAria"></div>
             <div class="timer-col">
               <div class="timer-label" id="hud-timer-label">TIME</div>
               <div class="timer" id="hud-timer">99</div>
             </div>
-            <div class="rp-side p2" id="rp-p2" aria-label="对手回合点"></div>
+            <div class="rp-side p2" id="rp-p2" aria-label="对手回合点" data-i18n-aria="hud.p2RoundAria"></div>
           </div>
           <div class="combat-flags">
-            <div class="combo-tag hidden" id="air-combo">空中连击 <b id="air-combo-n">2</b></div>
-            <div class="lock-tag hidden" id="lock-tag"><span data-ico="lock"></span>目标锁定</div>
+            <div class="combo-tag hidden" id="air-combo"><span data-i18n="hud.airCombo">空中连击</span> <b id="air-combo-n">2</b></div>
+            <div class="lock-tag hidden" id="lock-tag"><span data-ico="lock"></span><span data-i18n="input.lockTarget">目标锁定</span></div>
           </div>
         </div>
 
         <!-- 右：对手 -->
         <div class="fighter-panel right" id="hud-p2">
           <div class="fp-head">
-            <span class="fp-tag" id="p2-tag">对手</span>
-            <span class="fp-name" id="p2-name">雷炮</span>
+            <span class="fp-tag" id="p2-tag" data-i18n="hud.opponent">对手</span>
+            <span class="fp-name" id="p2-name"></span>
             <span class="fp-hp-text" id="p2-hp-text">120 / 120</span>
           </div>
           <div class="fp-status">
-            <span class="fp-flag guard">防御中</span>
-            <span class="fp-flag parry">弹反</span>
-            <span class="fp-flag broken">破防</span>
-            <span class="fp-flag low">低血量</span>
+            <span class="fp-flag guard" data-i18n="hud.guard">防御中</span>
+            <span class="fp-flag parry" data-i18n="hud.parry">弹反</span>
+            <span class="fp-flag broken" data-i18n="hud.broken">破防</span>
+            <span class="fp-flag low" data-i18n="hud.lowHp">低血量</span>
           </div>
           <div class="bar hp"><div class="bar-ghost" id="p2-ghost"></div><div class="bar-fill" id="p2-hp"></div><div class="bar-ticks"></div></div>
           <div class="fp-meters">
@@ -495,11 +495,11 @@
         <div class="hud-sub">
           <div class="map-tag" id="hud-map" aria-live="polite"></div>
           <div id="field-hud" class="hidden">
-            <div class="hud-chip accent hidden" id="obj-chip"><span class="hc-label">核心</span><span class="hc-text" id="obj-text">—</span><div class="chip-bar"><i id="obj-fill"></i></div></div>
-            <div class="hud-chip hidden" id="ctrl-chip"><span class="hc-label">控制台</span><span class="hc-text" id="ctrl-text">—</span><div class="chip-bar"><i id="ctrl-fill"></i></div></div>
-            <div class="hud-chip danger hidden" id="sudden-chip"><span class="hc-label">缩圈</span><span class="hc-text" id="sudden-text">—</span></div>
-            <div class="hud-chip hidden" id="pve-chip"><span class="hc-label">试炼</span><span class="hc-text" id="pve-text">—</span></div>
-            <div class="hud-chip subtle hidden" id="rule-chip"><span class="hc-label">规则</span><span class="hc-text" id="rule-text">—</span></div>
+            <div class="hud-chip accent hidden" id="obj-chip"><span class="hc-label" data-i18n="hud.chipCore">核心</span><span class="hc-text" id="obj-text">—</span><div class="chip-bar"><i id="obj-fill"></i></div></div>
+            <div class="hud-chip hidden" id="ctrl-chip"><span class="hc-label" data-i18n="hud.chipCtrl">控制台</span><span class="hc-text" id="ctrl-text">—</span><div class="chip-bar"><i id="ctrl-fill"></i></div></div>
+            <div class="hud-chip danger hidden" id="sudden-chip"><span class="hc-label" data-i18n="hud.chipSudden">缩圈</span><span class="hc-text" id="sudden-text">—</span></div>
+            <div class="hud-chip hidden" id="pve-chip"><span class="hc-label" data-i18n="hud.chipPve">试炼</span><span class="hc-text" id="pve-text">—</span></div>
+            <div class="hud-chip subtle hidden" id="rule-chip"><span class="hc-label" data-i18n="hud.chipRule">规则</span><span class="hc-text" id="rule-text">—</span></div>
           </div>
         </div>
       </div>
@@ -511,7 +511,7 @@
       <div id="guide-banner" class="hidden">
         <div class="gb-step" id="gb-step">1 / 7</div>
         <div class="gb-text" id="gb-text"></div>
-        <button class="ghost-btn small" id="guide-skip">跳过引导</button>
+        <button class="ghost-btn small" id="guide-skip" data-i18n="hud.skipGuide">跳过引导</button>
       </div>
       <div id="hit-dirs"></div>
       <div id="announcer"></div>
@@ -530,78 +530,78 @@
       <!-- 训练调试层：仅 body.training-mode 下可见 -->
       <div id="train-debug">
         <div id="vert-status">
-          <div class="vs-row"><span class="vs-k">高度</span><span class="vs-v" id="p1-alt">0.0m</span></div>
-          <div class="vs-row"><span class="vs-k">推进</span><span class="vs-v" id="p1-prop-v">100%</span></div>
-          <div class="vs-row"><span class="vs-k">空冲</span><span class="vs-v" id="p1-adn">1 / 1</span></div>
+          <div class="vs-row"><span class="vs-k" data-i18n="hud.alt">高度</span><span class="vs-v" id="p1-alt">0.0m</span></div>
+          <div class="vs-row"><span class="vs-k" data-i18n="hud.prop">推进</span><span class="vs-v" id="p1-prop-v">100%</span></div>
+          <div class="vs-row"><span class="vs-k" data-i18n="hud.airDash">空冲</span><span class="vs-v" id="p1-adn">1 / 1</span></div>
         </div>
       </div>
     </div>
 
     <!-- ================= TRAINING LAB PANEL ================= -->
     <aside id="train-panel" class="hidden">
-      <div class="tp-head"><span class="tp-title">训练实验室</span><span class="tp-tag" id="train-mode-tag">自由训练</span></div>
-      <div class="tp-tabs" id="tp-tabs" role="tablist" aria-label="训练分类">
-        <button class="tp-tab active" data-ttab="dummy" role="tab">木桩</button>
-        <button class="tp-tab" data-ttab="assist" role="tab">战斗辅助</button>
-        <button class="tp-tab" data-ttab="trial" role="tab">连段</button>
-        <button class="tp-tab" data-ttab="frame" role="tab">帧数据</button>
-        <button class="tp-tab" data-ttab="record" role="tab">录制</button>
+      <div class="tp-head"><span class="tp-title" data-i18n="train.title">训练实验室</span><span class="tp-tag" id="train-mode-tag" data-i18n="train.free">自由训练</span></div>
+      <div class="tp-tabs" id="tp-tabs" role="tablist" aria-label="训练分类" data-i18n-aria="train.tabsAria">
+        <button class="tp-tab active" data-ttab="dummy" role="tab" data-i18n="train.tabDummy">木桩</button>
+        <button class="tp-tab" data-ttab="assist" role="tab" data-i18n="train.tabAssist">战斗辅助</button>
+        <button class="tp-tab" data-ttab="trial" role="tab" data-i18n="train.tabTrial">连段</button>
+        <button class="tp-tab" data-ttab="frame" role="tab" data-i18n="train.tabFrame">帧数据</button>
+        <button class="tp-tab" data-ttab="record" role="tab" data-i18n="train.tabRecord">录制</button>
       </div>
       <div class="tp-pane" data-tpane="dummy">
-        <div class="tp-sec">假人行为</div>
+        <div class="tp-sec" data-i18n="train.dummySec">假人行为</div>
         <div class="tp-dummies" id="train-dummy"></div>
       </div>
       <div class="tp-pane hidden" data-tpane="assist">
-        <div class="tp-sec">练习开关</div>
-        <div class="tp-row"><span class="tp-k">假人无限生命</span><div class="seg" id="train-inf-hp"><button data-v="1">开</button><button data-v="0">关</button></div></div>
-        <div class="tp-row"><span class="tp-k">我方无限资源</span><div class="seg" id="train-inf-en"><button data-v="1">开</button><button data-v="0">关</button></div></div>
-        <div class="tp-row"><span class="tp-k">判定盒显示</span><div class="seg" id="train-hitbox"><button data-v="1">开</button><button data-v="0">关</button></div></div>
-        <div class="tp-row"><span class="tp-k">时间流速</span><div class="seg" id="train-speed"><button data-v="0.25">0.25×</button><button data-v="0.5">0.5×</button><button data-v="1">1×</button><button data-v="2">2×</button></div></div>
+        <div class="tp-sec" data-i18n="train.assistSec">练习开关</div>
+        <div class="tp-row"><span class="tp-k" data-i18n="train.infHp">假人无限生命</span><div class="seg" id="train-inf-hp"><button data-v="1" data-i18n="common.on">开</button><button data-v="0" data-i18n="common.off">关</button></div></div>
+        <div class="tp-row"><span class="tp-k" data-i18n="train.infEn">我方无限资源</span><div class="seg" id="train-inf-en"><button data-v="1" data-i18n="common.on">开</button><button data-v="0" data-i18n="common.off">关</button></div></div>
+        <div class="tp-row"><span class="tp-k" data-i18n="train.hitbox">判定盒显示</span><div class="seg" id="train-hitbox"><button data-v="1" data-i18n="common.on">开</button><button data-v="0" data-i18n="common.off">关</button></div></div>
+        <div class="tp-row"><span class="tp-k" data-i18n="train.speed">时间流速</span><div class="seg" id="train-speed"><button data-v="0.25">0.25×</button><button data-v="0.5">0.5×</button><button data-v="1">1×</button><button data-v="2">2×</button></div></div>
       </div>
       <div class="tp-pane hidden" data-tpane="trial">
-        <div class="tp-sec">连招试炼</div>
+        <div class="tp-sec" data-i18n="train.trialSec">连招试炼</div>
         <div class="tp-trials" id="train-trials"></div>
       </div>
       <div class="tp-pane hidden" data-tpane="frame">
-        <div class="tp-sec">实时数据</div>
+        <div class="tp-sec" data-i18n="train.statsSec">实时数据</div>
         <div class="tp-stats" id="train-stats"></div>
-        <div class="tp-sec">最近输入 <em>INPUT LOG</em></div>
-        <div class="tp-history" id="train-history" aria-live="off"><div class="tp-hist-empty">暂无缓冲记录 · 在硬直或后摇中提前按键试试</div></div>
-        <div class="tp-sec">帧控制</div>
+        <div class="tp-sec"><span data-i18n="train.recentInput">最近输入</span> <em>INPUT LOG</em></div>
+        <div class="tp-history" id="train-history" aria-live="off"><div class="tp-hist-empty" data-i18n="train.histEmpty">暂无缓冲记录 · 在硬直或后摇中提前按键试试</div></div>
+        <div class="tp-sec" data-i18n="train.frameCtrl">帧控制</div>
         <div class="tp-btns">
-          <button class="ghost-btn small" id="train-pause">暂停</button>
-          <button class="ghost-btn small" id="train-step">单帧 +1</button>
-          <button class="ghost-btn small" id="train-reset">重置</button>
-          <button class="ghost-btn small" id="train-save">保存状态</button>
-          <button class="ghost-btn small" id="train-load">读取状态</button>
+          <button class="ghost-btn small" id="train-pause" data-i18n="train.pause">暂停</button>
+          <button class="ghost-btn small" id="train-step" data-i18n="train.step">单帧 +1</button>
+          <button class="ghost-btn small" id="train-reset" data-i18n="common.reset">重置</button>
+          <button class="ghost-btn small" id="train-save" data-i18n="train.save">保存状态</button>
+          <button class="ghost-btn small" id="train-load" data-i18n="train.load">读取状态</button>
         </div>
       </div>
       <div class="tp-pane hidden" data-tpane="record">
-        <div class="tp-sec">输入录制</div>
-        <div class="tp-btns"><button class="ghost-btn small" id="train-record">录制输入</button></div>
-        <div class="tp-note">录制后假人会循环复现你刚才的操作；再次点击停止并清除录制。</div>
+        <div class="tp-sec" data-i18n="train.recSec">输入录制</div>
+        <div class="tp-btns"><button class="ghost-btn small" id="train-record" data-i18n="train.recBtn">录制输入</button></div>
+        <div class="tp-note" data-i18n="train.recNote">录制后假人会循环复现你刚才的操作；再次点击停止并清除录制。</div>
       </div>
-      <div class="tp-foot"><button class="ghost-btn small" id="train-exit">退出训练 (ESC)</button></div>
+      <div class="tp-foot"><button class="ghost-btn small" id="train-exit" data-i18n="train.exit">退出训练 (ESC)</button></div>
     </aside>
 
     <!-- ================= REPLAY BAR / SIGNAL WHEEL ================= -->
     <div id="replay-bar" class="hidden">
-      <button class="ghost-btn small" id="rb-play">暂停</button>
-      <button class="ghost-btn small" id="rb-restart">重播</button>
+      <button class="ghost-btn small" id="rb-play" data-i18n="replayBar.pause">暂停</button>
+      <button class="ghost-btn small" id="rb-restart" data-i18n="replayBar.restart">重播</button>
       <div class="seg rb-speed" id="rb-speed">
         <button data-s="0.5">0.5×</button><button data-s="1" class="on">1×</button><button data-s="2">2×</button>
       </div>
-      <span class="rb-info" id="rb-info">回放</span>
-      <button class="ghost-btn small" id="rb-clean">净画面</button>
-      <button class="ghost-btn small" id="rb-shot">截图</button>
-      <button class="ghost-btn small" id="rb-exit">退出回放</button>
+      <span class="rb-info" id="rb-info" data-i18n="replayBar.label">回放</span>
+      <button class="ghost-btn small" id="rb-clean" data-i18n="replayBar.clean">净画面</button>
+      <button class="ghost-btn small" id="rb-shot" data-i18n="replayBar.shot">截图</button>
+      <button class="ghost-btn small" id="rb-exit" data-i18n="replayBar.exit">退出回放</button>
     </div>
 
     <div id="signal-wheel" class="hidden">
       <div class="sw-box">
-        <div class="sw-title">发送战术信号 <em>SIGNAL</em></div>
+        <div class="sw-title"><span data-i18n="signal.title">发送战术信号</span> <em>SIGNAL</em></div>
         <div class="sw-grid" id="sw-grid"></div>
-        <button class="ghost-btn small" id="sw-close">关闭 (ESC)</button>
+        <button class="ghost-btn small" id="sw-close" data-i18n="signal.close">关闭 (ESC)</button>
       </div>
     </div>
 
@@ -611,96 +611,96 @@
         <header class="title-topbar">
           <div class="tb-brand">
             <span class="tb-mark" data-ico="core" aria-hidden="true"></span>
-            <span class="tb-name">玄铁<em>天枢重工</em></span>
+            <span class="tb-name"><span data-i18n="title.brand">玄铁</span><em data-i18n="title.subBrand">天枢重工</em></span>
           </div>
-          <div class="tb-season hidden" aria-label="当前模式" aria-hidden="true">
+          <div class="tb-season hidden" aria-label="当前模式" data-i18n-aria="title.modeAria" aria-hidden="true">
             <span class="tb-season-code">BUY-TO-PLAY</span>
-            <span class="tb-season-name">四幕动作肉鸽</span>
+            <span class="tb-season-name" data-i18n="title.seasonName">四幕动作肉鸽</span>
           </div>
           <div class="title-profile" id="title-profile"></div>
           <div class="tb-tools">
-            <button type="button" class="tb-icon" data-action="settings" aria-label="设置" title="设置" data-ico="settings"></button>
-            <button type="button" class="tb-icon" data-action="help" aria-label="操作说明" title="操作说明" data-ico="help"></button>
+            <button type="button" class="tb-icon" data-action="settings" aria-label="设置" title="设置" data-i18n-aria="title.settingsAria" data-i18n-title="title.settingsAria" data-ico="settings"></button>
+            <button type="button" class="tb-icon" data-action="help" aria-label="操作说明" title="操作说明" data-i18n-aria="title.helpAria" data-i18n-title="title.helpAria" data-ico="help"></button>
           </div>
         </header>
 
         <div class="title-main">
           <div class="title-left">
             <div class="title-brand">
-              <div class="title-kicker">天枢机库 · 壹号演武场</div>
-              <h1 class="title-logo">玄铁</h1>
-              <p class="title-sub">御太虚重甲<i>·</i>斩星穹之巅</p>
+              <div class="title-kicker" data-i18n="title.kicker">天枢机库 · 壹号演武场</div>
+              <h1 class="title-logo" data-i18n="title.brand">玄铁</h1>
+              <p class="title-sub"><span data-i18n="title.sublineLeft">御太虚重甲</span><i>·</i><span data-i18n="title.sublineRight">斩星穹之巅</span></p>
             </div>
 
-            <section class="title-mech" id="title-mech" data-mech="blade" aria-label="当前机甲">
+            <section class="title-mech" id="title-mech" data-mech="blade" aria-label="当前机甲" data-i18n-aria="title.curMechAria">
               <div class="tmech-head">
-                <span class="tmech-role" id="title-mech-role">近战爆发</span>
+                <span class="tmech-role" id="title-mech-role"></span>
                 <span class="tmech-idx"><b id="title-mech-idx">01</b> / <span id="title-mech-total">07</span></span>
               </div>
               <div class="tmech-name-row" aria-live="polite">
-                <h2 class="tmech-name" id="title-mech-name">赤刃</h2>
+                <h2 class="tmech-name" id="title-mech-name"></h2>
                 <span class="tmech-en" id="title-mech-en">BLADE</span>
               </div>
-              <p class="tmech-desc" id="title-mech-desc">高机动近战机体，三连斩叠加压制力，擅长贴身缠斗与瞬间切入。</p>
-              <div class="roster-rail" id="title-roster" role="group" aria-label="切换机甲"></div>
+              <p class="tmech-desc" id="title-mech-desc"></p>
+              <div class="roster-rail" id="title-roster" role="group" aria-label="切换机甲" data-i18n-aria="title.switchMechAria"></div>
             </section>
 
             <div class="title-cta">
               <button type="button" class="t-act t-primary" data-action="single">
                 <span class="t-act-ico" data-ico="single" aria-hidden="true"></span>
                 <span class="t-act-text">
-                  <span class="t-act-label">快速出战</span>
-                  <span class="t-act-sub">单人演武 · 御机试锋</span>
+                  <span class="t-act-label" data-i18n="title.quickTitle">快速出战</span>
+                  <span class="t-act-sub" data-i18n="title.quickSub">单人演武 · 御机试锋</span>
                 </span>
               </button>
               <div class="title-cta-row">
                 <button type="button" class="t-act t-secondary" data-action="online">
                   <span class="t-act-ico" data-ico="online" aria-hidden="true"></span>
-                  <span class="t-act-label">联机对战</span>
+                  <span class="t-act-label" data-i18n="title.online">联机对战</span>
                 </button>
                 <button type="button" class="t-act t-secondary" data-action="training">
                   <span class="t-act-ico" data-ico="training" aria-hidden="true"></span>
-                  <span class="t-act-label">训练实验室</span>
+                  <span class="t-act-label" data-i18n="title.training">训练实验室</span>
                 </button>
               </div>
             </div>
 
-            <nav class="title-quick" aria-label="更多入口">
+            <nav class="title-quick" aria-label="更多入口" data-i18n-aria="title.quickNavAria">
               <button type="button" class="t-quick" data-action="pve">
                 <span class="tq-ico" data-ico="pve" aria-hidden="true"></span>
-                <span class="tq-label">破阵试炼</span>
+                <span class="tq-label" data-i18n="title.pve">破阵试炼</span>
               </button>
               <button type="button" class="t-quick" data-action="records">
                 <span class="tq-ico" data-ico="records" aria-hidden="true"></span>
-                <span class="tq-label">战绩档案</span>
+                <span class="tq-label" data-i18n="title.records">战绩档案</span>
               </button>
               <button type="button" class="t-quick hidden" data-action="career" aria-hidden="true">
                 <span class="tq-ico" data-ico="career" aria-hidden="true"></span>
-                <span class="tq-label">任务赛季</span>
+                <span class="tq-label" data-i18n="title.career">任务赛季</span>
               </button>
               <button type="button" class="t-quick" data-action="editor">
                 <span class="tq-ico" data-ico="editor" aria-hidden="true"></span>
-                <span class="tq-label">自定义工坊</span>
+                <span class="tq-label" data-i18n="title.editor">自定义工坊</span>
               </button>
             </nav>
           </div>
           <div class="title-stage" aria-hidden="true"></div>
         </div>
       </div>
-      <div class="title-onboard hidden" id="title-onboard" role="dialog" aria-modal="true" aria-label="新兵引导">
+      <div class="title-onboard hidden" id="title-onboard" role="dialog" aria-modal="true" aria-label="新兵引导" data-i18n-aria="onboard.aria">
         <div class="to-card">
-          <button class="icon-btn to-close" id="onboard-close" aria-label="关闭引导" data-ico="close"></button>
-          <div class="to-kicker">新手指南 · 演武初阵</div>
-          <div class="to-title">首次登临玄铁演武场？</div>
-          <div class="to-desc">用一局新兵人机快速熟悉移动、冲刺、弹反与终结技。全程有步骤提示，可随时跳过。</div>
+          <button class="icon-btn to-close" id="onboard-close" aria-label="关闭引导" data-i18n-aria="onboard.closeAria" data-ico="close"></button>
+          <div class="to-kicker" data-i18n="onboard.kicker">新手指南 · 演武初阵</div>
+          <div class="to-title" data-i18n="onboard.title">首次登临玄铁演武场？</div>
+          <div class="to-desc" data-i18n="onboard.desc">用一局新兵人机快速熟悉移动、冲刺、弹反与终结技。全程有步骤提示，可随时跳过。</div>
           <ul class="to-points">
-            <li>WASD 移动 · 空格跳跃 · Shift 冲刺 · 鼠标左键攻击</li>
-            <li>右键举盾、短按弹反；X 超载爆发；Q / E / R 技能</li>
-            <li>引导结束后可在「设置 → 操作键位」中自由改键</li>
+            <li data-i18n="onboard.p1">WASD 移动 · 空格跳跃 · Shift 冲刺 · 鼠标左键攻击</li>
+            <li data-i18n="onboard.p2">右键举盾、短按弹反；X 超载爆发；Q / E / R 技能</li>
+            <li data-i18n="onboard.p3">引导结束后可在「设置 → 操作键位」中自由改键</li>
           </ul>
           <div class="to-btns">
-            <button class="primary-btn" id="onboard-start">开始引导</button>
-            <button class="ghost-btn" id="onboard-skip">跳过，直接开打</button>
+            <button class="primary-btn" id="onboard-start" data-i18n="onboard.start">开始引导</button>
+            <button class="ghost-btn" id="onboard-skip" data-i18n="onboard.skip">跳过，直接开打</button>
           </div>
         </div>
       </div>
@@ -711,10 +711,10 @@
       <div class="panel-head">
         <div class="head-top">
           <div class="head-step" id="select-step">STEP 01 / 03</div>
-          <span class="head-format" id="select-format">BO3 · 三局两胜</span>
+          <span class="head-format" id="select-format" data-i18n="select.formatBo3">BO3 · 三局两胜</span>
         </div>
-        <h2 id="select-title">选择我方机甲</h2>
-        <div class="head-sub" id="select-sub">赤刃 / 雷炮 / 铁壁 / 疾影</div>
+        <h2 id="select-title" data-i18n="select.title">选择我方机甲</h2>
+        <div class="head-sub" id="select-sub" data-i18n="select.sub">赤刃 / 雷炮 / 铁壁 / 疾影</div>
       </div>
       <div class="select-body" id="select-body">
         <div class="mech-cards" id="mech-cards"></div>
@@ -722,9 +722,9 @@
         <aside class="mech-detail" id="mech-detail"></aside>
       </div>
       <div class="panel-foot">
-        <button class="ghost-btn" id="select-back">返回</button>
-        <div class="select-hint">A / D 切换 · ENTER 确认 · ESC 返回</div>
-        <button class="primary-btn" id="select-confirm">确认</button>
+        <button class="ghost-btn" id="select-back" data-i18n="common.back">返回</button>
+        <div class="select-hint" data-i18n="select.hint">A / D 切换 · ENTER 确认 · ESC 返回</div>
+        <button class="primary-btn" id="select-confirm" data-i18n="common.confirm">确认</button>
       </div>
     </section>
 
@@ -733,38 +733,38 @@
       <div class="panel-head">
         <div class="head-top">
           <div class="head-step" id="map-step">STEP 03 / 03</div>
-          <span class="head-format" id="map-format">BO3 · 三局两胜</span>
+          <span class="head-format" id="map-format" data-i18n="select.formatBo3">BO3 · 三局两胜</span>
         </div>
-        <h2>选择战场</h2>
-        <div class="head-sub" id="map-sub">熔岩炼场 · 深海舱室 · 赛博中枢 · 武道场</div>
+        <h2 data-i18n="map.title">选择战场</h2>
+        <div class="head-sub" id="map-sub" data-i18n="map.sub">熔岩炼场 · 深海舱室 · 赛博中枢 · 武道场</div>
       </div>
       <div class="map-cards" id="map-cards"></div>
       <div class="panel-foot">
-        <button class="ghost-btn" id="map-back">返回</button>
-        <div class="select-hint">A / D 切换 · ENTER 开战 · ESC 返回</div>
-        <button class="primary-btn" id="map-confirm">开始战斗</button>
+        <button class="ghost-btn" id="map-back" data-i18n="common.back">返回</button>
+        <div class="select-hint" data-i18n="map.hint">A / D 切换 · ENTER 开战 · ESC 返回</div>
+        <button class="primary-btn" id="map-confirm" data-i18n="map.start">开始战斗</button>
       </div>
     </section>
 
     <!-- ================= RECORDS / REPLAYS ================= -->
     <section id="screen-records" class="screen">
       <div class="panel-head">
-        <div class="head-top"><div class="head-step">ARCHIVE</div><span class="head-format" id="records-format">本机战绩 · 回放</span></div>
-        <h2>战绩与回放</h2>
-        <div class="head-sub">全部记录仅保存在本机浏览器</div>
+        <div class="head-top"><div class="head-step">ARCHIVE</div><span class="head-format" id="records-format" data-i18n="records.format">本机战绩 · 回放</span></div>
+        <h2 data-i18n="records.title">战绩与回放</h2>
+        <div class="head-sub" data-i18n="records.sub">全部记录仅保存在本机浏览器</div>
       </div>
-      <div class="rec-tabs" role="tablist" aria-label="战绩分类">
-        <button class="rec-tab active" data-rtab="history" role="tab">对局历史</button>
-        <button class="rec-tab" data-rtab="stats" role="tab">数据面板</button>
-        <button class="rec-tab" data-rtab="replays" role="tab">回放</button>
+      <div class="rec-tabs" role="tablist" aria-label="战绩分类" data-i18n-aria="records.tabsAria">
+        <button class="rec-tab active" data-rtab="history" role="tab" data-i18n="records.tabHistory">对局历史</button>
+        <button class="rec-tab" data-rtab="stats" role="tab" data-i18n="records.tabStats">数据面板</button>
+        <button class="rec-tab" data-rtab="replays" role="tab" data-i18n="records.tabReplays">回放</button>
       </div>
       <div class="rec-body" id="rec-history">
         <div class="rec-trend" id="rec-trend"></div>
         <div class="rec-list" id="history-list"></div>
         <div class="rec-actions">
-          <button class="ghost-btn small" id="history-export">导出历史</button>
-          <button class="ghost-btn small" id="history-import">导入历史</button>
-          <button class="ghost-btn small danger" id="history-clear">清空历史</button>
+          <button class="ghost-btn small" id="history-export" data-i18n="records.export">导出历史</button>
+          <button class="ghost-btn small" id="history-import" data-i18n="records.import">导入历史</button>
+          <button class="ghost-btn small danger" id="history-clear" data-i18n="records.clear">清空历史</button>
           <input type="file" id="history-file" accept="application/json,.json" class="hidden" />
           <span class="rec-note" id="history-note"></span>
         </div>
@@ -772,15 +772,15 @@
       <div class="rec-body hidden" id="rec-stats">
         <div class="an-grid" id="analytics-grid"></div>
         <div class="analytics-list" id="analytics-list"></div>
-        <div class="rec-actions"><button class="ghost-btn small danger" id="analytics-reset">重置统计数据</button></div>
+        <div class="rec-actions"><button class="ghost-btn small danger" id="analytics-reset" data-i18n="records.resetStats">重置统计数据</button></div>
       </div>
       <div class="rec-body hidden" id="rec-replays">
         <div class="rec-list" id="replay-list"></div>
-        <div class="rec-note">回放最多保留 8 份；保存于本机浏览器，不包含联机数据包。</div>
+        <div class="rec-note" data-i18n="records.replayNote">回放最多保留 8 份；保存于本机浏览器，不包含联机数据包。</div>
       </div>
       <div class="panel-foot">
-        <button class="ghost-btn" id="records-back">返回</button>
-        <div class="select-hint">ESC 返回</div>
+        <button class="ghost-btn" id="records-back" data-i18n="common.back">返回</button>
+        <div class="select-hint" data-i18n="records.escHint">ESC 返回</div>
         <span></span>
       </div>
     </section>
@@ -788,51 +788,51 @@
     <!-- ================= CAREER / TASKS / SEASON ================= -->
     <section id="screen-career" class="screen">
       <div class="panel-head">
-        <div class="head-top"><div class="head-step">CAREER</div><span class="head-format" id="career-season-name">第一赛季 · 熔火觉醒</span></div>
-        <h2>档案 · 任务 · 赛季</h2>
-        <div class="head-sub" id="career-sub">角斗士档案、每日任务与赛季奖励</div>
+        <div class="head-top"><div class="head-step">CAREER</div><span class="head-format" id="career-season-name" data-i18n="career.season">第一赛季 · 熔火觉醒</span></div>
+        <h2 data-i18n="career.title">档案 · 任务 · 赛季</h2>
+        <div class="head-sub" id="career-sub" data-i18n="career.sub">角斗士档案、每日任务与赛季奖励</div>
       </div>
-      <div class="rec-tabs" role="tablist" aria-label="档案分类">
-        <button class="rec-tab active" data-ctab="overview" role="tab">档案总览</button>
-        <button class="rec-tab" data-ctab="tasks" role="tab">任务</button>
-        <button class="rec-tab" data-ctab="season" role="tab">赛季通行证</button>
-        <button class="rec-tab" data-ctab="cosmetics" role="tab">外观收藏</button>
+      <div class="rec-tabs" role="tablist" aria-label="档案分类" data-i18n-aria="career.tabsAria">
+        <button class="rec-tab active" data-ctab="overview" role="tab" data-i18n="career.tabOverview">档案总览</button>
+        <button class="rec-tab" data-ctab="tasks" role="tab" data-i18n="career.tabTasks">任务</button>
+        <button class="rec-tab" data-ctab="season" role="tab" data-i18n="career.tabSeason">赛季通行证</button>
+        <button class="rec-tab" data-ctab="cosmetics" role="tab" data-i18n="career.tabCosmetics">外观收藏</button>
       </div>
       <div class="career-panes">
         <div class="career-pane" data-cpane="overview">
           <div class="career-col">
-            <div class="career-sec-title">角斗士档案</div>
+            <div class="career-sec-title" data-i18n="career.pilotDoc">角斗士档案</div>
             <div class="career-id" id="career-id"></div>
-            <div class="career-sec-title">机甲熟练度</div>
+            <div class="career-sec-title" data-i18n="career.mastery">机甲熟练度</div>
             <div class="career-mechs" id="career-mechs"></div>
-            <div class="career-sec-title">训练试炼</div>
+            <div class="career-sec-title" data-i18n="career.trials">训练试炼</div>
             <div class="career-trials" id="career-trials"></div>
           </div>
         </div>
         <div class="career-pane hidden" data-cpane="tasks">
           <div class="career-col">
-            <div class="career-sec-title">每日 / 每周任务</div>
+            <div class="career-sec-title" data-i18n="career.dailyWeekly">每日 / 每周任务</div>
             <div class="career-tasks" id="career-tasks"></div>
           </div>
         </div>
         <div class="career-pane hidden" data-cpane="season">
           <div class="career-col">
-            <div class="career-sec-title">赛季通行证 <span class="season-btns"><button class="ghost-btn tiny" id="career-premium">解锁高级轨道</button></span></div>
+            <div class="career-sec-title"><span data-i18n="career.tabSeason">赛季通行证</span> <span class="season-btns"><button class="ghost-btn tiny" id="career-premium" data-i18n="career.unlockPremium">解锁高级轨道</button></span></div>
             <div class="season-head" id="season-head"></div>
             <div class="season-track" id="season-track"></div>
           </div>
         </div>
         <div class="career-pane hidden" data-cpane="cosmetics">
           <div class="career-col">
-            <div class="career-sec-title">外观收藏</div>
+            <div class="career-sec-title" data-i18n="career.tabCosmetics">外观收藏</div>
             <div class="career-cos" id="career-cos"></div>
           </div>
         </div>
       </div>
       <div class="panel-foot">
-        <button class="ghost-btn" id="career-back">返回</button>
-        <div class="select-hint">修改名称 / 装备外观 / 领取任务与赛季奖励 · ESC 返回</div>
-        <div class="career-actions"><button class="ghost-btn small" id="career-rename">修改名称</button><button class="ghost-btn small danger" id="career-reset">重置档案</button></div>
+        <button class="ghost-btn" id="career-back" data-i18n="common.back">返回</button>
+        <div class="select-hint" data-i18n="career.hint">修改名称 / 装备外观 / 领取任务与赛季奖励 · ESC 返回</div>
+        <div class="career-actions"><button class="ghost-btn small" id="career-rename" data-i18n="career.rename">修改名称</button><button class="ghost-btn small danger" id="career-reset" data-i18n="career.reset">重置档案</button></div>
       </div>
     </section>
 
@@ -840,48 +840,48 @@
     <section id="screen-editor" class="screen">
       <div class="panel-head">
         <div class="head-top"><div class="head-step">WORKSHOP</div><span class="head-format" id="ed-count">0 / 20</span></div>
-        <h2>自定义工坊</h2>
-        <div class="head-sub">基于内置战场创建规则变体：倍率、生命、赛制与种子；支持分享码交换与校验</div>
+        <h2 data-i18n="editor.title">自定义工坊</h2>
+        <div class="head-sub" data-i18n="editor.sub">基于内置战场创建规则变体：倍率、生命、赛制与种子；支持分享码交换与校验</div>
       </div>
-      <div class="rec-tabs" role="tablist" aria-label="工坊分类">
-        <button class="rec-tab active" data-etab="basic" role="tab">规则参数</button>
-        <button class="rec-tab" data-etab="publish" role="tab">校验与分享</button>
+      <div class="rec-tabs" role="tablist" aria-label="工坊分类" data-i18n-aria="editor.tabsAria">
+        <button class="rec-tab active" data-etab="basic" role="tab" data-i18n="editor.tabBasic">规则参数</button>
+        <button class="rec-tab" data-etab="publish" role="tab" data-i18n="editor.tabPublish">校验与分享</button>
       </div>
       <div class="editor-wrap">
         <div class="editor-col">
           <div class="ed-pane" data-epane="basic">
-            <div class="ed-row"><label>规则名称</label><input type="text" id="ed-name" maxlength="16" placeholder="最多 16 字" /></div>
-            <div class="ed-row"><label>简介</label><input type="text" id="ed-desc" maxlength="60" placeholder="可留空，最多 60 字" /></div>
-            <div class="ed-row"><label>基础战场</label><div class="seg" id="ed-base">
-              <button data-base="lava">熔岩炼场</button><button data-base="deepsea">深海舱室</button><button data-base="cyber">赛博中枢</button><button data-base="dojo">武道场</button>
+            <div class="ed-row"><label data-i18n="editor.ruleName">规则名称</label><input type="text" id="ed-name" maxlength="16" placeholder="最多 16 字" data-i18n-placeholder="editor.ruleNamePh" /></div>
+            <div class="ed-row"><label data-i18n="editor.ruleDesc">简介</label><input type="text" id="ed-desc" maxlength="60" placeholder="可留空，最多 60 字" data-i18n-placeholder="editor.ruleDescPh" /></div>
+            <div class="ed-row"><label data-i18n="editor.baseMap">基础战场</label><div class="seg" id="ed-base">
+              <button data-base="lava" data-i18n="maps.lava">熔岩炼场</button><button data-base="deepsea" data-i18n="maps.deepsea">深海舱室</button><button data-base="cyber" data-i18n="maps.cyber">赛博中枢</button><button data-base="dojo" data-i18n="maps.dojo">武道场</button>
             </div></div>
-            <div class="ed-row"><label>生命倍率</label><input type="range" id="ed-hp" min="50" max="300" step="5" /><span id="ed-hp-v">×1.00</span></div>
-            <div class="ed-row"><label>伤害倍率</label><input type="range" id="ed-dmg" min="50" max="200" step="5" /><span id="ed-dmg-v">×1.00</span></div>
-            <div class="ed-row"><label>冷却倍率</label><input type="range" id="ed-cd" min="50" max="170" step="5" /><span id="ed-cd-v">×1.00</span></div>
-            <div class="ed-row"><label>回能倍率</label><input type="range" id="ed-energy" min="50" max="200" step="5" /><span id="ed-energy-v">×1.00</span></div>
-            <div class="ed-row"><label>周期机关</label><div class="seg" id="ed-hazard"><button data-v="1">开启</button><button data-v="0">关闭</button></div><span></span></div>
-            <div class="ed-row"><label>赛制</label><div class="seg" id="ed-bo"><button data-bo="1">单局</button><button data-bo="3">BO3</button><button data-bo="5">BO5</button></div><span></span></div>
-            <div class="ed-row"><label>随机种子</label><input type="number" id="ed-seed" min="1" max="4294967295" /><button class="ghost-btn small" id="ed-seed-rand">随机</button></div>
+            <div class="ed-row"><label data-i18n="editor.hpMul">生命倍率</label><input type="range" id="ed-hp" min="50" max="300" step="5" /><span id="ed-hp-v">×1.00</span></div>
+            <div class="ed-row"><label data-i18n="editor.dmgMul">伤害倍率</label><input type="range" id="ed-dmg" min="50" max="200" step="5" /><span id="ed-dmg-v">×1.00</span></div>
+            <div class="ed-row"><label data-i18n="editor.cdMul">冷却倍率</label><input type="range" id="ed-cd" min="50" max="170" step="5" /><span id="ed-cd-v">×1.00</span></div>
+            <div class="ed-row"><label data-i18n="editor.enMul">回能倍率</label><input type="range" id="ed-energy" min="50" max="200" step="5" /><span id="ed-energy-v">×1.00</span></div>
+            <div class="ed-row"><label data-i18n="editor.hazard">周期机关</label><div class="seg" id="ed-hazard"><button data-v="1" data-i18n="editor.hazardOn">开启</button><button data-v="0" data-i18n="editor.hazardOff">关闭</button></div><span></span></div>
+            <div class="ed-row"><label data-i18n="editor.bo">赛制</label><div class="seg" id="ed-bo"><button data-bo="1" data-i18n="editor.bo1">单局</button><button data-bo="3">BO3</button><button data-bo="5">BO5</button></div><span></span></div>
+            <div class="ed-row"><label data-i18n="editor.seed">随机种子</label><input type="number" id="ed-seed" min="1" max="4294967295" /><button class="ghost-btn small" id="ed-seed-rand" data-i18n="editor.rand">随机</button></div>
           </div>
           <div class="ed-pane hidden" data-epane="publish">
             <div class="ed-checks" id="ed-checks"></div>
             <div class="ed-actions">
-              <button class="primary-btn" id="ed-save">保存</button>
-              <button class="ghost-btn" id="ed-play">试玩</button>
-              <button class="ghost-btn" id="ed-code">生成分享码</button>
+              <button class="primary-btn" id="ed-save" data-i18n="common.save">保存</button>
+              <button class="ghost-btn" id="ed-play" data-i18n="editor.play">试玩</button>
+              <button class="ghost-btn" id="ed-code" data-i18n="editor.genCode">生成分享码</button>
             </div>
-            <div class="ed-code-row"><textarea id="ed-code-out" readonly placeholder="分享码会显示在这里…"></textarea><button class="ghost-btn small" id="ed-code-copy">复制</button></div>
-            <div class="ed-code-row"><textarea id="ed-code-in" placeholder="粘贴 VCM1. 开头的分享码…"></textarea><button class="ghost-btn small" id="ed-code-load">导入</button></div>
+            <div class="ed-code-row"><textarea id="ed-code-out" readonly placeholder="分享码会显示在这里…" data-i18n-placeholder="editor.codeOutPh"></textarea><button class="ghost-btn small" id="ed-code-copy" data-i18n="common.copy">复制</button></div>
+            <div class="ed-code-row"><textarea id="ed-code-in" placeholder="粘贴 VCM1. 开头的分享码…" data-i18n-placeholder="editor.codeInPh"></textarea><button class="ghost-btn small" id="ed-code-load" data-i18n="editor.importBtn">导入</button></div>
           </div>
         </div>
         <div class="editor-col">
-          <div class="career-sec-title">我的规则 <button type="button" class="ghost-btn tiny" id="ed-new">新建规则</button></div>
+          <div class="career-sec-title"><span data-i18n="editor.myRules">我的规则</span> <button type="button" class="ghost-btn tiny" id="ed-new" data-i18n="editor.newRule">新建规则</button></div>
           <div class="editor-list" id="ed-list"></div>
         </div>
       </div>
       <div class="panel-foot">
-        <button class="ghost-btn" id="editor-back">返回</button>
-        <div class="select-hint">纯数值规则 · 分享码仅含规则内容 · 均保存在本机浏览器</div>
+        <button class="ghost-btn" id="editor-back" data-i18n="common.back">返回</button>
+        <div class="select-hint" data-i18n="editor.footHint">纯数值规则 · 分享码仅含规则内容 · 均保存在本机浏览器</div>
         <span></span>
       </div>
     </section>
@@ -889,246 +889,246 @@
     <!-- ================= MODAL: SETTINGS ================= -->
     <div class="modal hidden" id="modal-settings">
       <div class="modal-box wide settings-box">
-        <h3>设置 <em>OPTIONS</em></h3>
-        <div class="tabs set-tabs" id="set-tabs" role="tablist" aria-label="设置分类">
-          <button class="tab active" data-stab="video" role="tab">画面</button>
-          <button class="tab" data-stab="audio" role="tab">声音</button>
-          <button class="tab" data-stab="keys" role="tab">操作键位</button>
-          <button class="tab" data-stab="assist" role="tab">战斗辅助</button>
-          <button class="tab" data-stab="access" role="tab">无障碍</button>
+        <h3><span data-i18n="settings.title">设置</span> <em>OPTIONS</em></h3>
+        <div class="tabs set-tabs" id="set-tabs" role="tablist" aria-label="设置分类" data-i18n-aria="settings.tabsAria">
+          <button class="tab active" data-stab="video" role="tab" data-i18n="settings.tabVideo">画面</button>
+          <button class="tab" data-stab="audio" role="tab" data-i18n="settings.tabAudio">声音</button>
+          <button class="tab" data-stab="keys" role="tab" data-i18n="settings.tabKeys">操作键位</button>
+          <button class="tab" data-stab="assist" role="tab" data-i18n="settings.tabAssist">战斗辅助</button>
+          <button class="tab" data-stab="access" role="tab" data-i18n="settings.tabAccess">无障碍</button>
         </div>
         <div class="set-panes">
           <div class="set-pane" data-pane="video">
-            <div class="set-row"><label>画面质量</label>
+            <div class="set-row"><label data-i18n="settings.quality">画面质量</label>
               <div class="seg" id="set-quality">
-                <button data-q="low">低</button><button data-q="mid">中</button><button data-q="high">高</button>
+                <button data-q="low" data-i18n="settings.low">低</button><button data-q="mid" data-i18n="settings.mid">中</button><button data-q="high" data-i18n="settings.high">高</button>
               </div>
             </div>
-            <div class="set-row"><label>屏幕震动</label>
-              <div class="seg" id="set-shake"><button data-v="1">开</button><button data-v="0">关</button></div>
+            <div class="set-row"><label data-i18n="settings.shake">屏幕震动</label>
+              <div class="seg" id="set-shake"><button data-v="1" data-i18n="common.on">开</button><button data-v="0" data-i18n="common.off">关</button></div>
             </div>
-            <div class="set-row"><label>受击闪光</label>
-              <div class="seg" id="set-flash"><button data-v="1">开</button><button data-v="0">关</button></div>
+            <div class="set-row"><label data-i18n="settings.flash">受击闪光</label>
+              <div class="seg" id="set-flash"><button data-v="1" data-i18n="common.on">开</button><button data-v="0" data-i18n="common.off">关</button></div>
             </div>
-            <div class="set-row"><label>镜头旋转</label>
-              <div class="seg" id="set-camrot"><button data-v="1">开</button><button data-v="0">关</button></div>
+            <div class="set-row"><label data-i18n="settings.camRot">镜头旋转</label>
+              <div class="seg" id="set-camrot"><button data-v="1" data-i18n="common.on">开</button><button data-v="0" data-i18n="common.off">关</button></div>
             </div>
-            <div class="set-row"><label>全屏</label>
-              <div class="seg" id="set-fullscreen"><button data-v="1">开</button><button data-v="0">关</button></div>
+            <div class="set-row"><label data-i18n="settings.fullscreen">全屏</label>
+              <div class="seg" id="set-fullscreen"><button data-v="1" data-i18n="common.on">开</button><button data-v="0" data-i18n="common.off">关</button></div>
             </div>
-            <div class="set-row"><label>渲染缩放</label>
+            <div class="set-row"><label data-i18n="settings.rscale">渲染缩放</label>
               <div class="seg" id="set-rscale"><button data-v="0.65">0.65x</button><button data-v="0.85">0.85x</button><button data-v="1">1.0x</button></div>
             </div>
-            <div class="set-row"><label>帧率上限</label>
-              <div class="seg" id="set-fpscap"><button data-v="30">30</button><button data-v="60">60</button><button data-v="120">120</button><button data-v="0">不限</button></div>
+            <div class="set-row"><label data-i18n="settings.fpscap">帧率上限</label>
+              <div class="seg" id="set-fpscap"><button data-v="30">30</button><button data-v="60">60</button><button data-v="120">120</button><button data-v="0" data-i18n="settings.uncapped">不限</button></div>
             </div>
-            <div class="set-row"><label>视场角 FOV</label><input type="range" id="set-fov" min="60" max="95" step="1" /><span id="set-fov-v">76</span></div>
-            <div class="set-row"><label>镜头灵敏度</label><input type="range" id="set-camsens" min="50" max="200" step="5" /><span id="set-camsens-v">1.0x</span></div>
-            <div class="set-row"><label>Y 轴反转</label>
-              <div class="seg" id="set-inverty"><button data-v="0">关</button><button data-v="1">开</button></div>
+            <div class="set-row"><label data-i18n="settings.fov">视场角 FOV</label><input type="range" id="set-fov" min="60" max="95" step="1" /><span id="set-fov-v">76</span></div>
+            <div class="set-row"><label data-i18n="settings.camSens">镜头灵敏度</label><input type="range" id="set-camsens" min="50" max="200" step="5" /><span id="set-camsens-v">1.0x</span></div>
+            <div class="set-row"><label data-i18n="settings.invertY">Y 轴反转</label>
+              <div class="seg" id="set-inverty"><button data-v="0" data-i18n="common.off">关</button><button data-v="1" data-i18n="common.on">开</button></div>
             </div>
-            <div class="set-desc">画质、渲染缩放与帧率上限可优化 Steam Deck / 核显续航与温度；镜头旋转关闭后可避免晕动感。</div>
+            <div class="set-desc" data-i18n="settings.videoDesc">画质、渲染缩放与帧率上限可优化 Steam Deck / 核显续航与温度；镜头旋转关闭后可避免晕动感。</div>
           </div>
           <div class="set-pane hidden" data-pane="audio">
-            <div class="set-row"><label>主音量</label><input type="range" id="set-master" min="0" max="100" /><span id="set-master-v">80</span></div>
-            <div class="set-row"><label>音乐音量</label><input type="range" id="set-music" min="0" max="100" /><span id="set-music-v">60</span></div>
-            <div class="set-row"><label>音效音量</label><input type="range" id="set-sfx" min="0" max="100" /><span id="set-sfx-v">85</span></div>
-            <div class="set-desc">音量调整即时生效并自动保存。</div>
+            <div class="set-row"><label data-i18n="settings.master">主音量</label><input type="range" id="set-master" min="0" max="100" /><span id="set-master-v">80</span></div>
+            <div class="set-row"><label data-i18n="settings.music">音乐音量</label><input type="range" id="set-music" min="0" max="100" /><span id="set-music-v">60</span></div>
+            <div class="set-row"><label data-i18n="settings.sfx">音效音量</label><input type="range" id="set-sfx" min="0" max="100" /><span id="set-sfx-v">85</span></div>
+            <div class="set-desc" data-i18n="settings.audioDesc">音量调整即时生效并自动保存。</div>
           </div>
           <div class="set-pane hidden" data-pane="keys">
-            <div class="set-keys-head">点击右侧键帽后按下新按键完成改键；Esc 取消本次录制。</div>
+            <div class="set-keys-head" data-i18n="settings.keysHead">点击右侧键帽后按下新按键完成改键；Esc 取消本次录制。</div>
             <div id="set-keys" class="set-keys"></div>
             <div class="set-keys-foot">
-              <button class="ghost-btn small" id="set-keys-reset">恢复默认按键</button>
+              <button class="ghost-btn small" id="set-keys-reset" data-i18n="settings.keysReset">恢复默认按键</button>
               <span id="set-keys-warn" class="set-keys-warn"></span>
             </div>
-            <div class="set-note">W A S D / ESC / TAB / ENTER 为系统保留键；改键后对局 HUD 技能栏键位提示会同步刷新。</div>
+            <div class="set-note" data-i18n="settings.keysNote">W A S D / ESC / TAB / ENTER 为系统保留键；改键后对局 HUD 技能栏键位提示会同步刷新。</div>
           </div>
           <div class="set-pane hidden" data-pane="assist">
-            <div class="set-row"><label>输入缓冲</label>
-              <div class="seg" id="set-buffer"><button data-v="0">标准</button><button data-v="1">宽松</button></div>
+            <div class="set-row"><label data-i18n="settings.buffer">输入缓冲</label>
+              <div class="seg" id="set-buffer"><button data-v="0" data-i18n="settings.bufStd">标准</button><button data-v="1" data-i18n="settings.bufLoose">宽松</button></div>
             </div>
-            <div class="set-row"><label>顿帧慢放</label>
-              <div class="seg" id="set-slowmo"><button data-v="1">开</button><button data-v="0">关</button></div>
+            <div class="set-row"><label data-i18n="settings.slowmo">顿帧慢放</label>
+              <div class="seg" id="set-slowmo"><button data-v="1" data-i18n="common.on">开</button><button data-v="0" data-i18n="common.off">关</button></div>
             </div>
-            <div class="set-desc">宽松缓冲会提前记录按键，在硬直结束后自动衔接；顿帧慢放让终结与破防瞬间更有分量。</div>
+            <div class="set-desc" data-i18n="settings.assistDesc">宽松缓冲会提前记录按键，在硬直结束后自动衔接；顿帧慢放让终结与破防瞬间更有分量。</div>
           </div>
           <div class="set-pane hidden" data-pane="access">
-            <div class="set-row"><label>色盲辅助</label>
-              <div class="seg" id="set-colorblind"><button data-v="1">开</button><button data-v="0">关</button></div>
+            <div class="set-row"><label data-i18n="settings.cbToggle">色盲辅助</label>
+              <div class="seg" id="set-colorblind"><button data-v="1" data-i18n="common.on">开</button><button data-v="0" data-i18n="common.off">关</button></div>
             </div>
-            <div class="set-row"><label>Boss 预警配色</label>
-              <div class="seg" id="set-cbpreset"><button data-v="standard">标准</button><button data-v="deuteranopia">绿盲</button><button data-v="protanopia">红盲</button><button data-v="tritanopia">蓝盲</button></div>
+            <div class="set-row"><label data-i18n="settings.cbPreset">Boss 预警配色</label>
+              <div class="seg" id="set-cbpreset"><button data-v="standard" data-i18n="settings.cbStd">标准</button><button data-v="deuteranopia" data-i18n="settings.cbDeut">绿盲</button><button data-v="protanopia" data-i18n="settings.cbProt">红盲</button><button data-v="tritanopia" data-i18n="settings.cbTrit">蓝盲</button></div>
             </div>
-            <div class="set-row"><label>伤害数字</label>
-              <div class="seg" id="set-dmgSize"><button data-v="sm">小</button><button data-v="md">中</button><button data-v="lg">大</button></div>
+            <div class="set-row"><label data-i18n="settings.dmgSize">伤害数字</label>
+              <div class="seg" id="set-dmgSize"><button data-v="sm" data-i18n="settings.sm">小</button><button data-v="md" data-i18n="settings.md">中</button><button data-v="lg" data-i18n="settings.lg">大</button></div>
             </div>
-            <div class="set-row"><label>显示伤害数字</label>
-              <div class="seg" id="set-showdmg"><button data-v="1">开</button><button data-v="0">关</button></div>
+            <div class="set-row"><label data-i18n="settings.showDmg">显示伤害数字</label>
+              <div class="seg" id="set-showdmg"><button data-v="1" data-i18n="common.on">开</button><button data-v="0" data-i18n="common.off">关</button></div>
             </div>
-            <div class="set-row"><label>HUD 缩放</label>
-              <div class="seg" id="set-hudscale"><button data-v="0.9">小</button><button data-v="1">标准</button><button data-v="1.1">大</button></div>
+            <div class="set-row"><label data-i18n="settings.hudScale">HUD 缩放</label>
+              <div class="seg" id="set-hudscale"><button data-v="0.9" data-i18n="settings.sm">小</button><button data-v="1" data-i18n="settings.bufStd">标准</button><button data-v="1.1" data-i18n="settings.lg">大</button></div>
             </div>
-            <div class="set-row"><label>HUD 透明度</label>
-              <div class="seg" id="set-hudalpha"><button data-v="0.65">淡</button><button data-v="0.82">中</button><button data-v="1">实</button></div>
+            <div class="set-row"><label data-i18n="settings.hudAlpha">HUD 透明度</label>
+              <div class="seg" id="set-hudalpha"><button data-v="0.65" data-i18n="settings.alphaLow">淡</button><button data-v="0.82" data-i18n="settings.alphaMid">中</button><button data-v="1" data-i18n="settings.alphaSolid">实</button></div>
             </div>
-            <div class="set-row"><label>训练调试层</label>
-              <div class="seg" id="set-huddebug"><button data-v="1">开</button><button data-v="0">关</button></div>
+            <div class="set-row"><label data-i18n="settings.hudDebug">训练调试层</label>
+              <div class="seg" id="set-huddebug"><button data-v="1" data-i18n="common.on">开</button><button data-v="0" data-i18n="common.off">关</button></div>
             </div>
-            <div class="set-desc">色盲辅助会把血条换成蓝白高对比配色，并调整危险 / 成功语义色与暴击数字颜色。训练调试层在任意对局常显帧/判定调试信息。</div>
+            <div class="set-desc" data-i18n="settings.accessDesc">色盲辅助会把血条换成蓝白高对比配色，并调整危险 / 成功语义色与暴击数字颜色。训练调试层在任意对局常显帧/判定调试信息。</div>
           </div>
         </div>
-        <div class="modal-foot"><button class="primary-btn" id="settings-close">完成</button></div>
+        <div class="modal-foot"><button class="primary-btn" id="settings-close" data-i18n="settings.done">完成</button></div>
       </div>
     </div>
 
     <!-- ================= MODAL: HELP ================= -->
     <div class="modal hidden" id="modal-help">
       <div class="modal-box wide">
-        <h3>操作说明 <em>HOW TO PLAY</em></h3>
+        <h3><span data-i18n="help.title">操作说明</span> <em>HOW TO PLAY</em></h3>
         <div class="help-cols">
           <div>
-            <h4>基础操作</h4>
+            <h4 data-i18n="help.basicHead">基础操作</h4>
             <ul class="help-keys">
-              <li><span class="hk"><kbd class="keycap">W</kbd><kbd class="keycap">A</kbd><kbd class="keycap">S</kbd><kbd class="keycap">D</kbd></span>移动（空中可微调方向）</li>
-              <li><span class="hk"><kbd class="keycap">鼠标</kbd></span>3D 瞄准（准星靠近敌人自动吸附）</li>
-              <li><span class="hk"><kbd class="keycap">左键</kbd></span>普通攻击（可按住；空中 + 下砸键下砸）</li>
-              <li><span class="hk"><kbd class="keycap">右键</kbd></span>举盾防御；短按瞬间<b>弹反</b>（近战反震 / 远程反弹）</li>
-              <li><span class="hk"><kbd class="keycap">F</kbd></span>抓取 / 破防（对举盾敌人破防，对空档造成硬直）</li>
-              <li><span class="hk"><kbd class="keycap">空格</kbd></span>跳跃（长按高跳 / 雷炮悬停）</li>
-              <li><span class="hk"><kbd class="keycap">Shift</kbd></span>冲刺闪避（空中可再冲刺）</li>
-              <li><span class="hk"><kbd class="keycap" data-keyact="fastFall">S</kbd></span>快速下落（浮台上一同按空格可下穿）</li>
-              <li><span class="hk"><kbd class="keycap" data-keyact="skillQ">Q</kbd><kbd class="keycap" data-keyact="skillE">E</kbd><kbd class="keycap" data-keyact="skillR">R</kbd></span>三个技能</li>
-              <li><span class="hk"><kbd class="keycap" data-keyact="overdrive">X</kbd></span>超载（能量槽满时强化 6 秒）/ 受击时消耗半槽连招爆发</li>
-              <li><span class="hk"><kbd class="keycap" data-keyact="lock">T</kbd></span>切换目标锁定</li>
-              <li><span class="hk"><kbd class="keycap" data-keyact="interact">G</kbd></span>局内互动（占领核心 / 重启控制台 / 拾取）</li>
-              <li><span class="hk"><kbd class="keycap">ESC</kbd></span>暂停 / 关闭当前弹窗</li>
+              <li><span class="hk"><kbd class="keycap">W</kbd><kbd class="keycap">A</kbd><kbd class="keycap">S</kbd><kbd class="keycap">D</kbd></span><span data-i18n="help.move">移动（空中可微调方向）</span></li>
+              <li><span class="hk"><kbd class="keycap" data-i18n="help.keyMouse">鼠标</kbd></span><span data-i18n="help.aim">3D 瞄准（准星靠近敌人自动吸附）</span></li>
+              <li><span class="hk"><kbd class="keycap" data-i18n="help.keyLmb">左键</kbd></span><span data-i18n="help.basicAtk">普通攻击（可按住；空中 + 下砸键下砸）</span></li>
+              <li><span class="hk"><kbd class="keycap" data-i18n="help.keyRmb">右键</kbd></span><span data-i18n="help.guardParry">举盾防御；短按瞬间弹反（近战反震 / 远程反弹）</span></li>
+              <li><span class="hk"><kbd class="keycap">F</kbd></span><span data-i18n="help.grab">抓取 / 破防（对举盾敌人破防，对空档造成硬直）</span></li>
+              <li><span class="hk"><kbd class="keycap" data-i18n="help.keySpace">空格</kbd></span><span data-i18n="help.jump">跳跃（长按高跳 / 雷炮悬停）</span></li>
+              <li><span class="hk"><kbd class="keycap">Shift</kbd></span><span data-i18n="help.dash">冲刺闪避（空中可再冲刺）</span></li>
+              <li><span class="hk"><kbd class="keycap" data-keyact="fastFall">S</kbd></span><span data-i18n="help.fastFall">快速下落（浮台上一同按空格可下穿）</span></li>
+              <li><span class="hk"><kbd class="keycap" data-keyact="skillQ">Q</kbd><kbd class="keycap" data-keyact="skillE">E</kbd><kbd class="keycap" data-keyact="skillR">R</kbd></span><span data-i18n="help.skills">三个技能</span></li>
+              <li><span class="hk"><kbd class="keycap" data-keyact="overdrive">X</kbd></span><span data-i18n="help.overdrive">超载（能量槽满时强化 6 秒）/ 受击时消耗半槽连招爆发</span></li>
+              <li><span class="hk"><kbd class="keycap" data-keyact="lock">T</kbd></span><span data-i18n="help.lock">切换目标锁定</span></li>
+              <li><span class="hk"><kbd class="keycap" data-keyact="interact">G</kbd></span><span data-i18n="help.interact">局内互动（占领核心 / 重启控制台 / 拾取）</span></li>
+              <li><span class="hk"><kbd class="keycap">ESC</kbd></span><span data-i18n="help.pause">暂停 / 关闭当前弹窗</span></li>
             </ul>
           </div>
           <div>
-            <h4>立体战斗</h4>
+            <h4 data-i18n="help.vertHead">立体战斗</h4>
             <ul>
-              <li>战场已立体化：踩上发光<b>跳板</b>或站在<b>上升气流</b>中可登上中层浮台与顶层平台。</li>
-              <li>空冲刺、二段跳与悬停消耗<b>推进值</b>（黄色条）；落地或命中敌人可回复。</li>
-              <li>地面橙圈只伤地面与低空目标：跳起或离开即可躲避。</li>
-              <li>击飞敌人后可跳起空中追击；连击过多会强制击落对手。</li>
-              <li>被击飞时按跳跃可<b>受身</b>脱离硬直；单向浮台可从下方穿过。</li>
-              <li>命中后可接<b>冲刺 / 跳跃 / 下一段普攻</b>取消后摇；技能命中后可接冲刺或跳跃。</li>
-              <li>HUD 中「PROP」为推进值，菱形小点表示剩余空中冲刺次数。</li>
-              <li>操作键位可在「设置 → 操作键位」中逐项重新绑定。</li>
+              <li data-i18n="help.v1">战场已立体化：踩上发光跳板或站在上升气流中可登上中层浮台与顶层平台。</li>
+              <li data-i18n="help.v2">空冲刺、二段跳与悬停消耗推进值（黄色条）；落地或命中敌人可回复。</li>
+              <li data-i18n="help.v3">地面橙圈只伤地面与低空目标：跳起或离开即可躲避。</li>
+              <li data-i18n="help.v4">击飞敌人后可跳起空中追击；连击过多会强制击落对手。</li>
+              <li data-i18n="help.v5">被击飞时按跳跃可受身脱离硬直；单向浮台可从下方穿过。</li>
+              <li data-i18n="help.v6">命中后可接冲刺 / 跳跃 / 下一段普攻取消后摇；技能命中后可接冲刺或跳跃。</li>
+              <li data-i18n="help.v7">HUD 中「PROP」为推进值，菱形小点表示剩余空中冲刺次数。</li>
+              <li data-i18n="help.v8">操作键位可在「设置 → 操作键位」中逐项重新绑定。</li>
             </ul>
           </div>
           <div>
-            <h4>对战要点</h4>
+            <h4 data-i18n="help.tipsHead">对战要点</h4>
             <ul>
-              <li>攻击与受击都会积攒<b>超载槽</b>（血条下方金条）：满槽按超载键强化，受击时半槽可爆发脱身。</li>
-              <li>防御消耗能量条，能量耗尽会<b>破防</b>硬直；抓取可以击破举盾。</li>
-              <li>标准对战为三局两胜（BO3），联机房主可设为五局三胜（BO5）；每回合重置血量、能量、技能冷却、机关与平台，被击碎的掩体也会复原。</li>
-              <li>熔岩裂缝、漏水区、激光栅栏会造成持续伤害；可破坏掩体打碎后不再阻挡。</li>
-              <li>核心区会周期开放：站入核心范围可占领，控制台可被击破并重启。</li>
-              <li>联机对战通过邀请码 / 应答码点对点直连，不经过服务器转发对局数据。</li>
+              <li data-i18n="help.t1">攻击与受击都会积攒超载槽（血条下方金条）：满槽按超载键强化，受击时半槽可爆发脱身。</li>
+              <li data-i18n="help.t2">防御消耗能量条，能量耗尽会破防硬直；抓取可以击破举盾。</li>
+              <li data-i18n="help.t3">标准对战为三局两胜（BO3），联机房主可设为五局三胜（BO5）；每回合重置血量、能量、技能冷却、机关与平台，被击碎的掩体也会复原。</li>
+              <li data-i18n="help.t4">熔岩裂缝、漏水区、激光栅栏会造成持续伤害；可破坏掩体打碎后不再阻挡。</li>
+              <li data-i18n="help.t5">核心区会周期开放：站入核心范围可占领，控制台可被击破并重启。</li>
+              <li data-i18n="help.t6">联机对战通过邀请码 / 应答码点对点直连，不经过服务器转发对局数据。</li>
             </ul>
-            <div class="help-tip">提示：对局中按 T 锁定目标后，技能与普攻会自动朝向目标；被围攻时优先弹反或冲刺脱离。</div>
+            <div class="help-tip" data-i18n="help.tipBox">提示：对局中按 T 锁定目标后，技能与普攻会自动朝向目标；被围攻时优先弹反或冲刺脱离。</div>
           </div>
         </div>
-        <div class="modal-foot"><button class="primary-btn" id="help-close">知道了</button></div>
+        <div class="modal-foot"><button class="primary-btn" id="help-close" data-i18n="help.gotIt">知道了</button></div>
       </div>
     </div>
 
     <!-- ================= MODAL: ONLINE ================= -->
     <div class="modal hidden" id="modal-online">
       <div class="modal-box wide">
-        <h3>联机对战 <em>WEBRTC 直连</em></h3>
+        <h3><span data-i18n="online.title">联机对战</span> <em>WEBRTC DIRECT</em></h3>
         <div class="net-tabs" role="tablist">
-          <button class="net-tab active" data-tab="host">创建房间（房主）</button>
-          <button class="net-tab" data-tab="join">加入房间（客机）</button>
+          <button class="net-tab active" data-tab="host" data-i18n="online.tabHost">创建房间（房主）</button>
+          <button class="net-tab" data-tab="join" data-i18n="online.tabJoin">加入房间（客机）</button>
         </div>
         <div class="net-pane" id="net-host">
           <div class="net-bestof">
-            <span class="net-bestof-label">赛制</span>
+            <span class="net-bestof-label" data-i18n="online.boLabel">赛制</span>
             <div class="seg" id="net-bestof">
-              <button type="button" data-bo="3" class="on">BO3 三局两胜</button><button type="button" data-bo="5">BO5 五局三胜</button>
+              <button type="button" data-bo="3" class="on" data-i18n="online.bo3">BO3 三局两胜</button><button type="button" data-bo="5" data-i18n="online.bo5">BO5 五局三胜</button>
             </div>
           </div>
           <div class="net-bestof">
-            <span class="net-bestof-label">规则</span>
+            <span class="net-bestof-label" data-i18n="online.ruleLabel">规则</span>
             <div class="seg" id="net-rules">
-              <button type="button" data-rule="default" class="on">标准</button><button type="button" data-rule="casual">快节奏</button><button type="button" data-rule="hardcore">硬核</button><button type="button" data-rule="arena">无机关</button>
+              <button type="button" data-rule="default" class="on" data-i18n="online.ruleStd">标准</button><button type="button" data-rule="casual" data-i18n="online.ruleFast">快节奏</button><button type="button" data-rule="hardcore" data-i18n="online.ruleHard">硬核</button><button type="button" data-rule="arena" data-i18n="online.ruleClean">无机关</button>
             </div>
           </div>
-          <div class="net-rule-row"><input type="text" id="net-rule-code" readonly placeholder="规则码（可随邀请码一并发送）" /><button class="ghost-btn small" id="net-copy-rule">复制</button></div>
-          <div class="net-rule-row"><input type="text" id="net-rule-in" placeholder="粘贴对方规则码…" /><button class="ghost-btn small" id="net-rule-load">应用</button></div>
-          <p class="net-step"><b>1.</b> 点击「生成房间码」，把 4 位房间码（或房间链接）发给好友（微信 / QQ 均可）。</p>
+          <div class="net-rule-row"><input type="text" id="net-rule-code" readonly placeholder="规则码（可随邀请码一并发送）" data-i18n-placeholder="online.ruleOutPh" /><button class="ghost-btn small" id="net-copy-rule" data-i18n="common.copy">复制</button></div>
+          <div class="net-rule-row"><input type="text" id="net-rule-in" placeholder="粘贴对方规则码…" data-i18n-placeholder="online.ruleInPh" /><button class="ghost-btn small" id="net-rule-load" data-i18n="common.apply">应用</button></div>
+          <p class="net-step"><b>1.</b> <span data-i18n="online.hostStep1">点击「生成房间码」，把 4 位房间码（或房间链接）发给好友。</span></p>
           <div class="net-room">
-            <div class="net-btns"><button class="primary-btn" id="net-create-room">生成房间码</button></div>
+            <div class="net-btns"><button class="primary-btn" id="net-create-room" data-i18n="online.createRoom">生成房间码</button></div>
             <div class="net-room-box hidden" id="net-room-host-box">
               <div class="net-room-code" id="net-room-code" aria-live="polite">----</div>
               <div class="net-room-actions">
-                <button class="ghost-btn small" id="net-copy-room">复制房间码</button>
-                <button class="ghost-btn small" id="net-copy-link">复制房间链接</button>
+                <button class="ghost-btn small" id="net-copy-room" data-i18n="online.copyRoom">复制房间码</button>
+                <button class="ghost-btn small" id="net-copy-link" data-i18n="online.copyLink">复制房间链接</button>
               </div>
-              <input type="text" id="net-room-link" class="net-room-link" readonly placeholder="房间链接会显示在这里…" aria-label="房间链接" />
-              <div class="net-room-hint" id="net-room-hint">等待对方输入房间码…</div>
+              <input type="text" id="net-room-link" class="net-room-link" readonly placeholder="房间链接会显示在这里…" data-i18n-placeholder="online.roomLinkPh" aria-label="房间链接" data-i18n-aria="online.roomLinkAria" />
+              <div class="net-room-hint" id="net-room-hint" data-i18n="online.waitCode">等待对方输入房间码…</div>
             </div>
           </div>
-          <p class="net-step"><b>2.</b> 对方输入房间码后会自动建立直连，成功后进入选机界面。</p>
+          <p class="net-step"><b>2.</b> <span data-i18n="online.hostStep2">对方输入房间码后会自动建立直连，成功后进入选机界面。</span></p>
           <details class="net-manual" id="net-manual-host">
-            <summary>手动连接（兜底） <em>MANUAL SDP</em></summary>
-            <p class="net-step"><b>1.</b> 点击「生成邀请码」，把下面的文字发给对方（微信 / QQ 均可）。</p>
-            <textarea id="net-offer" readonly placeholder="点击下方按钮生成邀请码…"></textarea>
-            <div class="net-btns"><button class="primary-btn" id="net-gen-offer">生成邀请码</button><button class="ghost-btn" id="net-copy-offer">复制</button></div>
-            <p class="net-step"><b>2.</b> 对方生成「应答码」发回给你，粘贴到这里，点击「完成连接」。</p>
-            <textarea id="net-answer-in" placeholder="粘贴对方的应答码…"></textarea>
-            <div class="net-btns"><button class="primary-btn" id="net-accept-answer">完成连接</button></div>
+            <summary><span data-i18n="online.manual">手动连接（兜底）</span> <em>MANUAL SDP</em></summary>
+            <p class="net-step"><b>1.</b> <span data-i18n="online.mHostStep1">点击「生成邀请码」，把下面的文字发给对方。</span></p>
+            <textarea id="net-offer" readonly placeholder="点击下方按钮生成邀请码…" data-i18n-placeholder="online.offerPh"></textarea>
+            <div class="net-btns"><button class="primary-btn" id="net-gen-offer" data-i18n="online.genOffer">生成邀请码</button><button class="ghost-btn" id="net-copy-offer" data-i18n="common.copy">复制</button></div>
+            <p class="net-step"><b>2.</b> <span data-i18n="online.mHostStep2">对方生成「应答码」发回给你，粘贴到这里，点击「完成连接」。</span></p>
+            <textarea id="net-answer-in" placeholder="粘贴对方的应答码…" data-i18n-placeholder="online.ansInPh"></textarea>
+            <div class="net-btns"><button class="primary-btn" id="net-accept-answer" data-i18n="online.acceptAns">完成连接</button></div>
           </details>
         </div>
         <div class="net-pane hidden" id="net-join">
-          <p class="net-step"><b>1.</b> 输入房主发来的 4 位房间码，点击「加入房间」。</p>
+          <p class="net-step"><b>1.</b> <span data-i18n="online.joinStep1">输入房主发来的 4 位房间码，点击「加入房间」。</span></p>
           <div class="net-join-row">
-            <input type="text" id="net-room-input" class="net-room-input" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" placeholder="ABCD" aria-label="4 位房间码" />
-            <button class="primary-btn" id="net-join-room" disabled>加入房间</button>
+            <input type="text" id="net-room-input" class="net-room-input" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" placeholder="ABCD" aria-label="4 位房间码" data-i18n-aria="online.joinCodeAria" />
+            <button class="primary-btn" id="net-join-room" disabled data-i18n="online.joinRoom">加入房间</button>
           </div>
-          <div class="net-room-hint" id="net-room-join-hint">房间码由 4 位字母 / 数字组成（不含 0 O 1 I）</div>
+          <div class="net-room-hint" id="net-room-join-hint" data-i18n="online.joinRuleHint">房间码由 4 位字母 / 数字组成（不含 0 O 1 I）</div>
           <details class="net-manual" id="net-manual-join">
-            <summary>手动连接（兜底） <em>MANUAL SDP</em></summary>
-            <p class="net-step"><b>1.</b> 把房主发来的「邀请码」粘贴到这里，点击「生成应答码」。</p>
-            <textarea id="net-offer-in" placeholder="粘贴房主的邀请码…"></textarea>
-            <div class="net-btns"><button class="primary-btn" id="net-gen-answer">生成应答码</button></div>
-            <p class="net-step"><b>2.</b> 把下面的应答码复制发回给房主，等待连接建立…</p>
-            <textarea id="net-answer-out" readonly placeholder="生成的应答码会显示在这里…"></textarea>
-            <div class="net-btns"><button class="ghost-btn" id="net-copy-answer">复制</button></div>
+            <summary><span data-i18n="online.manual">手动连接（兜底）</span> <em>MANUAL SDP</em></summary>
+            <p class="net-step"><b>1.</b> <span data-i18n="online.mJoinStep1">把房主发来的「邀请码」粘贴到这里，点击「生成应答码」。</span></p>
+            <textarea id="net-offer-in" placeholder="粘贴房主的邀请码…" data-i18n-placeholder="online.offerInPh"></textarea>
+            <div class="net-btns"><button class="primary-btn" id="net-gen-answer" data-i18n="online.genAns">生成应答码</button></div>
+            <p class="net-step"><b>2.</b> <span data-i18n="online.mJoinStep2">把下面的应答码复制发回给房主，等待连接建立…</span></p>
+            <textarea id="net-answer-out" readonly placeholder="生成的应答码会显示在这里…" data-i18n-placeholder="online.ansOutPh"></textarea>
+            <div class="net-btns"><button class="ghost-btn" id="net-copy-answer" data-i18n="common.copy">复制</button></div>
           </details>
         </div>
         <details class="net-manual" id="net-signal-cfg">
-          <summary>信令服务器设置 <em>选填 · 跨网直连</em></summary>
-          <p class="net-step">公网静态站默认自动使用<b>云端公共信令</b>（免部署即用）；若自建信令可填 <code>https://域名/signal</code>（本地填写 <code>cloud</code> 也可直连云端）。</p>
+          <summary><span data-i18n="online.sigCfg">信令服务器设置</span></summary>
+          <p class="net-step" data-i18n="online.sigDesc">公网静态站默认自动使用云端公共信令；若自建信令可填 https://域名/signal（本地填写 cloud 也可直连云端）。</p>
           <div class="net-rule-row">
-            <input type="text" id="net-signal-url" placeholder="默认自动（公网走云端 / 本地走 /signal），可填 cloud 或 HTTPS 地址" aria-label="自定义信令服务地址" />
-            <button class="ghost-btn small" id="net-signal-save">保存</button>
-            <button class="ghost-btn small" id="net-signal-test">测速</button>
-            <button class="ghost-btn small" id="net-signal-reset">重置</button>
+            <input type="text" id="net-signal-url" placeholder="默认自动（公网走云端 / 本地走 /signal），可填 cloud 或 HTTPS 地址" data-i18n-placeholder="online.sigUrlPh" aria-label="自定义信令服务地址" data-i18n-aria="online.sigUrlAria" />
+            <button class="ghost-btn small" id="net-signal-save" data-i18n="common.save">保存</button>
+            <button class="ghost-btn small" id="net-signal-test" data-i18n="online.test">测速</button>
+            <button class="ghost-btn small" id="net-signal-reset" data-i18n="common.reset">重置</button>
           </div>
-          <div class="net-room-hint" id="net-signal-hint">当前信令服务：自动</div>
+          <div class="net-room-hint" id="net-signal-hint" data-i18n="online.sigHintAuto">当前信令服务：自动</div>
         </details>
-        <div class="net-status" id="net-status">未连接</div>
-        <div class="modal-foot"><button class="ghost-btn" id="online-close">取消</button></div>
+        <div class="net-status" id="net-status" data-i18n="online.disconnected">未连接</div>
+        <div class="modal-foot"><button class="ghost-btn" id="online-close" data-i18n="common.cancel">取消</button></div>
       </div>
     </div>
 
     <!-- ================= MODAL: PVE RISK ================= -->
     <div class="modal hidden" id="modal-pve-risk">
       <div class="modal-box wide">
-        <h3>破阵试炼 <em>WAVE TRIALS</em></h3>
-        <p class="risk-sub">连续击败越来越强的对手；每清空一波可从三项强化中选择一项。生命不会在波次间恢复，请谨慎选择风险。</p>
+        <h3><span data-i18n="pveLegacy.title">破阵试炼</span> <em>WAVE TRIALS</em></h3>
+        <p class="risk-sub" data-i18n="pveLegacy.sub">连续击败越来越强的对手；每清空一波可从三项强化中选择一项。生命不会在波次间恢复，请谨慎选择风险。</p>
         <div class="risk-cards" id="risk-cards"></div>
-        <div class="modal-foot"><button class="ghost-btn" id="pve-risk-back">返回</button><button class="primary-btn" id="pve-risk-start">开始试炼</button></div>
+        <div class="modal-foot"><button class="ghost-btn" id="pve-risk-back" data-i18n="common.back">返回</button><button class="primary-btn" id="pve-risk-start" data-i18n="pveLegacy.start">开始试炼</button></div>
       </div>
     </div>
 
     <!-- ================= MODAL: PVE UPGRADE ================= -->
     <div class="modal hidden" id="modal-pve-upgrade">
       <div class="modal-box wide">
-        <h3>波次肃清 <em>WAVE CLEAR</em></h3>
+        <h3><span data-i18n="pveLegacy.waveClear">波次肃清</span> <em>WAVE CLEAR</em></h3>
         <div class="pve-wave-info" id="pve-wave-info"></div>
         <div class="upg-cards" id="upg-cards"></div>
       </div>
@@ -1137,38 +1137,38 @@
     <!-- ================= MODAL: SHARE CARD ================= -->
     <div class="modal hidden" id="modal-share">
       <div class="modal-box wide">
-        <h3>分享卡 <em>SHARE CARD</em></h3>
-        <div class="share-tabs"><button class="rec-tab active" data-layout="landscape">横版 1200×630</button><button class="rec-tab" data-layout="portrait">竖版 900×1200</button></div>
-        <div class="share-preview" id="share-preview"><img id="share-img" alt="战绩分享卡预览" /></div>
-        <div class="share-note">分享卡在本地生成，仅包含本局亮点与本地档案外观，不包含房间码或联机数据。</div>
-        <div class="modal-foot"><button class="ghost-btn" id="share-close">关闭</button><button class="primary-btn" id="share-download">下载 PNG</button></div>
+        <h3><span data-i18n="share.title">分享卡</span> <em>SHARE CARD</em></h3>
+        <div class="share-tabs"><button class="rec-tab active" data-layout="landscape" data-i18n="share.landscape">横版 1200×630</button><button class="rec-tab" data-layout="portrait" data-i18n="share.portrait">竖版 900×1200</button></div>
+        <div class="share-preview" id="share-preview"><img id="share-img" alt="战绩分享卡预览" data-i18n-alt="share.imgAlt" /></div>
+        <div class="share-note" data-i18n="share.note">分享卡在本地生成，仅包含本局亮点与本地档案外观，不包含房间码或联机数据。</div>
+        <div class="modal-foot"><button class="ghost-btn" id="share-close" data-i18n="common.close">关闭</button><button class="primary-btn" id="share-download" data-i18n="share.download">下载 PNG</button></div>
       </div>
     </div>
 
     <!-- ================= PAUSE ================= -->
     <div class="modal hidden" id="modal-pause">
       <div class="modal-box pause-box">
-        <h3>暂停 <em>PAUSED</em></h3>
+        <h3><span data-i18n="pause.title">暂停</span> <em>PAUSED</em></h3>
         <div class="pause-meta" id="pause-meta"></div>
         <div class="pause-list">
           <button class="menu-btn primary" id="pause-resume">
             <span class="mb-ico" data-ico="play"></span>
-            <span class="mb-text"><span class="mb-label">继续战斗</span><em>RESUME</em></span>
+            <span class="mb-text"><span class="mb-label" data-i18n="pause.resume">继续战斗</span><em>RESUME</em></span>
             <span class="mb-arrow" data-ico="chevron-right"></span>
           </button>
           <button class="menu-btn" id="pause-restart">
             <span class="mb-ico" data-ico="refresh"></span>
-            <span class="mb-text"><span class="mb-label">重新开始</span><em>RESTART</em></span>
+            <span class="mb-text"><span class="mb-label" data-i18n="pause.restart">重新开始</span><em>RESTART</em></span>
             <span class="mb-arrow" data-ico="chevron-right"></span>
           </button>
           <button class="menu-btn" id="pause-select">
             <span class="mb-ico" data-ico="single"></span>
-            <span class="mb-text"><span class="mb-label">重选机甲</span><em>SELECT</em></span>
+            <span class="mb-text"><span class="mb-label" data-i18n="pause.select">重选机甲</span><em>SELECT</em></span>
             <span class="mb-arrow" data-ico="chevron-right"></span>
           </button>
           <button class="menu-btn" id="pause-title">
             <span class="mb-ico" data-ico="chevron-left"></span>
-            <span class="mb-text"><span class="mb-label">返回标题</span><em>TITLE</em></span>
+            <span class="mb-text"><span class="mb-label" data-i18n="pause.titleBtn">返回标题</span><em>TITLE</em></span>
             <span class="mb-arrow" data-ico="chevron-right"></span>
           </button>
         </div>
@@ -1180,8 +1180,8 @@
       <div class="result-box">
         <div class="result-hero">
           <div class="result-kicker" id="result-kicker">ROUND OVER</div>
-          <h2 class="result-title" id="result-title">胜利</h2>
-          <div class="result-sub" id="result-sub">赤刃 击败 雷炮</div>
+          <h2 class="result-title" id="result-title" data-i18n="result.win">胜利</h2>
+          <div class="result-sub" id="result-sub"></div>
           <div class="result-grade hidden" id="result-grade" aria-hidden="true"></div>
           <div class="result-badges" id="result-badges"></div>
         </div>
@@ -1189,16 +1189,16 @@
           <div class="result-score hidden" id="result-score"></div>
           <div class="result-rewards hidden" id="result-rewards"></div>
           <details class="result-details" id="result-details">
-            <summary>完整数据与伤害曲线 <em>FULL STATS</em></summary>
+            <summary><span data-i18n="result.statsSummary">完整数据与伤害曲线</span> <em>FULL STATS</em></summary>
             <div class="result-stats" id="result-stats"></div>
             <div class="result-curve hidden" id="result-curve"></div>
           </details>
         </div>
         <div class="result-actions">
-          <button class="primary-btn" id="result-again">再来一局</button>
-          <button class="ghost-btn" id="result-select">重选机甲</button>
-          <button class="ghost-btn" id="result-share">分享卡</button>
-          <button class="ghost-btn" id="result-title-btn">返回标题</button>
+          <button class="primary-btn" id="result-again" data-i18n="result.again">再来一局</button>
+          <button class="ghost-btn" id="result-select" data-i18n="result.reselect">重选机甲</button>
+          <button class="ghost-btn" id="result-share" data-i18n="result.shareBtn">分享卡</button>
+          <button class="ghost-btn" id="result-title-btn" data-i18n="result.toTitle">返回标题</button>
         </div>
       </div>
     </section>
@@ -1207,21 +1207,21 @@
     <div id="vs-card" class="hidden">
       <div class="vs-side left">
         <div class="vs-tag">P1</div>
-        <div class="vs-name" id="vs-p1">赤刃</div>
-        <div class="vs-role" id="vs-p1-role">近战爆发</div>
+        <div class="vs-name" id="vs-p1"></div>
+        <div class="vs-role" id="vs-p1-role"></div>
         <div class="vs-bar"></div>
       </div>
       <div class="vs-mid">VS</div>
       <div class="vs-side right">
-        <div class="vs-tag" id="vs-p2-tag">对手</div>
-        <div class="vs-name" id="vs-p2">雷炮</div>
-        <div class="vs-role" id="vs-p2-role">远程消耗</div>
+        <div class="vs-tag" id="vs-p2-tag" data-i18n="hud.opponent">对手</div>
+        <div class="vs-name" id="vs-p2"></div>
+        <div class="vs-role" id="vs-p2-role"></div>
         <div class="vs-bar"></div>
       </div>
       <div class="vs-foot">
-        <div class="vs-map" id="vs-map">熔岩炼场</div>
-        <div class="vs-format" id="vs-format">BO3 · 三局两胜</div>
-        <div class="vs-skip">点击任意处 / 按任意键跳过</div>
+        <div class="vs-map" id="vs-map"></div>
+        <div class="vs-format" id="vs-format"></div>
+        <div class="vs-skip" data-i18n="vs.skip">点击任意处 / 按任意键跳过</div>
       </div>
     </div>
 
@@ -1233,7 +1233,7 @@
         <div class="boot-grid"></div>
         <div class="boot-scan"></div>
       </div>
-      <div class="boot-watermark" aria-hidden="true">玄铁</div>
+      <div class="boot-watermark" aria-hidden="true" data-i18n="boot.logo">玄铁</div>
       <div class="boot-frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div class="boot-ready-line" aria-hidden="true"></div>
 
@@ -1242,53 +1242,53 @@
           <span class="boot-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none"><path d="M12 2.5l8.2 4.75v9.5L12 21.5l-8.2-4.75v-9.5z" stroke="currentColor" stroke-width="1.6"/><path d="M12 8l4 4-4 4-4-4z" fill="currentColor"/></svg>
           </span>
-          <span class="boot-top-name">玄铁<em>天枢灵枢</em></span>
+          <span class="boot-top-name"><span data-i18n="boot.topName">玄铁</span><em data-i18n="boot.topSub">天枢灵枢</em></span>
           <span class="boot-top-sep" aria-hidden="true"></span>
-          <span class="boot-top-meta">天枢启阵 · 灵枢自检</span>
+          <span class="boot-top-meta" data-i18n="boot.topMeta">天枢启阵 · 灵枢自检</span>
         </div>
         <div class="boot-top-right">
-          <span class="boot-chip"><b>第一赛季</b>熔火觉醒</span>
-          <span class="boot-top-meta dim">三维神机引擎</span>
+          <span class="boot-chip"><b data-i18n="boot.seasonChip">第一赛季</b><span data-i18n="boot.seasonSub">熔火觉醒</span></span>
+          <span class="boot-top-meta dim" data-i18n="boot.engine">三维神机引擎</span>
         </div>
       </header>
 
       <main class="boot-stage">
         <section class="boot-left">
-          <div class="boot-kicker">东方神话 · 赛博重工</div>
-          <h1 class="boot-logo">玄铁</h1>
-          <p class="boot-sub">御太虚重甲<i aria-hidden="true"></i>斩星穹之巅</p>
+          <div class="boot-kicker" data-i18n="boot.kicker">东方神话 · 赛博重工</div>
+          <h1 class="boot-logo" data-i18n="boot.logo">玄铁</h1>
+          <p class="boot-sub"><span data-i18n="boot.sub1">御太虚重甲</span><i aria-hidden="true"></i><span data-i18n="boot.sub2">斩星穹之巅</span></p>
 
           <div class="boot-log">
             <div class="boot-log-head">
-              <span>天枢启阵</span>
-              <em>灵枢序列</em>
+              <span data-i18n="boot.logTitle">天枢启阵</span>
+              <em data-i18n="boot.logSub">灵枢序列</em>
               <b id="boot-log-count">00 / 05</b>
             </div>
             <ol class="boot-steps" id="boot-steps">
               <li class="boot-step" data-step="renderer" data-state="active">
                 <span class="bs-idx">01</span>
-                <span class="bs-name">初始化渲染管线<em>光影管线</em></span>
-                <span class="bs-state">载入中</span>
+                <span class="bs-name"><span data-i18n="boot.step1">初始化渲染管线</span></span>
+                <span class="bs-state" data-i18n="boot.loading">载入中</span>
               </li>
               <li class="boot-step" data-step="menu" data-state="pending">
                 <span class="bs-idx">02</span>
-                <span class="bs-name">构建演武机库场景<em>演武机库</em></span>
-                <span class="bs-state">待机</span>
+                <span class="bs-name"><span data-i18n="boot.step2">构建演武机库场景</span></span>
+                <span class="bs-state" data-i18n="boot.standby">待机</span>
               </li>
               <li class="boot-step" data-step="systems" data-state="pending">
                 <span class="bs-idx">03</span>
-                <span class="bs-name">初始化御机输入与界面<em>御机灵枢</em></span>
-                <span class="bs-state">待机</span>
+                <span class="bs-name"><span data-i18n="boot.step3">初始化御机输入与界面</span></span>
+                <span class="bs-state" data-i18n="boot.standby">待机</span>
               </li>
               <li class="boot-step" data-step="font" data-state="pending">
                 <span class="bs-idx">04</span>
-                <span class="bs-name">载入碑铭篆刻字体<em>碑铭篆刻</em></span>
-                <span class="bs-state">待机</span>
+                <span class="bs-name"><span data-i18n="boot.step4">载入碑铭篆刻字体</span></span>
+                <span class="bs-state" data-i18n="boot.standby">待机</span>
               </li>
               <li class="boot-step" data-step="frame" data-state="pending">
                 <span class="bs-idx">05</span>
-                <span class="bs-name">渲染首帧画面<em>首帧显影</em></span>
-                <span class="bs-state">待机</span>
+                <span class="bs-name"><span data-i18n="boot.step5">渲染首帧画面</span></span>
+                <span class="bs-state" data-i18n="boot.standby">待机</span>
               </li>
             </ol>
           </div>
@@ -1338,14 +1338,14 @@
                 <polygon points="200,112 276.2,156 276.2,244 200,288 123.8,244 123.8,156" fill="rgba(7,10,19,.84)" stroke="url(#bcHex)" stroke-width="2.4"/>
                 <polygon points="200,128 262.4,164 262.4,236 200,272 137.6,236 137.6,164" stroke="rgba(61,232,255,.48)" stroke-width="1" stroke-dasharray="10 6"/>
                 <polygon points="200,158 242,200 200,242 158,200" fill="url(#bcSeal)" stroke="#ffe3a3" stroke-width="1.6" class="bc-diamond"/>
-                <text x="200" y="201" class="bc-seal">玄</text>
+                <text x="200" y="201" class="bc-seal" data-i18n="boot.seal">玄</text>
               </g>
             </svg>
             <i class="bc-corner c1"></i><i class="bc-corner c2"></i><i class="bc-corner c3"></i><i class="bc-corner c4"></i>
-            <span class="bc-tag bc-tl">天枢星轨 · 灵阵运转</span>
-            <span class="bc-tag bc-tr">同步 <b id="boot-core-pct">000%</b></span>
-            <span class="bc-tag bc-bl">玄铁铸印 · 启封</span>
-            <span class="bc-tag bc-br">灵枢就绪</span>
+            <span class="bc-tag bc-tl">TIANSHU · ORBIT</span>
+            <span class="bc-tag bc-tr">SYNC <b id="boot-core-pct">000%</b></span>
+            <span class="bc-tag bc-bl">XUANTIE · SEAL</span>
+            <span class="bc-tag bc-br">READY</span>
           </div>
         </section>
       </main>
@@ -1353,8 +1353,8 @@
       <footer class="boot-bottom">
         <div class="boot-status">
           <div class="boot-status-text">
-            <span class="boot-label" id="boot-label">初始化渲染管线</span>
-            <span class="boot-label-en" id="boot-label-en">天枢灵枢 · 渲染管线校验</span>
+            <span class="boot-label" id="boot-label" data-i18n="boot.step1">初始化渲染管线</span>
+            <span class="boot-label-en" id="boot-label-en">TIANSHU · PIPELINE CHECK</span>
           </div>
           <div class="boot-pct-wrap">
             <span class="boot-pct" id="boot-pct" aria-hidden="true">0</span>
@@ -1363,15 +1363,15 @@
         </div>
         <div class="boot-meter" aria-hidden="true"><i id="boot-fill"></i></div>
         <div class="boot-meter-meta">
-          <span>天枢 · 启阵序列</span>
-          <span>玄铁核心 · 灵枢互联</span>
-          <span>百成 · 就绪</span>
+          <span>TIANSHU · BOOT</span>
+          <span>XUANTIE · CORE</span>
+          <span>100% · READY</span>
         </div>
       </footer>
 
       <div class="boot-foot">
-        <span>玄铁 · 东方赛博神话</span>
-        <span>三维重工 · 机甲对决</span>
+        <span data-i18n="boot.footL">玄铁 · 东方赛博神话</span>
+        <span data-i18n="boot.footR">三维重工 · 机甲对决</span>
       </div>
     </div>
   </div>

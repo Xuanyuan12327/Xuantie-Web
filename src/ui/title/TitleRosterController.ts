@@ -10,6 +10,8 @@
  * 注意：动态按钮使用 `data-mech` 而非 `data-action`，避免与 UI 门面静态绑定的 `[data-action]` 冲突。
  */
 import { MECH_ORDER, type MechId } from '../../config';
+import { onLocaleChange } from '../../i18n';
+import { locMech } from '../../i18n/contentLocales';
 import { TITLE_MECHS, titleMechAt } from './titleContent';
 
 export interface TitleRosterStage {
@@ -56,6 +58,10 @@ export class TitleRosterController {
       : null;
     this.buildRoster();
     this.apply(false);
+    onLocaleChange(() => {
+      this.refreshLabels();
+      this.apply(false);
+    });
   }
 
   /** 当前预选机甲下标（默认 0 = blade） */
@@ -95,8 +101,9 @@ export class TitleRosterController {
       btn.type = 'button';
       btn.className = 'roster-item';
       btn.dataset.mech = m.id;
+      const lm = locMech(m.id, m);
       btn.setAttribute('aria-pressed', 'false');
-      btn.setAttribute('aria-label', `${m.name} ${m.en}，${m.role}`);
+      btn.setAttribute('aria-label', `${lm.name} ${m.en}，${lm.role}`);
       btn.style.setProperty('--mc', m.color);
       btn.style.setProperty('--mc-2', m.accent);
       btn.style.setProperty('--mc-soft', hexToRgba(m.colorHex, 0.16));
@@ -110,7 +117,7 @@ export class TitleRosterController {
       text.className = 'ri-text';
       const nm = document.createElement('span');
       nm.className = 'ri-name';
-      nm.textContent = m.name;
+      nm.textContent = lm.name;
       const en = document.createElement('span');
       en.className = 'ri-en';
       en.textContent = m.en;
@@ -143,8 +150,21 @@ export class TitleRosterController {
     this.select(target, { source: 'keyboard' });
   }
 
+  private refreshLabels(): void {
+    for (let i = 0; i < this.buttons.length; i++) {
+      const m = TITLE_MECHS[i];
+      const b = this.buttons[i];
+      if (!m || !b) continue;
+      const lm = locMech(m.id, m);
+      b.setAttribute('aria-label', `${lm.name} ${m.en} · ${lm.role}`);
+      const nm = b.querySelector('.ri-name');
+      if (nm && nm.textContent !== lm.name) nm.textContent = lm.name;
+    }
+  }
+
   private apply(animate: boolean): void {
     const m = titleMechAt(this.index);
+    const lm = locMech(m.id, m);
     for (let i = 0; i < this.buttons.length; i++) {
       const b = this.buttons[i];
       const on = i === this.index;
@@ -158,12 +178,12 @@ export class TitleRosterController {
     el.style.setProperty('--mc-2', m.accent);
     el.style.setProperty('--mc-soft', hexToRgba(m.colorHex, 0.14));
     el.style.setProperty('--mc-glow', hexToRgba(m.accentHex, 0.42));
-    this.setText('title-mech-role', m.role);
+    this.setText('title-mech-role', lm.role);
     this.setText('title-mech-idx', pad2(m.index + 1));
     this.setText('title-mech-total', pad2(TITLE_MECHS.length));
-    this.setText('title-mech-name', m.name);
+    this.setText('title-mech-name', lm.name);
     this.setText('title-mech-en', m.en);
-    this.setText('title-mech-desc', m.desc);
+    this.setText('title-mech-desc', lm.desc);
     const reduced = !!this.reducedMq?.matches;
     if (animate && !reduced) {
       el.classList.remove('is-swap');

@@ -166,13 +166,13 @@
 
 ### 8.6 本地化
 
-- i18n 仅 80 条词条；`index.html` 0 个 `data-i18n`、364 行中文；`src/**/*.ts` 2095 行含中文；卡名/遗物名/事件/Boss 名/招名/技能名/播报全是中文硬编码；按钮 `OWNED / EQUIPPED / Coins / Next / Skip / Rule Card` 英文硬编码 → EN/JA 形同虚设且同屏混语。
+- **~~i18n 仅 80 条词条；`index.html` 0 个 `data-i18n`、364 行中文；`src/**/*.ts` 2095 行含中文；卡名/遗物名/事件/Boss 名/招名/技能名/播报全是中文硬编码；按钮 `OWNED / EQUIPPED / Coins / Next / Skip / Rule Card` 英文硬编码 → EN/JA 形同虚设且同屏混语~~ [2026-12-19 M4-01 已修复]**：已补齐 `zh/en/ja.json`（491 键）、`domI18n.ts` 静态 DOM/SVG 水合、`contentLocales.ts` 全量内容本地化（7 机/4 地图/12 首领/8 玄核/170 卡/24 遗物/16 事件/5 对话/3 天赋/14 军械/8 涂装/7 档案），并升级 `scripts/check-i18n.mjs` 硬拦截 `en.json`/`.en`/剥离后 `index.html`/UI 文件裸露中文；`vite.config.ts` 已拆分独立 `locales` chunk（`main` 333.6 kB + `locales` 40.9 kB，总 gzip 574.6 kB），`e2e-roguelike` 71/71（含 EN 标题/档案/军械库/天劫仪/路线图 0 中文校验与 `02b_title_en.png`、`03b_armory_en.png` 视觉复核通过）。
 - **~~HUD 布局基线只在 Windows（Bahnschrift 存在）下校准，其他平台字体回退即破版~~ [2026-12-19 已修复]**：`tokens.css` 已将打包内置字体 `NotoSansSCBundled` 与 `FusionPixel` 设为 `--font-tech` / `--font-pixel` 首选，消除 Linux/Windows 字体度量偏差；`e2e-smoke.mjs` 已将动态 `hud-timer-label` 移出结构基线并重算 `layout-baseline.json`（Ubuntu CI 与本地 35/35 `diffs: 0`）。
 
 ### 8.7 工程与发布口径
 
 - **~~Electron 无依赖、无脚本，桌面版不可运行；Steamworks 只接口未实机~~ [M4-02 代码/脚本/桥接已就绪，待 Steam 客户端真机手测]**：已完成 `electron/main.cjs` `in-process-gpu` + `electronEnableSteamOverlay()` 顶层注入、1s `runCallbacks()` 泵、移除 `webContents.setFrameRate()` 改用渲染端 `RenderPipeline` 限帧、`atomicWriteFile` `.tmp` 原子写盘、Scoped Steam Cloud 排除 `xuantie_active_run_v1`、`electron-builder.yml` 与 `desktop:verify` 23/23 通过；P1-4 双人共斗同步保持在 1.0 首发文案外。
-- CI 不跑 `e2e:roguelike` / `audit:bundle` / `i18n:check`；E2E 只跑 dev server；`audit:bundle` 只是字符串/gzip 静态检查，62 项"通过"含金量低（留待 M5-01）。
+- CI 已接入 `i18n:check`、`desktop:verify`、`audit:bundle` 硬门禁；`e2e:roguelike` 与 `dist/` 无 `kill()` 捷径升级留待 M5-01。
 - **~~`APP_VERSION` 仍为 2.3.0 而 `package.json` 是 3.0.0-alpha.1；MIT/商业发行混用~~ [M4-04 已修复]**：`Version.ts` 已同步为 `3.0.0-alpha.1` 并加单测门禁（`tests/version-sync.test.ts`）；`package.json` 设为 `"UNLICENSED"` 并更新 `THIRD_PARTY_LICENSES.md`；商店页物料与可分发 demo 构建留待 M5。
 - 台账虚高：S36「全涂装」、S42「三语全量本地化」、S43「Steamworks 全量接入」等已在本执行方案中严格按真实可玩闭环重新核销。
 - **~~资源泄漏：`spawnAct1MinionWave` 替换 rig 网格不释放旧几何体；`skyDome` 延迟到下一次 `setupBattleEnv()` 才释放~~ [M3-01 已修复]**。

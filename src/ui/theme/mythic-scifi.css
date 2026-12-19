@@ -346,6 +346,14 @@ kbd, .keycap {
     drop-shadow(0 0 26px rgba(61, 232, 255, .24))
     drop-shadow(0 0 10px rgba(234, 181, 84, .18));
 }
+:root:lang(en) .title-logo {
+  font-size: clamp(40px, 5.1vw, 76px);
+  letter-spacing: .06em;
+}
+:root:lang(en) .title-sub {
+  font-size: clamp(13px, 1.25vw, 17px);
+  letter-spacing: .08em;
+}
 .title-logo::before {
   content: "";
   position: absolute;

@@ -2,7 +2,8 @@
  * BossHud：顶部首领血条、韧性条、阶段指示、破韧提示及双人队友状态挂件（S19）。
  */
 import type { BossMoveKind } from '../../pve/boss/BossDefs';
-import { t } from '../../i18n';
+import { getLocale, t } from '../../i18n';
+import { locBossName } from '../../i18n/contentLocales';
 import { mountDynamicScreen, type MountedScreenHandle } from '../core/MountRoot';
 
 export interface TeammateHudBadge {
@@ -14,6 +15,7 @@ export interface TeammateHudBadge {
 }
 
 export interface BossHudState {
+  bossId?: string;
   name: string;
   hp: number;
   maxHp: number;
@@ -46,7 +48,8 @@ export function mountBossHud(
       head.className = 'sa-boss-head';
       const title = d.createElement('div');
       title.className = 'sa-boss-title';
-      title.textContent = `${st.name} · ${t('boss.phase', { phase: st.phase })}`;
+      const bossName = st.bossId ? locBossName(st.bossId, st.name, getLocale()) : st.name;
+      title.textContent = `${bossName} · ${t('boss.phase', { phase: st.phase })}`;
       const hpNums = d.createElement('div');
       hpNums.className = 'sa-boss-hp-nums';
       hpNums.textContent = `${Math.round(st.hp)} / ${Math.round(st.maxHp)} (${Math.round(hpPct)}%)`;

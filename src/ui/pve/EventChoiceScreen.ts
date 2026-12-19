@@ -2,7 +2,8 @@
  * EventChoiceScreen：叙事抉择事件界面（S19）。
  * 通过 MountRoot 动态挂载，全部框体/按钮随 i18n locale 自动切换重绘。
  */
-import { t } from '../../i18n';
+import { getLocale, t } from '../../i18n';
+import { locEvent } from '../../i18n/contentLocales';
 import type { Act1EventDef } from '../../pve/Act1Content';
 import type { CatalogEventDef, CatalogEventOption } from '../../pve/BuildCatalog';
 import { mountDynamicScreen, type MountedScreenHandle } from '../core/MountRoot';
@@ -21,15 +22,17 @@ export function mountEventChoiceScreen(opts: EventChoiceScreenOptions): MountedS
       container.replaceChildren();
       container.className = 'sa-overlay sa-event-choice';
 
+      const evLoc = locEvent(opts.event, getLocale());
+
       const heading = doc.createElement('div');
       heading.className = 'sa-event-kicker';
       heading.textContent = t('pve.eventTitle');
 
       const title = doc.createElement('h2');
-      title.textContent = opts.event.title;
+      title.textContent = evLoc.title;
 
       const desc = doc.createElement('p');
-      desc.textContent = opts.event.desc;
+      desc.textContent = evLoc.desc;
 
       const choices = doc.createElement('div');
       choices.className = 'sa-event-options';
@@ -40,7 +43,7 @@ export function mountEventChoiceScreen(opts: EventChoiceScreenOptions): MountedS
         btn.className = 'sa-event-btn';
         btn.dataset.optionId = opt.id;
         const lbl = doc.createElement('strong');
-        lbl.textContent = opt.label;
+        lbl.textContent = evLoc.optLabels[idx] ?? opt.label;
         btn.appendChild(lbl);
 
         const tags: string[] = [];

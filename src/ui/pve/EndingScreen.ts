@@ -4,7 +4,8 @@
  * 展示构筑总览卡、可导出战绩分享摘要与演职员表。
  */
 import { MECHS, type MechId } from '../../config';
-import { t } from '../../i18n';
+import { getLocale, t } from '../../i18n';
+import { locCardName, locCoreName, locMechName, locRelic } from '../../i18n/contentLocales';
 import { findCatalogCard, RELIC_CATALOG, type CatalogRuleCardDef } from '../../pve/BuildCatalog';
 import { mountDynamicScreen, type MountedScreenHandle } from '../core/MountRoot';
 import { createArchetypeBadge, createRelicBadge, endingVisualUrl } from './UiBadges';
@@ -68,8 +69,9 @@ export function mountEndingScreen(opts: EndingScreenOptions): MountedScreenHandl
 
       const stats = doc.createElement('div');
       stats.className = 'sa-ending-stats';
-      const mechName = MECHS[opts.summary.mech]?.name ?? opts.summary.mech;
-      const coreName = findCatalogCard(opts.summary.coreId)?.name ?? opts.summary.coreId;
+      const loc = getLocale();
+      const mechName = locMechName(opts.summary.mech, MECHS[opts.summary.mech]?.name ?? opts.summary.mech, loc);
+      const coreName = locCoreName(opts.summary.coreId, findCatalogCard(opts.summary.coreId)?.name ?? opts.summary.coreId, loc);
       stats.textContent = `${mechName} · ${coreName} · ${t('ending.riskLabel')} ${opts.summary.risk} · ${Math.round(opts.summary.clearSec)} ${t('ending.secUnit')} · ${opts.summary.cardIds.length} ${t('ending.cardsUnit')} · ${opts.summary.relicIds.length} ${t('ending.relicsUnit')}`;
 
       const chips = doc.createElement('div');
@@ -80,7 +82,7 @@ export function mountEndingScreen(opts: EndingScreenOptions): MountedScreenHandl
         chip.className = 'sa-ending-chip';
         chip.appendChild(createArchetypeBadge(doc, c?.archetype ?? 'core_archetype'));
         const lbl = doc.createElement('span');
-        lbl.textContent = c?.name ?? cid;
+        lbl.textContent = locCardName(cid, c?.name ?? cid, loc);
         chip.appendChild(lbl);
         chips.appendChild(chip);
       }
@@ -90,7 +92,7 @@ export function mountEndingScreen(opts: EndingScreenOptions): MountedScreenHandl
         chip.className = 'sa-ending-chip';
         chip.appendChild(createRelicBadge(doc, rid, r?.rarity ?? 'common'));
         const lbl = doc.createElement('span');
-        lbl.textContent = r?.name ?? rid;
+        lbl.textContent = locRelic(rid, r?.name ?? rid, r?.desc ?? '', loc).name;
         chip.appendChild(lbl);
         chips.appendChild(chip);
       }

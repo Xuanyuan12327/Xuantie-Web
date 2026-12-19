@@ -3,6 +3,7 @@
  * 支持独立玩家账本维修 / 刷新 / 买卡 / 升阶 / 买遗物 / 净化 / 准备下一幕，并响应语言切换重绘。
  */
 import { getLocale, t } from '../../i18n';
+import { locCardName, locRelic } from '../../i18n/contentLocales';
 import type { Act1RelicDef } from '../../pve/Act1Content';
 import type { RuleCardDef } from '../../combat/rules/BuildRuleEngine';
 import type { RuleTier } from '../../combat/rules/RuleEvents';
@@ -118,7 +119,7 @@ export function mountIntermissionScreen(opts: IntermissionScreenOptions): Mounte
         head.className = 'sa-card-head';
         head.appendChild(createArchetypeBadge(doc, arch));
         const lbl = doc.createElement('strong');
-        lbl.textContent = `${card.name} · ${t('shop.buyCard', { cost: SHOP_COSTS.buyCard })}`;
+        lbl.textContent = `${locCardName(card.id, card.name, loc)} · ${t('shop.buyCard', { cost: SHOP_COSTS.buyCard })}`;
         head.appendChild(lbl);
         btn.appendChild(head);
         if (eff) {
@@ -141,12 +142,13 @@ export function mountIntermissionScreen(opts: IntermissionScreenOptions): Mounte
         const head = doc.createElement('div');
         head.className = 'sa-card-head';
         head.appendChild(createRelicBadge(doc, relic.id, rarity));
+        const rl = locRelic(relic.id, relic.name, relic.desc, loc);
         const lbl = doc.createElement('strong');
-        lbl.textContent = `${relic.name} · ${t('shop.buyRelic', { cost: SHOP_COSTS.buyRelic })}`;
+        lbl.textContent = `${rl.name} · ${t('shop.buyRelic', { cost: SHOP_COSTS.buyRelic })}`;
         head.appendChild(lbl);
         const desc = doc.createElement('span');
         desc.className = 'sa-card-desc';
-        desc.textContent = relic.desc;
+        desc.textContent = rl.desc;
         btn.append(head, desc);
         actions.appendChild(btn);
       }
@@ -154,7 +156,7 @@ export function mountIntermissionScreen(opts: IntermissionScreenOptions): Mounte
       for (const owned of opts.player.cards) {
         const upgradeCost = owned.tier === 1 ? SHOP_COSTS.upgradeMk2 : SHOP_COSTS.upgradeMk3;
         const cardDef = findCatalogCard(owned.id);
-        const cardName = cardDef?.name ?? owned.id;
+        const cardName = locCardName(owned.id, cardDef?.name ?? owned.id, loc);
         const arch = (cardDef as CatalogRuleCardDef | undefined)?.archetype ?? 'core_archetype';
         const nextTier = Math.min(3, owned.tier + 1) as RuleTier;
         const curDesc = cardDef ? describeRuleCard(cardDef, owned.tier, loc) : '';

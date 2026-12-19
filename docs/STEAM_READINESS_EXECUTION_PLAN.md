@@ -399,8 +399,8 @@
   `[x] M2-01` `[x] M2-02` `[x] M2-03` `[x] M2-04` `[x] M2-05`
 - **阶段 M3｜肉鸽内容与手感**（已完成 · 2026-12-18 核验通过：`i18n:check` 118 keys / `typecheck` / `lint` / `vitest` 68 files 440 tests / `asset-audit` 106 files 0 warnings / `audit:bundle` 62/62 (`536.6 kB` gzip) / `sim:stress` maxTris 121962 Clean / `sim:balance` 504 combos 0 red-lines / `test:e2e` 35/35 0 leaks / `test:e2e:roguelike` 67/67 + 实机截图核验）：
   `[x] M3-01` `[x] M3-02` `[x] M3-03` `[x] M3-04` `[x] M3-05`
-- **阶段 M4｜本地化与桌面发行**（`M4-03`/`M4-04` 已完成 · `M4-02` 代码/桥接/构建脚本与 `desktop:verify` 已完成，待在装有真实 Steam 客户端的本机/测试机执行 Shift+Tab Overlay 与 Spacewar 480 实机手测；2026-12-19 核验：`i18n:check` 118 keys / `typecheck` / `lint` / `vitest` 71 files 447 tests / `desktop:verify` 23/23 / `audit:bundle` 62/62 (`539.7 kB` gzip) / `sim:stress` maxTris 121962 Clean / `test:e2e` 35/35 (`diffs:0`) / `test:e2e:roguelike` 67/67；`M4-01` 待实施）：
-  `[ ] M4-01` `[ ] M4-02`（代码与 `desktop:verify` 就绪，待 Steam 真机验 Overlay/成就） `[x] M4-03` `[x] M4-04`
+- **阶段 M4｜本地化与桌面发行**（`M4-01`/`M4-03`/`M4-04` 已完成 · `M4-02` 代码/桥接/构建脚本与 `desktop:verify` 已完成，待在装有真实 Steam 客户端的本机/测试机执行 Shift+Tab Overlay 与 Spacewar 480 实机手测；2026-12-19 核验：`i18n:check` 491 keys / `typecheck` / `lint` / `vitest` 71 files 449 tests / `desktop:verify` 23/23 / `audit:bundle` 63/63 (`main` 333.6 kB + `locales` 40.9 kB, total 574.6 kB gzip) / `sim:stress` maxTris 121962 Clean / `test:e2e` 35/35 (`diffs:0`) / `test:e2e:roguelike` 71/71 + `02b_title_en.png` / `03b_armory_en.png` 视觉复核零中文残留）：
+  `[x] M4-01` `[ ] M4-02`（代码与 `desktop:verify` 就绪，待 Steam 真机验 Overlay/成就） `[x] M4-03` `[x] M4-04`
 - **阶段 M5｜真机门禁与上架**：
   `[ ] M5-01` `[ ] M5-02` `[ ] M5-03`
 

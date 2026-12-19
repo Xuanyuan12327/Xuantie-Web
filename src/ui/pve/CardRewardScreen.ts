@@ -2,6 +2,7 @@
  * CardRewardScreen：战役战斗胜利后的三选一规则卡界面（v3.0）。
  */
 import { getLocale, t } from '../../i18n';
+import { locCardName } from '../../i18n/contentLocales';
 import {
   describeRuleCard,
   getArchetypeLabel,
@@ -54,7 +55,7 @@ export function mountCardRewardScreen(opts: CardRewardScreenOptions): MountedScr
         head.className = 'sa-card-head';
         head.appendChild(createArchetypeBadge(doc, card.archetype));
         const nameEl = doc.createElement('strong');
-        nameEl.textContent = card.name;
+        nameEl.textContent = locCardName(card.id, card.name, loc);
         head.appendChild(nameEl);
 
         const descEl = doc.createElement('div');

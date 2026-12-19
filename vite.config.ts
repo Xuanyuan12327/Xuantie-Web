@@ -56,9 +56,10 @@ export default defineConfig({
     chunkSizeWarningLimit: 800,
     rollupOptions: {
       output: {
-        // v2.3.0: keep three.js in its own long-cache vendor chunk so app-only edits invalidate less.
+        // v2.3.0: keep three.js & v3.0 i18n dictionaries in separate long-cache chunks so main stays lean.
         manualChunks(id: string) {
           if (/node_modules[\\/]three[\\/]/.test(id)) return 'three';
+          if (/[\\/]src[\\/]i18n[\\/]/.test(id)) return 'locales';
           return undefined;
         },
       },

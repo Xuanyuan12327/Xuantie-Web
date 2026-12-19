@@ -55,12 +55,15 @@ import { ALL_BOSS_DEFS } from './pve/boss/BossDefs';
 import { MECH_SKIN_PRESETS } from './art/mechs/SkinPresets';
 import { publicUrl } from './assetUrl';
 import { getAvailableLocales, getLocale, setLocale, t as tr } from './i18n';
+import { installDomI18n } from './i18n/domI18n';
+import { locArmoryItem, locBossName } from './i18n/contentLocales';
 
 // ============================================================
 // DOM
 // ============================================================
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 ensureUiRoot();
+installDomI18n(document);
 const fontReady = bootFont();
 
 // ============================================================
@@ -390,7 +393,7 @@ const ndc = new THREE.Vector2();
 const tpsActive = (): boolean => camMgr.tpsActive();
 const fpActive = (): boolean => camMgr.fpActive();
 function cycleBattleCameraMode(): void {
-  camMgr.cycleBattleCameraMode(battle, '第三人称视角：按 V 切换第一人称', '第一人称视角：按 V 切换第三人称');
+  camMgr.cycleBattleCameraMode(battle, tr('camera.tp'), tr('camera.fp'));
 }
 
 function buildFpInput(idx: number): InputState {
@@ -851,11 +854,11 @@ function openArmoryModal(): void {
       campaign.equippedSkinId = skinId;
       storage.writeRaw(SKIN_STORE_KEY, skinId);
       const found = MECH_SKIN_PRESETS.find((p) => p.id === skinId);
-      ui.toast(`已装备涂装：${found?.name ?? skinId}`);
+      ui.toast(tr('armory.toastSkin', { name: locArmoryItem(skinId, found?.name ?? skinId) }));
     },
     onHangarChange: (theme) => {
       audio.play('uiClick');
-      ui.toast(`已切换机库主题：${theme}`);
+      ui.toast(tr('armory.toastHangar', { theme: locArmoryItem(`hangar_${theme}`, theme) }));
     },
     onClose: () => closeArmoryModal(),
   });
@@ -897,7 +900,7 @@ function ensureTitleBar(): void {
         mk('resume', tr('titleBar.resume'), () => {
           audio.play('uiClick');
           if (!campaign.resumeSavedRun()) {
-            ui.toast('未找到可恢复的征程存档');
+            ui.toast(tr('titleBar.noResume'));
             titleBarHandle?.rerender();
           }
         }),
@@ -1929,13 +1932,24 @@ function pauseBattle(): void {
   document.getElementById('pause-restart')?.classList.toggle('hidden', isCampaign);
   document.getElementById('pause-select')?.classList.toggle('hidden', isCampaign);
   if (isCampaign) {
+    const bossDef = campaign.activeBossHandle?.brain.def;
     const kindLabel = campaign.activeBossId
-      ? (campaign.activeBossHandle?.brain.def.name ?? '首领战')
-      : '遭遇战';
-    ui.setPauseMeta(`战役第 ${campaign.graph.currentAct} 幕 · Risk ${campaign.heat.riskLevel} · ${kindLabel}`);
+      ? (bossDef ? locBossName(bossDef.id, bossDef.name) : tr('campaign.bossFallback'))
+      : tr('campaign.skirmishLabel');
+    ui.setPauseMeta(tr('campaign.encounterMeta', {
+      act: campaign.graph.currentAct,
+      risk: campaign.heat.riskLevel,
+      kind: kindLabel,
+    }));
   } else {
-    const boName = battle.bestOf === 5 ? '五局三胜' : '三局两胜';
-    ui.setPauseMeta(`第 ${battle.round} 回合 · BO${battle.bestOf} ${boName} · 大比分 ${battle.wins[0]} : ${battle.wins[1]}`);
+    const boName = battle.bestOf === 5 ? tr('pause.bo5') : tr('pause.bo3');
+    ui.setPauseMeta(tr('pause.meta', {
+      round: battle.round,
+      bo: battle.bestOf,
+      boName,
+      w0: battle.wins[0],
+      w1: battle.wins[1],
+    }));
   }
   ui.showModal('pause');
   audio.play('uiClick');
@@ -2540,7 +2554,11 @@ function updateHud(): void {
       ui.updateFieldHud(null, pi ? { wave: pi.wave, kills: pi.kills, risk: pi.risk } : null, null);
     } else if (battleCfg.mode === 'campaign') {
       const left = battle.enemiesOf(own).length;
-      ui.updateFieldHud(null, null, `战役 · 第 ${campaign.graph.currentAct}/4 幕 · Risk ${campaign.heat.riskLevel} · 剩余目标 ${left}`);
+      ui.updateFieldHud(null, null, tr('campaign.fieldHud', {
+        act: campaign.graph.currentAct,
+        risk: campaign.heat.riskLevel,
+        left,
+      }));
     } else if (battleCfg.mode === 'training') {
       ui.updateFieldHud(null, null, null);
     } else {

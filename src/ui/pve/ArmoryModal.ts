@@ -2,7 +2,8 @@
  * ArmoryModal：1.0 军械库、容错天赋、4 座机库主题、机甲涂装与七机档案图鉴弹窗（v3.0）。
  */
 import type { MechId } from '../../config';
-import { t } from '../../i18n';
+import { getLocale, t } from '../../i18n';
+import { locArmoryItem, locMechArchive, locTalent } from '../../i18n/contentLocales';
 import { meta } from '../../meta/Store';
 import {
   ARMORY_ITEMS,
@@ -50,13 +51,14 @@ export function mountArmoryModal(opts: ArmoryModalOptions): MountedScreenHandle 
       for (const td of MERCY_TALENTS) {
         const lv = armory.talents[td.id] ?? 0;
         const cost = lv < td.maxLevel ? td.costs[lv] : 0;
+        const tl = locTalent(td.id, td.name, td.desc, getLocale());
         const btn = doc.createElement('button');
         btn.type = 'button';
         btn.dataset.talentId = td.id;
         btn.disabled = lv >= td.maxLevel || meta.p.coins < cost;
         btn.textContent = lv >= td.maxLevel
-          ? `${td.name} (${t('armory.maxLevel')}) — ${td.desc}`
-          : `${td.name} Lv.${lv}/3 (${cost}) — ${td.desc}`;
+          ? `${tl.name} (${t('armory.maxLevel')}) — ${tl.desc}`
+          : `${tl.name} Lv.${lv}/3 (${cost}) — ${tl.desc}`;
         btn.addEventListener('click', () => {
           if (meta.upgradeTalent(td.id as MercyTalentId)) handle.rerender();
         });
@@ -72,13 +74,14 @@ export function mountArmoryModal(opts: ArmoryModalOptions): MountedScreenHandle 
       shopGrid.className = 'sa-armory-grid';
       for (const item of ARMORY_ITEMS) {
         const owned = armory.ownedArmoryIds.includes(item.id);
+        const itemName = locArmoryItem(item.id, item.name, getLocale());
         const btn = doc.createElement('button');
         btn.type = 'button';
         btn.dataset.armoryItem = item.id;
         btn.disabled = !owned && meta.p.coins < item.cost;
         btn.textContent = owned
-          ? `${item.name} [${t('armory.owned')}]`
-          : `${item.name} (${t('armory.coins', { coins: item.cost })})`;
+          ? `${itemName} [${t('armory.owned')}]`
+          : `${itemName} (${t('armory.coins', { coins: item.cost })})`;
         btn.addEventListener('click', () => {
           if (owned && item.kind === 'hangar') {
             const theme = item.id.replace('hangar_', '') as HangarThemeId;
@@ -127,7 +130,7 @@ export function mountArmoryModal(opts: ArmoryModalOptions): MountedScreenHandle 
           : active
             ? ` [${t('armory.equipped')}]`
             : '';
-        btn.textContent = `${sp.name}${suffix}`;
+        btn.textContent = `${locArmoryItem(sp.id, sp.name, getLocale())}${suffix}`;
         btn.addEventListener('click', () => {
           if (!isSkinUnlocked(armory, sp.id)) return;
           opts.onEquipSkin(sp.id);
@@ -137,7 +140,7 @@ export function mountArmoryModal(opts: ArmoryModalOptions): MountedScreenHandle 
       }
       container.appendChild(skinGrid);
 
-      const dossier = SEVEN_MECH_ARCHIVES[opts.selectedMech];
+      const dossier = locMechArchive(opts.selectedMech, SEVEN_MECH_ARCHIVES[opts.selectedMech], getLocale());
       const lore = doc.createElement('div');
       lore.className = 'sa-armory-lore';
       lore.textContent = `${dossier.codeName} · ${dossier.origin} — ${dossier.combatPhilosophy} (${dossier.loreNote}) | ${t('armory.milestones', { count: MECH_UNLOCK_MILESTONES.length })} · ${t('armory.honors', { cur: armory.unlockedHonors.length, total: HONOR_MILESTONES.length })}`;
